@@ -81,8 +81,29 @@ decision: [../action_v1/](../action_v1/) (`REPORT.md`, `REPORT_v2.md`, `DECISION
   INT8 costs < 0.3 points of accuracy. Full tables: `../action_v1/REPORT_v2.md`.
 - **Speed:** ~15 ms per frame of model time on the Pi 5 (estimate scaled from det_v2d's measured
   45 ms); the Pi stream runs at the camera's 30 FPS with face mesh + drowsiness.
-- The Pi stream runs v2 with `--no-detect` (no box detector), so drinking / eating alerts are off
-  there; REPORT_v2 proposes det_v2d boxes for those two.
+- The Pi stream runs v2 with `--no-detect` (no box detector); drinking / eating come from
+  `held_v1` below (`--held`).
+
+## held_v1: drinking + eating (held object), `stream.py --held`
+
+Pose finds the hand; when it is within 1.25 face heights of the mouth, a square crop over mouth +
+hand goes to small 128 px classifiers. Code: `scripts/held_live.py` (+ `action_v1/src/held_runtime.py`,
+`held_alerts.py`). Training, evaluation and decisions: `../action_v1/HELD_OBJECT.md`, `ir_report.md`.
+ONNX, run with OpenCV DNN (matches onnxruntime to ~1e-6), so the Pi needs no extra packages.
+
+| File | Model | Output |
+|---|---|---|
+| `held_v1/held_cup.onnx` | IR-4 nano (yolo26n-cls 128, distilled, phone hard negatives, light camera sim.) | cup_bottle / empty_hand |
+| `held_v1/eat_backbone.onnx` | IR-3 nano backbone | 1280 features + P(cup) |
+| `held_v1/eat_head.onnx` | GRU over 7 samples (~2.1 s) of [features, P(cup), near] | eating / drinking / phone / other |
+| `held_v1/held_params.json`, `mouth_fit.json` | rule parameters chosen on IR validation; pose-mouth fallback fit | |
+
+- **Drinking:** DrinkingRule p 0.5, x 10°, window 0.3 s; no cup check while the phone alert is on.
+  IR test (report only): **18/20 at ≤ 1.6 false alerts/h** (SynDD 16/18, DAD 2/2).
+- **Eating (experimental):** mean P(eating) of the last 5 samples > 0.98, 30 s refractory; off
+  while the phone alert is on or was in the last 2 s, and within 1 s of a drinking alert.
+  IR test: **13/19 at 10.15 false alerts/h**, below target. Yawns cause most false alerts.
+- Not yet measured on the Pi's own camera: `../action_v1/pi_held/RECORDING_CHECKLIST.md`.
 
 ## Checksums (SHA-256, first 16 hex digits)
 
@@ -100,6 +121,9 @@ decision: [../action_v1/](../action_v1/) (`REPORT.md`, `REPORT_v2.md`, `DECISION
 | `action_v2/action_n224_int8_ncnn_model/model.ncnn.bin` | `41a60b933ffa7667` | 1.6 MB |
 | `action_v2/phone_ear_n128_int8_ncnn_model/model.ncnn.bin` | `5883c1c67150124a` | 1.6 MB |
 | `action_v2/phone_lap_n128_int8_ncnn_model/model.ncnn.bin` | `72c1e311e3c7d01b` | 1.6 MB |
+| `held_v1/held_cup.onnx` | `0588f547727c4710` | 6.1 MB |
+| `held_v1/eat_backbone.onnx` | `ca43ba8604422eac` | 6.1 MB |
+| `held_v1/eat_head.onnx` | `9af846aed13d8607` | 0.4 MB |
 
 ```bash
 sha256sum models/det_v2d_ir_512_ncnn_model/model.ncnn.bin     # Linux / Git Bash
