@@ -71,9 +71,9 @@ const y=s.hybrid;if(y){for(const k of ['call','texting'])h+=`<tr><td>${k==='call
 h+=`<tr><td>action</td><td>${y.action ?? '-'} ${y.p ?? ''}</td></tr>`+
 `<tr><td>phone at ear / lap</td><td>${y.ear ?? '-'} / ${y.lap ?? '-'}</td></tr>`;}
 const g=s.held;if(g){h+=`<tr><td>EATING / DRINKING</td>`+
-`<td class="${g.eating_drinking?'alert':''}">${g.eating_drinking?'ALERT':'none'}</td></tr>`+
+`<td class="${g.eating_drinking?'alert':''}">${g.eating_drinking?g.kind.toUpperCase()+' ALERT':'none'}</td></tr>`+
 `<tr><td>hand at mouth</td><td>${g.near?'yes':'no'}</td></tr>`+
-`<tr><td>object in hand</td><td>${g.object ?? '-'}</td></tr>`;}
+`<tr><td>object in hand</td><td>${g.object ?? '-'} ${g.seen ?? ''}</td></tr>`;}
 const d=s.drowsiness;if(d){const c=d.state==='drowsy'?'alert':(d.state==='warning'?'warning':'');
 h+=`<tr><td>DROWSINESS</td><td class="${c}">${d.state.toUpperCase()}</td></tr>`+
 `<tr><td>PERCLOS</td><td>${d.perclos==null?'-':Math.round(d.perclos*100)+'%'}`+
@@ -251,10 +251,11 @@ def pipeline_loop(args, shared: Shared) -> None:
                         banner = (banner + "  |  " if banner else "") +                             " + ".join(alerts) + " ALERT"
                 if hl is not None:
                     obj = "-" if hl["object"] is None else hl["object"]
-                    info.append("EATING/DRINKING: " + ("ALERT" if hl["eating_drinking"] else "none")
-                                + f"  hand at mouth {'yes' if hl['near'] else 'no'}  object {obj}")
+                    alert = f"{hl['kind'].upper()} ALERT" if hl["eating_drinking"] else "none"
+                    info.append(f"EATING/DRINKING: {alert}  hand at mouth "
+                                f"{'yes' if hl['near'] else 'no'}  object {obj} {hl['seen'] or ''}")
                     if hl["eating_drinking"]:
-                        banner = (banner + "  |  " if banner else "") + "EATING/DRINKING ALERT"
+                        banner = (banner + "  |  " if banner else "") + alert
                 frame = render(res, fps, rcfg.phone_in_hand.holder_zones, debug=args.debug,
                                info=info, banner=banner)
                 if args.mesh and res.face is not None:
@@ -372,7 +373,7 @@ def parse_args(argv=None):
     p.add_argument("--held", action="store_true",
                    help="eating / drinking: hand at the mouth + object in hand (held_live.py)")
     p.add_argument("--held-models", default="models/held_v1",
-                   help="folder with held_cup.onnx, held_params.json, mouth_fit.json")
+                   help="folder with held_cup.onnx, yolo26n_coco_320.onnx, held_params.json, mouth_fit.json")
     p.add_argument("--no-detect", action="store_true",
                    help="do not run the phone / drink / food box detector at all")
     p.add_argument("--mesh", action="store_true", help="draw every face-mesh point on the view")

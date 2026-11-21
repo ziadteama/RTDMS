@@ -1,21 +1,23 @@
-"""Eating / drinking (held object) for the live stream: stream.py --held. ONE alert, one model.
+"""Eating / drinking for the live stream: stream.py --held. ONE alert, says which.
 
-Hand at the mouth + an object in the hand -> EATING/DRINKING:
+Hand at the mouth + an object in the hand -> EATING or DRINKING:
 
 - pose (YOLO26n-pose 320, NCNN) about every 0.1 s gives the wrists / elbows;
 - hand point within K = 1.25 face heights of the mouth -> a square crop over mouth + hand;
-- the held-object model (held_cup.onnx: object in hand vs empty hand) on that crop + the sip rule
-  (held_alerts.DrinkingRule, held_params.json: p 0.5, window 0.3 s); no check while the v2 phone
-  alert is on (phone veto).
+- two checks on that crop:
+  * held_cup.onnx (IR-trained 128 px classifier: cup / bottle in hand vs empty hand);
+  * the ready-made COCO detector (yolo26n_coco_320.onnx, no training) for drinks (bottle, cup,
+    wine glass) and food (banana, apple, sandwich, orange, broccoli, carrot, hot dog, pizza,
+    donut, cake), run at most every 0.2 s and only while the hand is at the mouth;
+- fast rule: ON when >= 3 of the last 5 samples (~0.5 s) have the hand at the mouth with an
+  object (drink >= 0.5 or food >= 0.35); OFF when <= 1 of 5. EATING if food was seen in the
+  window, else DRINKING. No check while the v2 phone alert is on (phone veto).
 
-What it catches (SynDD test drivers, hand-at-mouth samples): drinking 13/18 events, 0 false alarms
-(yawns / hand on face / phone have no object, so they do not fire). Eating is only caught when the
-food is visible: the model was trained on cups / bottles, and a ready-made COCO detector found
-food in 1/38 eating events of these videos, so a separate eating model is not used.
+Yawns, a hand on the face and a phone at the ear have no object in the hand, so they do not fire.
+Offline (SynDD test drivers, cup model only): drinking 13/18, 0 false alarms; SynDD eating has
+almost no visible food, so eating is checked live.
 
-The ONNX model runs with OpenCV's DNN module (the Pi has no onnxruntime; outputs match
-onnxruntime to ~1e-6). Geometry and the rule are action_v1/src/held_runtime.py and
-held_alerts.py, the same code the offline evaluation used.
+The ONNX models run with OpenCV's DNN module (the Pi has no onnxruntime).
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -31,17 +34,34 @@ import numpy as np
 DIST = Path(__file__).resolve().parents[1]
 sys.path.append(str(DIST / "action_v1" / "src"))  # after scripts/: action_v1/src has its own hybrid.py etc.
 
-from held_alerts import DrinkingRule  # noqa: E402
 from held_runtime import K, hand_geometry, pose_mouth, square_cover  # noqa: E402
 
 from rtdms_distraction.config import PoseConfig  # noqa: E402
 from rtdms_distraction.pose import PoseEstimator, driver_person  # noqa: E402
 
-POSE_DT = 0.095  # pose + object check ~10 per second (the evaluation caches were 10 fps)
+POSE_DT = 0.095  # pose + object check ~10 per second
+COCO_DT = 0.19  # COCO detector at most ~5 per second (only while the hand is at the mouth)
+COCO_SIZE = 320
+DRINKS = {39: "bottle", 40: "wine glass", 41: "cup"}
+FOOD = {46: "banana", 47: "apple", 48: "sandwich", 49: "orange", 50: "broccoli", 51: "carrot",
+        52: "hot dog", 53: "pizza", 54: "donut", 55: "cake"}
+P_DRINK, P_FOOD = 0.5, 0.35
+WIN, ON_N, OFF_N = 5, 3, 1
 
 
 def crop_input(gray128: np.ndarray) -> np.ndarray:
     return np.repeat((gray128.astype(np.float32) / 255.0)[None, None], 3, 1)
+
+
+def square(gray: np.ndarray, center, side: float, size: int) -> np.ndarray:
+    """Square crop (edge-replicated outside the image) resized to size x size, no stretch."""
+    side = max(2, int(np.ceil(side)))
+    x, y = int(np.floor(center[0] - side / 2)), int(np.floor(center[1] - side / 2))
+    hh, ww = gray.shape
+    pad = [max(0, -y), max(0, y + side - hh), max(0, -x), max(0, x + side - ww)]
+    g = cv2.copyMakeBorder(gray, *pad, cv2.BORDER_REPLICATE)
+    patch = g[y + pad[0]:y + pad[0] + side, x + pad[2]:x + pad[2] + side]
+    return cv2.resize(patch, (size, size), interpolation=cv2.INTER_AREA)
 
 
 class HeldLive:
@@ -49,21 +69,21 @@ class HeldLive:
         folder = Path(folder)
         sel = json.loads((folder / "held_params.json").read_text())
         self.fit = json.loads((folder / "mouth_fit.json").read_text())
-        self.net = cv2.dnn.readNetFromONNX(str(folder / "held_cup.onnx"))
-        self.rule = DrinkingRule(**sel["params"])
+        self.cup = cv2.dnn.readNetFromONNX(str(folder / "held_cup.onnx"))
+        self.coco = cv2.dnn.readNetFromONNX(str(folder / "yolo26n_coco_320.onnx"))
         self.phone_veto = bool(sel.get("phone_veto", True))
         self.pose = PoseEstimator(PoseConfig(weights=pose_weights, num_threads=2))
         self.kp = None
-        self.last_pose = -1e9
+        self.last_pose = self.last_coco = -1e9
+        self.coco_out = (0.0, 0.0, None)  # (drink conf, food conf, name)
         self.last_mesh = None
         self.hand = None  # (center, side) of the mouth-hand square, for drawing
         self.near = False
-        self.state = dict(eating_drinking=False, near=False, object=None, ms=0.0)
-
-    def _object(self, img: np.ndarray) -> float:
-        """P(object in hand); class 0 = cup_bottle, 1 = empty_hand."""
-        self.net.setInput(crop_input(img))
-        return float(self.net.forward().reshape(-1)[0])
+        self.window: deque = deque(maxlen=WIN)  # (has_object, is_food) per sample
+        self.on = False
+        self.kind = None
+        self.state = dict(eating_drinking=False, kind=None, near=False, object=None, seen=None,
+                          ms=0.0)
 
     def _mouth(self, t, lm, kp):
         if lm is not None:
@@ -78,9 +98,24 @@ class HeldLive:
                 return got
         return None, None
 
+    def _cup(self, gray) -> float:
+        self.cup.setInput(crop_input(square_cover(gray, *self.hand)))
+        return float(self.cup.forward().reshape(-1)[0])  # 0 = cup_bottle, 1 = empty_hand
+
+    def _coco(self, gray) -> tuple[float, float, str | None]:
+        img = square(gray, *self.hand, COCO_SIZE)
+        x = np.repeat((img.astype(np.float32) / 255.0)[None, None], 3, 1)
+        self.coco.setInput(x)
+        scores = self.coco.forward().reshape(84, -1)[4:]  # (80 classes, anchors), already sigmoid
+        best = scores.max(1)
+        d = max(DRINKS, key=lambda c: best[c])
+        f = max(FOOD, key=lambda c: best[c])
+        name = FOOD[f] if best[f] >= P_FOOD else (DRINKS[d] if best[d] >= P_DRINK else None)
+        return float(best[d]), float(best[f]), name
+
     def feed(self, t: float, gray: np.ndarray, lm, pitch, phone_on: bool) -> dict:
-        """gray: driver view; lm: face mesh (N, 2) in view pixels or None; pitch: head pitch
-        (positive = down) or None; phone_on: the v2 call / texting alert is on."""
+        """gray: driver view; lm: face mesh (N, 2) in view pixels or None; pitch: unused;
+        phone_on: the v2 call / texting alert is on."""
         if t - self.last_pose < POSE_DT:
             return dict(self.state, onsets=[])
         t0 = time.perf_counter()
@@ -89,20 +124,42 @@ class HeldLive:
         person = driver_person(self.pose.detect(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)), face_c)
         self.kp = person.kpts if person is not None else None
         mouth, fh = self._mouth(t, lm, self.kp)
-        near, p_obj, self.hand = False, None, None
+        near, self.hand = False, None
         if mouth is not None and self.kp is not None and fh and fh > 1:
             d, crop = hand_geometry(self.kp, np.asarray(mouth), fh)
             near = d is not None and d <= K
             self.hand = crop
         near = near and not (self.phone_veto and phone_on)
+        p_cup, has, food, seen = None, False, False, None
         if near:
-            p_obj = self._object(square_cover(gray, *self.hand))
-        on, onset = self.rule.update(t, near, p_obj, pitch)
+            p_cup = self._cup(gray)
+            if t - self.last_coco >= COCO_DT:
+                self.last_coco = t
+                self.coco_out = self._coco(gray)
+            p_drink, p_food, seen = self.coco_out
+            food = p_food >= P_FOOD
+            has = food or p_cup >= P_DRINK or p_drink >= P_DRINK
+        else:
+            self.last_coco = -1e9
+            self.coco_out = (0.0, 0.0, None)
+        self.window.append((has, food))
+        hits = sum(h for h, _ in self.window)
+        onsets = []
+        if not self.on and hits >= ON_N:
+            self.on = True
+            self.kind = "eating" if any(f for _, f in self.window) else "drinking"
+            onsets.append(self.kind)
+        elif self.on:
+            if any(f for _, f in self.window):
+                self.kind = "eating"
+            if hits <= OFF_N:
+                self.on, self.kind = False, None
         self.near = near
-        self.state = dict(eating_drinking=bool(on), near=bool(near),
-                          object=None if p_obj is None else round(p_obj, 2),
+        obj = None if p_cup is None else round(max(p_cup, self.coco_out[0], self.coco_out[1]), 2)
+        self.state = dict(eating_drinking=self.on, kind=self.kind, near=bool(near), object=obj,
+                          seen=seen if near else None,
                           ms=round((time.perf_counter() - t0) * 1000, 1))
-        return dict(self.state, onsets=["eating/drinking"] if onset else [])
+        return dict(self.state, onsets=onsets)
 
     def draw(self, frame: np.ndarray) -> None:
         """Wrists, the mouth-hand square (white when the hand is at the mouth) on the view."""
@@ -112,6 +169,9 @@ class HeldLive:
                     cv2.circle(frame, (int(self.kp[w, 0]), int(self.kp[w, 1])), 7, (0, 200, 255), -1)
         if self.hand is not None:
             c, s = self.hand
-            colour = (255, 255, 255) if self.near else (90, 90, 90)
+            colour = (0, 0, 255) if self.on else ((255, 255, 255) if self.near else (90, 90, 90))
             cv2.rectangle(frame, (int(c[0] - s / 2), int(c[1] - s / 2)),
                           (int(c[0] + s / 2), int(c[1] + s / 2)), colour, 2)
+            if self.state.get("seen"):
+                cv2.putText(frame, self.state["seen"], (int(c[0] - s / 2), int(c[1] - s / 2) - 6),
+                            0, 0.6, colour, 2, cv2.LINE_AA)

@@ -84,29 +84,29 @@ decision: [../action_v1/](../action_v1/) (`REPORT.md`, `REPORT_v2.md`, `DECISION
 - The Pi stream runs v2 with `--no-detect` (no box detector); eating / drinking comes from
   `held_v1` below (`--held`).
 
-## held_v1: one EATING/DRINKING alert, `stream.py --held`
+## held_v1: one EATING / DRINKING alert, `stream.py --held`
 
 Hand at the mouth + an object in the hand. Pose finds the hand; when it is within 1.25 face heights
-of the mouth, a square crop over mouth + hand goes to one 128 px classifier (object in hand vs empty
-hand), then a short sip rule. Code: `scripts/held_live.py` (+ `action_v1/src/held_runtime.py`,
-`held_alerts.py`). Training and evaluation: `../action_v1/HELD_OBJECT.md`, `ir_report.md`.
-ONNX, run with OpenCV DNN (matches onnxruntime to ~1e-6), so the Pi needs no extra packages.
+of the mouth, a square crop over mouth + hand goes to two checks, then a fast rule. Code:
+`scripts/held_live.py` (+ `action_v1/src/held_runtime.py`). Training of the cup model:
+`../action_v1/HELD_OBJECT.md`, `ir_report.md`. ONNX, run with OpenCV DNN, so the Pi needs no extra
+packages.
 
 | File | Model | Output |
 |---|---|---|
 | `held_v1/held_cup.onnx` | IR-4 nano (yolo26n-cls 128, distilled, phone hard negatives, light camera sim.) | cup_bottle / empty_hand |
-| `held_v1/held_params.json`, `mouth_fit.json` | rule parameters chosen on IR validation; pose-mouth fallback fit | |
+| `held_v1/yolo26n_coco_320.onnx` | ready-made COCO YOLO26n (no training), 320 px, raw head (1, 84, 2100) | drinks: bottle, cup, wine glass; food: banana, apple, sandwich, orange, broccoli, carrot, hot dog, pizza, donut, cake |
+| `held_v1/held_params.json`, `mouth_fit.json` | phone veto flag; pose-mouth fallback fit | |
 
-- **Rule:** hand at the mouth, P(object) > 0.5 over 0.3 s, held for a 0.5 s sip (or head tilted
-  back 10°); no check while the phone alert is on. Yawns, a hand on the face and a phone at the ear
-  have no object in the hand, so they do not fire.
-- **SynDD test drivers** (hand-at-mouth samples at ~3 per second): drinking 13/18 events, 0 false
-  alarms. At the live 10 per second rate the IR test was 18/20 drinking at <= 1.6 false alerts/h.
-- **Eating is not measured:** SynDD's eating has almost no visible food (small snacks hidden in
-  the hand, or acted), so neither this model (food scores ~0.04) nor a ready-made COCO detector
-  (food found in 1/38 events) can see it there. Real food (sandwich, chips) needs a live test on the
-  Pi. The earlier eating models (GRU head on the backbone, 13/19 at ~10 false alerts/h, mostly
-  yawns) were dropped for this single alert.
+- **Rule:** ON when >= 3 of the last 5 samples (~0.5 s at 10 per second) have the hand at the mouth
+  with an object (cup model >= 0.5, COCO drink >= 0.5 or COCO food >= 0.35); OFF at <= 1 of 5.
+  EATING if COCO saw food in the window, else DRINKING. COCO runs at most 5 per second and only
+  while the hand is at the mouth. No check while the phone alert is on.
+- **SynDD val + test drivers** (hand-at-mouth crops, ~3 per second): drinking 27/33 events;
+  3.5 false alarms/h over all other segments (phone at the ear 5, talking 1); no yawns or hand on
+  face (no object in the hand).
+- **Eating is not measured there:** SynDD's eating has almost no visible food (small snacks hidden
+  in the hand, or acted), so 0/38. Real food (cake, sandwich, chips) is checked live on the Pi.
 - Not yet measured on the Pi's own camera: `../action_v1/pi_held/RECORDING_CHECKLIST.md`.
 
 ## Checksums (SHA-256, first 16 hex digits)
@@ -126,6 +126,7 @@ ONNX, run with OpenCV DNN (matches onnxruntime to ~1e-6), so the Pi needs no ext
 | `action_v2/phone_ear_n128_int8_ncnn_model/model.ncnn.bin` | `5883c1c67150124a` | 1.6 MB |
 | `action_v2/phone_lap_n128_int8_ncnn_model/model.ncnn.bin` | `72c1e311e3c7d01b` | 1.6 MB |
 | `held_v1/held_cup.onnx` | `0588f547727c4710` | 6.1 MB |
+| `held_v1/yolo26n_coco_320.onnx` | `14a46b6293396b1b` | 9.8 MB |
 
 ```bash
 sha256sum models/det_v2d_ir_512_ncnn_model/model.ncnn.bin     # Linux / Git Bash
