@@ -1,13 +1,18 @@
 """Load and validate component YAML files without retaining process-wide state."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import yaml
 
-from rtdms_eating.datasets.preprocessing import Channels, RoiConfig
+from rtdms_eating.inference.temporal_filter import ACTIVITIES, FilterParams
+
+if TYPE_CHECKING:
+    from rtdms_eating.datasets.preprocessing import Channels, RoiConfig
 
 RoiMode = Literal["static", "full"]
 CameraSource = Literal["picamera2", "webcam", "video", "synthetic"]
@@ -49,15 +54,6 @@ class CameraConfig:
 
 
 @dataclass(frozen=True)
-class TemporalFilterConfig:
-    ema_tau_s: float
-    enter_threshold: float
-    exit_threshold: float
-    min_duration_s: float
-    stale_after_s: float
-
-
-@dataclass(frozen=True)
 class InferenceConfig:
     model_path: Path
     input_size: int
@@ -67,18 +63,46 @@ class InferenceConfig:
     intra_op_threads: int
     inter_op_threads: int
     roi_mode: RoiMode
-    temporal_filter: TemporalFilterConfig
+    temporal: FilterParams
+
+
+@dataclass(frozen=True)
+class TrainDataConfig:
+    out_root: Path
+    manifests: dict[str, Path]
+
+
+@dataclass(frozen=True)
+class EarlyStoppingConfig:
+    metric: str
+    patience: int
 
 
 @dataclass(frozen=True)
 class TrainConfig:
-    data_dir: Path
-    manifest_path: Path
-    output_dir: Path
+    data: TrainDataConfig
+    image_size: int
+    mean: Channels
+    std: Channels
+    pretrained: bool
+    dropout: float
     batch_size: int
-    lr: float
+    num_workers: int
     epochs: int
+    lr: float
+    weight_decay: float
+    warmup_epochs: int
+    schedule: str
+    label_smoothing: float
+    sampler: str
+    class_weights: str
+    amp: bool
+    early_stopping: EarlyStoppingConfig
     seed: int
+    deterministic: bool
+    out_dir: Path
+    log_every: int
+    augmentation: dict[str, float]
 
 
 class _Section:
@@ -98,7 +122,7 @@ class _Section:
     def field(self, key: str) -> str:
         return f"{self.location}.{key}"
 
-    def section(self, key: str, required: str, optional: str = "") -> "_Section":
+    def section(self, key: str, required: str, optional: str = "") -> _Section:
         return _Section(self.values[key], self.field(key), required, optional)
 
     def choice(self, key: str, *choices: str) -> str:
@@ -189,11 +213,13 @@ def _calibration(root: _Section) -> CalibrationConfig | None:
         raise ConfigError(f"{section.field('K')}: invalid intrinsic matrix")
     distortion = section.vector("D", *((4,) if model == "fisheye" else (4, 5, 8, 12, 14)))
     return CalibrationConfig(
-        enabled, model, cast(tuple[Channels, Channels, Channels], rows), distortion
+        enabled, model, cast("tuple[Channels, Channels, Channels]", rows), distortion
     )
 
 
 def load_camera_config(path: str | Path) -> CameraConfig:
+    from rtdms_eating.datasets.preprocessing import RoiConfig
+
     path = Path(path).resolve()
     root = _read(
         path,
@@ -243,10 +269,10 @@ def load_inference_config(path: str | Path) -> InferenceConfig:
     root = _read(
         path,
         "model_path input_size mean std ort_providers intra_op_threads inter_op_threads "
-        "roi_mode temporal_filter",
+        "roi_mode temporal",
     )
-    mean = cast(Channels, root.vector("mean", 3))
-    std = cast(Channels, root.vector("std", 3))
+    mean = cast("Channels", root.vector("mean", 3))
+    std = cast("Channels", root.vector("std", 3))
     if any(not 0 <= item <= 1 for item in mean):
         raise ConfigError(f"{root.field('mean')}: expected values in [0, 1]")
     if any(not 0 < item <= 1 for item in std):
@@ -254,13 +280,20 @@ def load_inference_config(path: str | Path) -> InferenceConfig:
     providers = root.values["ort_providers"]
     if providers != ["CPUExecutionProvider"]:
         raise ConfigError(f"{root.field('ort_providers')}: expected [CPUExecutionProvider]")
-    temporal = root.section(
-        "temporal_filter", "ema_tau_s enter_threshold exit_threshold min_duration_s stale_after_s"
-    )
-    enter = temporal.number("enter_threshold", maximum=1)
-    exit_threshold = temporal.number("exit_threshold", maximum=1)
-    if exit_threshold >= enter:
-        raise ConfigError(f"{temporal.field('exit_threshold')}: must be below enter_threshold")
+    durations = "ema_tau_s min_on_s min_off_s switch_min_s stale_s reset_gap_s warmup_s"
+    temporal = root.section("temporal", f"{durations} enter exit uncertain_max_p")
+    enter = temporal.section("enter", " ".join(ACTIVITIES))
+    exit_section = temporal.section("exit", " ".join(ACTIVITIES))
+    try:
+        params = FilterParams(
+            enter={name: enter.number(name, maximum=1, positive=True) for name in ACTIVITIES},
+            exit={name: exit_section.number(name, maximum=1) for name in ACTIVITIES},
+            uncertain_max_p=temporal.number("uncertain_max_p", maximum=1),
+            **{name: temporal.number(name) for name in durations.split()},
+        )
+    except ValueError as exc:
+        raise ConfigError(f"{temporal.location}: {exc}") from exc
+
     return InferenceConfig(
         model_path=root.path("model_path", path.parent),
         input_size=root.integer("input_size"),
@@ -270,25 +303,58 @@ def load_inference_config(path: str | Path) -> InferenceConfig:
         intra_op_threads=root.integer("intra_op_threads"),
         inter_op_threads=root.integer("inter_op_threads"),
         roi_mode=cast(RoiMode, root.choice("roi_mode", "static", "full")),
-        temporal_filter=TemporalFilterConfig(
-            temporal.number("ema_tau_s", positive=True),
-            enter,
-            exit_threshold,
-            temporal.number("min_duration_s"),
-            temporal.number("stale_after_s", positive=True),
-        ),
+        temporal=params,
     )
 
 
 def load_train_config(path: str | Path) -> TrainConfig:
     path = Path(path).resolve()
-    root = _read(path, "data_dir manifest_path output_dir batch_size lr epochs seed")
+    root = _read(
+        path,
+        "data image_size mean std pretrained dropout batch_size num_workers epochs lr "
+        "weight_decay warmup_epochs schedule label_smoothing sampler class_weights amp "
+        "early_stopping seed deterministic out_dir log_every augmentation",
+    )
+    data = root.section("data", "out_root manifests")
+    out_root = data.path("out_root", path.parent)
+    manifests = data.section("manifests", "train val", "streams_val streams_test")
+    stopping = root.section("early_stopping", "metric patience")
+    names = "affine brightness_contrast gamma noise blur ir_sim horizontal_flip"
+    augmentation = root.section("augmentation", names)
+    image_size = root.integer("image_size")
+    std = cast("Channels", root.vector("std", 3))
+    if image_size != 224 or min(std) <= 0:
+        raise ConfigError(f"{path}: expected 224x224 crops and positive normalization std")
+    sampler = root.choice("sampler", "none", "class_balanced")
+    weights = root.choice("class_weights", "none", "inverse_sqrt")
+    if sampler == "class_balanced" and weights != "none":
+        raise ConfigError(f"{path}: class balancing requires class_weights: none")
     return TrainConfig(
-        data_dir=root.path("data_dir", path.parent),
-        manifest_path=root.path("manifest_path", path.parent),
-        output_dir=root.path("output_dir", path.parent),
-        batch_size=root.integer("batch_size"),
-        lr=root.number("lr", positive=True),
+        data=TrainDataConfig(
+            out_root, {key: manifests.path(key, out_root) for key in manifests.values}
+        ),
+        image_size=image_size,
+        mean=cast("Channels", root.vector("mean", 3)),
+        std=std,
+        pretrained=root.boolean("pretrained"),
+        dropout=root.number("dropout", maximum=1),
+        batch_size=root.integer("batch_size", minimum=2),
+        num_workers=root.integer("num_workers", minimum=0),
         epochs=root.integer("epochs"),
+        lr=root.number("lr", positive=True),
+        weight_decay=root.number("weight_decay"),
+        warmup_epochs=root.integer("warmup_epochs", minimum=0),
+        schedule=root.choice("schedule", "cosine"),
+        label_smoothing=root.number("label_smoothing", maximum=1),
+        sampler=sampler,
+        class_weights=weights,
+        amp=root.boolean("amp"),
+        early_stopping=EarlyStoppingConfig(
+            stopping.choice("metric", "val_macro_f1"), stopping.integer("patience")
+        ),
         seed=root.integer("seed", minimum=0),
+        deterministic=root.boolean("deterministic"),
+        out_dir=root.path("out_dir", path.parent),
+        log_every=root.integer("log_every"),
+        augmentation={key: augmentation.number(key, maximum=1) for key in names.split()},
     )

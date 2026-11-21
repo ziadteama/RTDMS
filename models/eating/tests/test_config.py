@@ -26,7 +26,7 @@ def test_repository_configs_load() -> None:
     assert inference.input_size == 224
     assert inference.model_path == ROOT / "artifacts" / "eating.onnx"
     assert inference.ort_providers == ("CPUExecutionProvider",)
-    assert train.data_dir == ROOT / "data" / "processed"
+    assert train.data.manifests["train"] == train.data.out_root / "frames_train.csv"
     assert train.seed == 42
     with pytest.raises(FrozenInstanceError):
         camera.width = 0  # type: ignore[misc]

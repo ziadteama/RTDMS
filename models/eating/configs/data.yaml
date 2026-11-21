@@ -1,0 +1,56 @@
+syndd:
+  root: 'D:\rtdms-data\public\syndd\A1'
+  view: rear
+  roi:
+    mode: static
+    box: [0.30, 0.10, 0.95, 1.00]
+    margin: 0.10
+    square: true
+  labels:
+    0: NORMAL
+    1: DRINKING
+    2: NORMAL
+    3: NORMAL
+    4: EATING
+    5: NORMAL
+    6: NORMAL
+    7: NORMAL
+    8: NORMAL
+    11: NORMAL
+    12: NORMAL
+    13: NORMAL
+    14: NORMAL
+    15: NORMAL
+  skip: [9, 10]
+dad:
+  root: 'D:\rtdms-data\raw\dad\x\DAD'
+  view: front_IR
+  fps: 45  # Numbered PNGs have no clip timing metadata. See data/README.md.
+  roi:
+    mode: full
+    box: [0, 0, 1, 1]
+    margin: 0
+    square: false
+  labels:
+    drinking: DRINKING
+    adjusting_radio: NORMAL
+    messaging_left: NORMAL
+    messaging_right: NORMAL
+    normal_driving_1: NORMAL
+    normal_driving_2: NORMAL
+    normal_driving_3: NORMAL
+    normal_driving_4: NORMAL
+    normal_driving_5: NORMAL
+    normal_driving_6: NORMAL
+    reaching_behind: NORMAL
+    talking_with_passenger: NORMAL
+    talking_with_phone_left: NORMAL
+    talking_with_phone_right: NORMAL
+split_file: ../../distraction/action_v1/ir_split.json
+out_root: 'D:\rtdms-data\eating\v1'
+sample_fps_train: 5
+sample_fps_eval: 10
+edge_trim_s: 0.5
+eof_tolerance_s: 2.0
+jpeg_quality: 95
+workers: 6

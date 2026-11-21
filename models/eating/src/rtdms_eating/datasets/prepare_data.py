@@ -1,0 +1,722 @@
+"""Plan, extract and summarize the eating dataset."""
+
+import csv
+import hashlib
+import json
+import logging
+import os
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
+from contextlib import ExitStack
+from dataclasses import asdict, dataclass, replace
+from math import ceil, isfinite
+from multiprocessing import Pool
+from pathlib import Path
+
+import cv2
+
+from rtdms_eating.config import ConfigError, _read, _Section
+from rtdms_eating.datasets.preprocessing import RoiConfig, compute_roi, crop_and_resize, to_gray
+from rtdms_eating.datasets.sources import (
+    CLASSES,
+    Inventory,
+    Recording,
+    Segment,
+    dad_clips,
+    syndd_segments,
+)
+
+SPLITS = ("train", "val", "test")
+FRAME_FIELDS = [
+    "path",
+    "source",
+    "driver",
+    "split",
+    "video",
+    "segment_id",
+    "t_s",
+    "label",
+    "source_label",
+    "modality",
+]
+SEGMENT_FIELDS = [
+    "driver",
+    "split",
+    "video",
+    "segment_id",
+    "start_s",
+    "end_s",
+    "label",
+    "source_label",
+]
+MANIFESTS = {
+    "train": (("frames", "train"), ("frames", "val")),
+    "eval": (("streams", "val"), ("streams", "test")),
+}
+EPS = 1e-9
+DEFAULT_EOF_TOLERANCE_S = 2.0
+
+
+@dataclass(frozen=True)
+class DataConfig:
+    syndd_root: Path
+    syndd_view: str
+    syndd_roi: RoiConfig
+    syndd_labels: dict[int, str]
+    skip: set[int]
+    dad_root: Path
+    dad_view: str
+    dad_roi: RoiConfig
+    dad_labels: dict[str, str]
+    dad_fps: float
+    split_file: Path
+    out_root: Path
+    sample_fps_train: float
+    sample_fps_eval: float
+    edge_trim_s: float
+    jpeg_quality: int
+    workers: int
+    eof_tolerance_s: float = DEFAULT_EOF_TOLERANCE_S
+
+
+def _labels(section: _Section, key_type: type) -> dict:
+    values = section.values["labels"]
+    if (
+        not isinstance(values, dict)
+        or not values
+        or any(type(key) is not key_type or value not in CLASSES for key, value in values.items())
+    ):
+        raise ConfigError(f"{section.field('labels')}: invalid label map")
+    return values
+
+
+def _roi(section: _Section, mode: str) -> RoiConfig:
+    roi = section.section("roi", "mode box margin square")
+    roi.choice("mode", mode)
+    x0, y0, x1, y1 = roi.vector("box", 4)
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+        raise ConfigError(f"{roi.field('box')}: expected an ordered box in [0, 1]")
+    return RoiConfig(mode, (x0, y0, x1, y1), roi.number("margin"), roi.boolean("square"))
+
+
+def load_data_config(path: Path) -> DataConfig:
+    path = path.resolve()
+    root = _read(
+        path,
+        "syndd dad split_file out_root sample_fps_train sample_fps_eval "
+        "edge_trim_s jpeg_quality workers",
+        "eof_tolerance_s",
+    )
+    syndd = root.section("syndd", "root view roi labels skip")
+    dad = root.section("dad", "root view roi labels fps")
+    syndd_labels = _labels(syndd, int)
+    skip = syndd.values["skip"]
+    if not isinstance(skip, list) or any(type(code) is not int for code in skip):
+        raise ConfigError("syndd.skip must list integer class codes")
+    if syndd_labels.keys() & set(skip):
+        raise ConfigError("syndd.labels and syndd.skip overlap")
+    quality = root.integer("jpeg_quality")
+    if quality > 100:
+        raise ConfigError("jpeg_quality must be in [1, 100]")
+    syndd_root = syndd.path("root", path.parent)
+    dad_root = dad.path("root", path.parent)
+    out_root = root.path("out_root", path.parent)
+    for source_root in (syndd_root, dad_root):
+        if out_root.is_relative_to(source_root) or source_root.is_relative_to(out_root):
+            raise ConfigError(f"out_root overlaps source directory {source_root}")
+    return DataConfig(
+        syndd_root,
+        syndd.choice("view", "rear"),
+        _roi(syndd, "static"),
+        syndd_labels,
+        set(skip),
+        dad_root,
+        dad.choice("view", "front_IR"),
+        _roi(dad, "full"),
+        _labels(dad, str),
+        dad.number("fps", positive=True),
+        root.path("split_file", path.parent),
+        out_root,
+        root.number("sample_fps_train", maximum=1000, positive=True),
+        root.number("sample_fps_eval", maximum=1000, positive=True),
+        root.number("edge_trim_s"),
+        quality,
+        root.integer("workers"),
+        root.number("eof_tolerance_s")
+        if "eof_tolerance_s" in root.values
+        else DEFAULT_EOF_TOLERANCE_S,
+    )
+
+
+def assign_splits(path: Path, drivers: Iterable[str]) -> dict[str, str]:
+    frozen = json.loads(path.read_text(encoding="utf-8"))
+    assignment: dict[str, str] = {}
+    for split in SPLITS:
+        members = frozen.get(split) if isinstance(frozen, dict) else None
+        if not isinstance(members, list) or any(not isinstance(item, str) for item in members):
+            raise ValueError(f"{path}: expected a list of driver IDs for {split}")
+        for driver in members:
+            if driver in assignment and assignment[driver] != split:
+                raise ValueError(f"Driver leakage: {driver} in {assignment[driver]} and {split}")
+            if driver.startswith("dad_") and split != "test":
+                raise ValueError(f"DAD is test-only: {driver} assigned to {split}")
+            assignment[driver] = split
+    drivers = set(drivers)
+    if missing := drivers - assignment.keys():
+        raise ValueError(f"Drivers missing from frozen split: {', '.join(sorted(missing))}")
+    return {driver: assignment[driver] for driver in sorted(drivers)}
+
+
+def sample_times(start: float, end: float, fps: float, trim: float = 0) -> Iterator[float]:
+    """Return times on the recording's zero-anchored grid inside [start+trim, end-trim)."""
+    for tick in range(ceil((start + trim) * fps - EPS), ceil((end - trim) * fps - EPS)):
+        yield tick / fps
+
+
+def covering_segment(segments: Iterable[Segment], t_s: float) -> Segment | None:
+    """Prefer the shortest covering interval, then earliest start and stable row ID."""
+    return min(
+        (seg for seg in segments if seg.start_s <= t_s < seg.end_s),
+        key=lambda seg: (seg.end_s - seg.start_s, seg.start_s, seg.segment_id),
+        default=None,
+    )
+
+
+def write_csv(
+    path: Path, fields: list[str], rows: Iterable[dict], *, durable: bool = False
+) -> None:
+    temp = path.with_suffix(path.suffix + ".tmp")
+    with temp.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fields)
+        writer.writeheader()
+        writer.writerows(rows)
+        if durable:
+            stream.flush()
+            os.fsync(stream.fileno())
+    temp.replace(path)
+
+
+def read_csv(path: Path) -> Iterator[dict[str, str]]:
+    with path.open(encoding="utf-8", newline="") as stream:
+        yield from csv.DictReader(stream)
+
+
+@dataclass(frozen=True)
+class VideoJob:
+    recording: Recording
+    segments: tuple[Segment, ...]
+    split: str
+    kinds: tuple[str, ...]
+    out_root: Path
+    roi: RoiConfig
+    sample_fps_train: float
+    sample_fps_eval: float
+    edge_trim_s: float
+    jpeg_quality: int
+    eof_tolerance_s: float = DEFAULT_EOF_TOLERANCE_S
+
+    def directory(self, kind: str) -> Path:
+        return self.out_root / kind / self.split / self.recording.driver_id / self.recording.stem
+
+
+@dataclass
+class TruncatedTail:
+    dropped_timestamps: int
+    seconds: float
+
+
+@dataclass
+class VideoResult:
+    manifests: dict[str, Path]
+    duration_s: float = 0
+    error: str = ""
+    truncated_tail: TruncatedTail | None = None
+
+
+def frame_requests(
+    job: VideoJob, kind: str, count: int, native_fps: float
+) -> Iterator[tuple[int, Segment | None]]:
+    """Choose native frames at or after grid ticks, without duplicating a frame."""
+    train = kind == "frames" and job.split == "train"
+    rate = job.sample_fps_train if train else job.sample_fps_eval
+    trim = job.edge_trim_s if train else 0
+    previous = -1
+    for t_s in sample_times(0, count / native_fps, min(rate, native_fps)):
+        index = ceil(t_s * native_fps - EPS)
+        if index == previous or index >= count:
+            continue
+        previous = index
+        actual = index / native_fps
+        segment = covering_segment(job.segments, actual)
+        if kind == "streams" or (
+            segment and segment.start_s + trim <= actual < segment.end_s - trim
+        ):
+            yield index, segment
+
+
+def _frame_row(job: VideoJob, image_path: Path, t_s: float, segment: Segment | None) -> dict:
+    recording = job.recording
+    return {
+        "path": image_path.relative_to(job.out_root).as_posix(),
+        "source": recording.source,
+        "driver": recording.driver_id,
+        "split": job.split,
+        "video": str(recording.path),
+        "segment_id": segment.segment_id if segment else "",
+        "t_s": f"{t_s:.9f}",
+        "label": segment.label if segment else "UNLABELLED",
+        "source_label": segment.source_label if segment else "",
+        "modality": recording.modality,
+    }
+
+
+def _extract(
+    job: VideoJob, rows: dict[str, list[dict]]
+) -> tuple[float, float, dict[str, list[int]]]:
+    recording = job.recording
+    cap = None
+    try:
+        images = dict(recording.images)
+        if images:
+            count, fps = recording.images[-1][0] + 1, recording.fps
+        else:
+            cap = cv2.VideoCapture(str(recording.path))
+            if not cap.isOpened():
+                raise OSError("cannot open video")
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            frame_count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+            if not isfinite(frame_count) or frame_count < 1 or not isfinite(fps) or fps <= 0:
+                raise OSError("invalid video frame count or FPS")
+            count = int(frame_count)
+
+        requests = {kind: dict(frame_requests(job, kind, count, fps)) for kind in rows}
+        for index in range(count):
+            if cap is not None and not cap.grab():
+                dropped = {
+                    kind: [requested for requested in times if requested >= index]
+                    for kind, times in requests.items()
+                }
+                return index / fps, (count - index) / fps, dropped
+            targets = [kind for kind, times in requests.items() if index in times]
+            if not targets:
+                continue
+            if cap is None:
+                if index not in images:
+                    continue
+                frame = cv2.imread(str(images[index]), cv2.IMREAD_GRAYSCALE)
+            else:
+                _, frame = cap.retrieve()
+            if frame is None or not frame.size:
+                raise OSError(f"unable to decode frame {index}")
+            gray = to_gray(frame)
+            box = compute_roi(gray.shape, job.roi)
+            crop = crop_and_resize(gray, box, 224, letterbox=job.roi.mode == "full")
+            t_s = index / fps
+            for kind in targets:
+                path = job.directory(kind) / f"{round(t_s * 1000):010d}.jpg"
+                if not cv2.imwrite(str(path), crop, [cv2.IMWRITE_JPEG_QUALITY, job.jpeg_quality]):
+                    raise OSError(f"unable to write {path}")
+                rows[kind].append(_frame_row(job, path, t_s, requests[kind][index]))
+        return count / fps, 0.0, {}
+    finally:
+        if cap is not None:
+            cap.release()
+
+
+def _fingerprint(job: VideoJob, kind: str) -> str:
+    # Include media identity, annotations and all settings affecting the cached rows.
+    recording = job.recording
+    stat = recording.path.stat()
+    values = (
+        2,
+        recording.path,
+        stat.st_size,
+        stat.st_mtime_ns,
+        recording.fps,
+        recording.images,
+        job.segments,
+        job.split,
+        kind,
+        job.roi,
+        job.sample_fps_train,
+        job.sample_fps_eval,
+        job.edge_trim_s,
+        job.jpeg_quality,
+        job.eof_tolerance_s,
+    )
+    return hashlib.sha256(repr(values).encode()).hexdigest()
+
+
+def extract_video(job: VideoJob) -> VideoResult:
+    manifests = {}
+    pending = []
+    duration = 0.0
+    shortfall = 0.0
+    dropped_indices: set[int] = set()
+    error = ""
+    try:
+        for kind in job.kinds:
+            folder = job.directory(kind)
+            marker, manifest = folder / "_done.json", folder / "_frames.csv"
+            fingerprint = _fingerprint(job, kind)
+            if marker.is_file() and manifest.is_file():
+                try:
+                    cached = json.loads(marker.read_text(encoding="utf-8"))
+                    if cached["fingerprint"] == fingerprint:
+                        cached_duration = float(cached["duration_s"])
+                        cached_shortfall = float(cached["shortfall_s"])
+                        dropped_indices.update(cached["dropped_indices"])
+                        duration = cached_duration
+                        shortfall = max(shortfall, cached_shortfall)
+                        manifests[kind] = manifest
+                        continue
+                except (ValueError, KeyError, TypeError):
+                    pass
+            folder.mkdir(parents=True, exist_ok=True)
+            marker.unlink(missing_ok=True)
+            pending.append((kind, marker, manifest, fingerprint))
+
+        if pending:
+            cv2.setNumThreads(1)
+            rows: dict[str, list[dict]] = {kind: [] for kind, *_ in pending}
+            duration, decoded_shortfall, dropped = _extract(job, rows)
+            shortfall = max(shortfall, decoded_shortfall)
+            dropped_indices.update(index for indices in dropped.values() for index in indices)
+            for kind, _, manifest, _ in pending:
+                write_csv(manifest, FRAME_FIELDS, rows[kind], durable=True)
+                manifests[kind] = manifest
+        if shortfall > job.eof_tolerance_s:
+            error = f"EOF shortfall {shortfall:.3f}s exceeds {job.eof_tolerance_s:.3f}s tolerance"
+        elif pending:
+            for kind, marker, _, fingerprint in pending:
+                temp = marker.with_suffix(".tmp")
+                temp.write_text(
+                    json.dumps(
+                        {
+                            "fingerprint": fingerprint,
+                            "duration_s": duration,
+                            "shortfall_s": shortfall,
+                            "dropped_indices": dropped.get(kind, []),
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                temp.replace(marker)
+    except (OSError, cv2.error, ValueError) as exc:
+        error = str(exc)
+    tail = TruncatedTail(len(dropped_indices), shortfall) if shortfall else None
+    return VideoResult(manifests, duration, error, tail)
+
+
+def segment_rows(segments: Iterable[Segment], assignments: dict[str, str]) -> Iterator[dict]:
+    for seg in segments:
+        yield {
+            "driver": seg.driver_id,
+            "split": assignments[seg.driver_id],
+            "video": str(seg.video_path),
+            "segment_id": seg.segment_id,
+            "start_s": seg.start_s,
+            "end_s": seg.end_s,
+            "label": seg.label,
+            "source_label": seg.source_label,
+        }
+
+
+def _clip_segments(
+    segments: list[Segment], durations: dict[Path, float]
+) -> tuple[list[Segment], list[str]]:
+    clipped = []
+    warnings = []
+    for seg in segments:
+        duration = durations.get(seg.video_path, seg.end_s)
+        if seg.end_s > duration:
+            action = "clipped" if seg.start_s < duration else "omitted"
+            warnings.append(
+                f"{seg.video_path} ({seg.segment_id}): annotation ends at {seg.end_s:.3f}s, "
+                f"recording ends at {duration:.3f}s ({action})"
+            )
+            if action == "omitted":
+                continue
+            seg = replace(seg, end_s=duration)
+        clipped.append(seg)
+    return clipped, warnings
+
+
+@dataclass
+class Counts:
+    segments: int = 0
+    segment_seconds: float = 0
+    frames: int = 0
+    frame_seconds: float = 0
+    stream_frames: int = 0
+    stream_seconds: float = 0
+
+
+def write_stats(
+    cfg: DataConfig,
+    assignments: dict[str, str],
+    segments: list[Segment],
+    manifests: dict[tuple[str, str], list[Path]],
+    hours: dict[str, float],
+    inventories: tuple[Inventory, ...],
+    failures: dict[str, str],
+    warnings: list[str],
+    truncated_tails: dict[str, TruncatedTail],
+    scope: dict,
+) -> Path:
+    classes = (*CLASSES, "UNLABELLED")
+    per_split = {split: {label: Counts() for label in classes} for split in SPLITS}
+    per_driver = {driver: {label: Counts() for label in classes} for driver in assignments}
+    for seg in segments:
+        for group in (per_split[assignments[seg.driver_id]], per_driver[seg.driver_id]):
+            count = group[seg.label]
+            count.segments += 1
+            count.segment_seconds += seg.end_s - seg.start_s
+    for (kind, split), paths in manifests.items():
+        fps = cfg.sample_fps_train if split == "train" else cfg.sample_fps_eval
+        for path in paths:
+            for row in read_csv(path):
+                for group in (per_split[split], per_driver[row["driver"]]):
+                    count = group[row["label"]]
+                    if kind == "frames":
+                        count.frames += 1
+                        count.frame_seconds += 1 / fps
+                    else:
+                        count.stream_frames += 1
+                        count.stream_seconds += 1 / fps
+
+    def imbalance(values: dict[str, Counts], attr: str) -> float | None:
+        nonzero = [
+            getattr(values[label], attr) for label in CLASSES if getattr(values[label], attr)
+        ]
+        return max(nonzero) / min(nonzero) if len(nonzero) > 1 else None
+
+    ratios = {
+        split: {
+            field: imbalance(counts, field) for field in ("frames", "segments", "stream_frames")
+        }
+        for split, counts in per_split.items()
+    }
+    stats = {
+        "scope": scope,
+        "driver_counts": {split: sum(s == split for s in assignments.values()) for split in SPLITS},
+        "unknown_labels": 0,
+        "driver_splits_disjoint": True,
+        "by_split": {
+            split: {k: asdict(v) for k, v in counts.items()} for split, counts in per_split.items()
+        },
+        "by_driver": {
+            driver: {
+                "split": assignments[driver],
+                "classes": {k: asdict(v) for k, v in counts.items()},
+            }
+            for driver, counts in per_driver.items()
+        },
+        "imbalance_ratio": ratios,
+        "skipped_rows": dict(sum((inv.skipped for inv in inventories), start=Inventory().skipped)),
+        "unmatched_annotation_rows": [row for inv in inventories for row in inv.unmatched],
+        "missing_videos": sorted(set().union(*(inv.missing for inv in inventories))),
+        "missing_image_indices": {
+            path: count for inv in inventories for path, count in inv.missing_frames.items()
+        },
+        "corrupt_videos": failures,
+        "truncated_tail": [
+            {"video": video, **asdict(tail)} for video, tail in truncated_tails.items()
+        ],
+        "annotation_warnings": warnings,
+        "eval_stream_hours": hours,
+    }
+    (cfg.out_root / "stats.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
+    lines = [
+        "# Eating dataset statistics",
+        "",
+        f"Run scope: {scope}",
+        "",
+        "Frozen driver splits are disjoint. Unknown labels: 0.",
+        "",
+        "## Counts by split and class",
+        "",
+        "Frame and stream seconds are sample counts divided by the configured rate.",
+        "",
+        "| Split | Class | Segments | Labelled s | Frames | Frame s | Stream frames | Stream s |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for split, counts in per_split.items():
+        for label, c in counts.items():
+            lines.append(
+                f"| {split} | {label} | {c.segments} | {c.segment_seconds:.3f} | {c.frames} | "
+                f"{c.frame_seconds:.3f} | {c.stream_frames} | {c.stream_seconds:.3f} |"
+            )
+    lines += [
+        "",
+        "## Drivers",
+        "",
+        "| Driver | Split | Segments | Labelled s | Frames | Stream frames |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for driver, counts in per_driver.items():
+        total = [
+            sum(getattr(c, field) for c in counts.values())
+            for field in ("segments", "segment_seconds", "frames", "stream_frames")
+        ]
+        lines.append(
+            f"| {driver} | {assignments[driver]} | {total[0]} | {total[1]:.3f} | {total[2]} | {total[3]} |"
+        )
+    lines += ["", "## Imbalance ratios (largest / smallest present class)", ""]
+    lines.extend(f"- {split}: {values}" for split, values in ratios.items())
+    lines += ["", "## Whole eval-stream hours", ""]
+    lines.extend(f"- {split}: {value:.6f}" for split, value in hours.items())
+    for title, values in (
+        ("Skipped rows by reason", [f"{k}: {v}" for k, v in stats["skipped_rows"].items()]),
+        ("Unmatched annotation rows", stats["unmatched_annotation_rows"]),
+        ("Missing videos or clips", stats["missing_videos"]),
+        (
+            "Clips with missing image indices",
+            [f"{path}: {count}" for path, count in stats["missing_image_indices"].items()],
+        ),
+        ("Corrupt videos or extraction failures", [f"{k}: {v}" for k, v in failures.items()]),
+        (
+            "Truncated tails",
+            [
+                f"{video}: {tail.dropped_timestamps} dropped timestamps, {tail.seconds:.3f}s"
+                for video, tail in truncated_tails.items()
+            ],
+        ),
+        ("Annotations extending beyond media", warnings),
+    ):
+        lines.extend(("", f"## {title} ({len(values)})", ""))
+        lines.extend(f"- {value}" for value in values)
+    path = cfg.out_root / "stats.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def prepare(
+    cfg: DataConfig,
+    logger: logging.Logger,
+    only: str = "all",
+    drivers: set[str] | None = None,
+    limit_videos: int | None = None,
+    dry_run: bool = False,
+) -> Path:
+    inventories = (
+        syndd_segments(cfg.syndd_root, cfg.syndd_labels, cfg.skip, cfg.syndd_view),
+        dad_clips(cfg.dad_root, cfg.dad_labels, cfg.dad_fps, cfg.dad_view),
+    )
+    recordings = [rec for inv in inventories for rec in inv.recordings]
+    assignments = assign_splits(cfg.split_file, (rec.driver_id for rec in recordings))
+    logger.info("Frozen driver splits are disjoint; found zero unknown labels.")
+    if drivers is not None:
+        if unknown := drivers - assignments.keys():
+            raise ValueError(
+                f"Unknown or unavailable driver selection: {', '.join(sorted(unknown))}"
+            )
+        recordings = [rec for rec in recordings if rec.driver_id in drivers]
+    if limit_videos is not None:
+        recordings = recordings[:limit_videos]
+    assignments = {rec.driver_id: assignments[rec.driver_id] for rec in recordings}
+    paths = {rec.path for rec in recordings}
+    grouped: dict[Path, list[Segment]] = defaultdict(list)
+    segments = []
+    for inv in inventories:
+        for seg in inv.segments:
+            if seg.video_path in paths:
+                grouped[seg.video_path].append(seg)
+                segments.append(seg)
+    outputs = (
+        ()
+        if dry_run or only == "segments"
+        else (MANIFESTS["train"] + MANIFESTS["eval"] if only == "all" else MANIFESTS[only])
+    )
+    manifests: dict[tuple[str, str], list[Path]] = {output: [] for output in outputs}
+    jobs = []
+    for rec in recordings:
+        split = assignments[rec.driver_id]
+        kinds = tuple(kind for kind, target in outputs if split == target)
+        if kinds:
+            jobs.append(
+                VideoJob(
+                    rec,
+                    tuple(grouped[rec.path]),
+                    split,
+                    kinds,
+                    cfg.out_root,
+                    cfg.dad_roi if rec.source == "dad" else cfg.syndd_roi,
+                    cfg.sample_fps_train,
+                    cfg.sample_fps_eval,
+                    cfg.edge_trim_s,
+                    cfg.jpeg_quality,
+                    cfg.eof_tolerance_s,
+                )
+            )
+
+    cfg.out_root.mkdir(parents=True, exist_ok=True)
+    hours = {"val": 0.0, "test": 0.0}
+    failures = {}
+    durations = {}
+    truncated_tails = {}
+    with ExitStack() as stack:
+        results = map(extract_video, jobs)
+        if jobs and cfg.workers > 1:
+            pool = stack.enter_context(Pool(min(cfg.workers, len(jobs))))
+            results = pool.imap(extract_video, jobs)
+        for job, result in zip(jobs, results, strict=True):
+            video = job.recording.path
+            for kind, manifest in result.manifests.items():
+                manifests[kind, job.split].append(manifest)
+            if result.manifests:
+                durations[video] = result.duration_s
+            if "streams" in result.manifests:
+                hours[job.split] += result.duration_s / 3600
+            if tail := result.truncated_tail:
+                truncated_tails[str(video)] = tail
+                logger.warning(
+                    "%s: truncated_tail, %d dropped timestamps, %.3fs",
+                    video,
+                    tail.dropped_timestamps,
+                    tail.seconds,
+                )
+            if result.error:
+                logger.warning("%s: %s", video, result.error)
+                failures[str(video)] = result.error
+            else:
+                logger.info("Ready %s (%s)", video, ", ".join(result.manifests))
+    segments, warnings = _clip_segments(segments, durations)
+    if not dry_run:
+        write_csv(
+            cfg.out_root / "segments.csv", SEGMENT_FIELDS, segment_rows(segments, assignments)
+        )
+    for (kind, split), part_paths in manifests.items():
+        write_csv(
+            cfg.out_root / f"{kind}_{split}.csv",
+            FRAME_FIELDS,
+            (row for part in part_paths for row in read_csv(part)),
+        )
+    scope = {
+        "only": only,
+        "dry_run": dry_run,
+        "drivers": sorted(drivers) if drivers else None,
+        "limit_videos": limit_videos,
+        "recordings": len(recordings),
+    }
+    path = write_stats(
+        cfg,
+        assignments,
+        segments,
+        manifests,
+        hours,
+        inventories,
+        failures,
+        warnings,
+        truncated_tails,
+        scope,
+    )
+    logger.info(
+        "%d recordings selected, %d labelled segments, %d unmatched annotation entries, "
+        "%d extraction failures",
+        len(recordings),
+        len(segments),
+        sum(len(inv.unmatched) for inv in inventories),
+        len(failures),
+    )
+    return path

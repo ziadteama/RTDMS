@@ -7,8 +7,9 @@ video_path: null
 drive_side: lhd
 roi:
   mode: static
-  # Placeholder for the center-mirror view. Set with the future calibration tool.
-  box: [0.10, 0.15, 0.55, 0.85]
+  # LHD drivers appear on the RIGHT of the center-mirror image (car left = camera right).
+  # Re-set with calibrate_roi on the installed camera.
+  box: [0.30, 0.10, 0.95, 1.00]
   margin: 0.10
   square: true
 calibration:
