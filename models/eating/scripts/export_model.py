@@ -14,6 +14,7 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--dynamic-batch", action="store_true")
+    parser.add_argument("--with-features", action="store_true")
     parser.add_argument("--samples", type=int, default=8, help="Number of random parity inputs")
     parser.add_argument(
         "--crop", type=Path, action="append", help="Use real 224x224 crops for parity"
@@ -23,6 +24,7 @@ def main() -> None:
         args.checkpoint,
         args.out,
         dynamic_batch=args.dynamic_batch,
+        with_features=args.with_features,
         samples=args.samples,
         crops=tuple(args.crop or ()),
     )

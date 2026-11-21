@@ -1,5 +1,6 @@
 """Build the baseline frame classifier."""
 
+import torch
 from torch import nn
 from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 
@@ -18,3 +19,13 @@ def build_model(num_classes: int = 3, pretrained: bool = True, dropout: float = 
         ) from exc
     model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, num_classes)
     return model
+
+
+class FrameWithFeatures(nn.Module):
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+
+    def forward(self, images):
+        features = torch.flatten(self.model.avgpool(self.model.features(images)), 1)
+        return self.model.classifier(features), features

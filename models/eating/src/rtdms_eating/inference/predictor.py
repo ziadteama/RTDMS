@@ -9,6 +9,7 @@ import onnxruntime as ort
 
 from rtdms_eating import CLASSES
 from rtdms_eating.config import InferenceConfig
+from rtdms_eating.windows import FEATURE_DIM, FEATURE_NAME, softmax
 
 INPUT_NAME = "input"
 OUTPUT_NAME = "logits"
@@ -68,13 +69,23 @@ class OnnxPredictor:
         ):
             raise ValueError(f"{path}: sidecar input name or shape disagrees with ONNX")
         outputs = self.session.get_outputs()
-        if len(outputs) != 1 or (
+        if len(outputs) not in (1, 2) or (
             outputs[0].name != OUTPUT_NAME
             or outputs[0].type != "tensor(float)"
             or len(outputs[0].shape) != 2
             or outputs[0].shape[1] != len(self.classes)
         ):
             raise ValueError(f"{path}: expected float32 logits for {self.classes}")
+        self.has_features = len(outputs) == 2
+        if self.has_features:
+            features = outputs[1]
+            if (
+                features.name != FEATURE_NAME
+                or features.type != "tensor(float)"
+                or len(features.shape) != 2
+                or features.shape[1] != FEATURE_DIM
+            ):
+                raise ValueError(f"{path}: expected float32 pooled features of width {FEATURE_DIM}")
 
     @classmethod
     def from_config(cls, config: InferenceConfig) -> "OnnxPredictor":
@@ -112,6 +123,18 @@ class OnnxPredictor:
         probs, elapsed = self.predict_batch(chw_float32[None])
         return probs[0], elapsed
 
+    def predict_with_features(
+        self, chw_float32: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, float]:
+        if not self.has_features:
+            raise ValueError("Frame model must be exported with --with-features")
+        if chw_float32.dtype != np.float32 or chw_float32.shape != (3, INPUT_SIZE, INPUT_SIZE):
+            raise ValueError("Expected one float32 CHW input")
+        batch = np.ascontiguousarray(chw_float32[None])
+        started = perf_counter()
+        logits, features = self.session.run([OUTPUT_NAME, FEATURE_NAME], {INPUT_NAME: batch})
+        return softmax(logits)[0], features[0], (perf_counter() - started) * 1000
+
     def predict_batch(self, nchw_float32: np.ndarray) -> tuple[np.ndarray, float]:
         """Return probabilities and total run time, looping for a batch-one export."""
         batch = nchw_float32
@@ -127,5 +150,4 @@ class OnnxPredictor:
         else:
             rows, times = zip(*(self._run(row[None]) for row in batch), strict=True)
             logits, elapsed = np.concatenate(rows), sum(times)
-        exp = np.exp(logits - logits.max(axis=1, keepdims=True))
-        return exp / exp.sum(axis=1, keepdims=True), elapsed
+        return softmax(logits), elapsed

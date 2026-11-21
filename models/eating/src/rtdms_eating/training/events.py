@@ -25,7 +25,7 @@ StreamKey = tuple[str, str]
 @dataclass(frozen=True)
 class Stream:
     source: str
-    frames: Sequence[tuple[float, Probabilities]]
+    frames: Sequence[tuple[float, Probabilities | None]]
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,7 @@ Predictions = Mapping[StreamKey, tuple[list[Interval], float]]
 
 
 def load_probs(path: str | Path, split: str | None = None) -> dict[StreamKey, Stream]:
-    frames: dict[StreamKey, list[tuple[float, Probabilities]]] = defaultdict(list)
+    frames: dict[StreamKey, list[tuple[float, Probabilities | None]]] = defaultdict(list)
     sources: dict[StreamKey, str] = {}
     with Path(path).open(encoding="utf-8-sig", newline="") as file:
         for row in csv.DictReader(file):
@@ -60,9 +60,17 @@ def load_probs(path: str | Path, split: str | None = None) -> dict[StreamKey, St
             key = row["driver"], row["video"]
             if sources.setdefault(key, row["source"]) != row["source"]:
                 raise ValueError(f"{key}: mixed sources for one stream")
-            normal, eating, drinking = (float(row[f"p_{name}"]) for name in CLASSES)
-            frames[key].append((float(row["t_s"]), (normal, eating, drinking)))
-    return {key: Stream(sources[key], sorted(samples)) for key, samples in frames.items()}
+            normal, eating, drinking = (row[f"p_{name}"].strip() for name in CLASSES)
+            probs = (
+                None
+                if not (normal or eating or drinking)
+                else (float(normal), float(eating), float(drinking))
+            )
+            frames[key].append((float(row["t_s"]), probs))
+    return {
+        key: Stream(sources[key], sorted(samples, key=lambda sample: sample[0]))
+        for key, samples in frames.items()
+    }
 
 
 def load_segments(path: str | Path, split: str) -> list[Segment]:

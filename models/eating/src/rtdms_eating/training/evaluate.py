@@ -16,6 +16,9 @@ from rtdms_eating.models.mobilenet import build_model
 from rtdms_eating.training.metrics import classification_metrics, group_accuracy
 from rtdms_eating.training.train import frame_loader, select_device, write_json
 
+PROB_FIELDS = [f"p_{name}" for name in CLASSES]
+DUMP_FIELDS = [*FRAME_FIELDS, *PROB_FIELDS]
+
 
 class _Predictor:
     def __init__(self, checkpoint: str | Path, out: Path) -> None:
@@ -124,20 +127,19 @@ def dump_probs(
     out = Path(out) if out is not None else Path(checkpoint).parent / default
     predictor = _Predictor(checkpoint, out)
     outputs = []
-    prob_fields = [f"p_{name}" for name in CLASSES]
     for manifest in paths:
         dataset = predictor.dataset(manifest)
         output = out / ("probs.csv" if len(paths) == 1 else f"{manifest.stem}_probs.csv")
         temp = output.with_suffix(".tmp")
         rows = iter(dataset.rows)
         with temp.open("w", newline="", encoding="utf-8") as stream:
-            writer = csv.DictWriter(stream, fieldnames=[*FRAME_FIELDS, *prob_fields])
+            writer = csv.DictWriter(stream, fieldnames=DUMP_FIELDS)
             writer.writeheader()
             for probs in predictor.batches(dataset):
                 for vector in probs:
                     frame = next(rows)
                     row = {key: frame.get(key, "") for key in FRAME_FIELDS}
-                    row.update(zip(prob_fields, map(float, vector), strict=True))
+                    row.update(zip(PROB_FIELDS, map(float, vector), strict=True))
                     writer.writerow(row)
         temp.replace(output)
         predictor.log.info("Wrote %s (%d frames)", output, len(dataset))

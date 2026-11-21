@@ -56,6 +56,13 @@ class CameraConfig:
 
 
 @dataclass(frozen=True)
+class TemporalModelConfig:
+    enabled: bool = False
+    model_path: Path | None = None
+    fusion: str = "temporal"
+
+
+@dataclass(frozen=True)
 class InferenceConfig:
     model_path: Path
     input_size: int
@@ -66,6 +73,7 @@ class InferenceConfig:
     inter_op_threads: int
     roi_mode: RoiMode
     temporal: FilterParams
+    temporal_model: TemporalModelConfig = TemporalModelConfig()
 
 
 @dataclass(frozen=True)
@@ -352,6 +360,7 @@ def load_inference_config(path: str | Path) -> InferenceConfig:
         path,
         "model_path input_size mean std ort_providers intra_op_threads inter_op_threads "
         "roi_mode temporal",
+        "temporal_model",
     )
     mean = cast("Channels", root.vector("mean", 3))
     std = cast("Channels", root.vector("std", 3))
@@ -376,6 +385,22 @@ def load_inference_config(path: str | Path) -> InferenceConfig:
     except ValueError as exc:
         raise ConfigError(f"{temporal.location}: {exc}") from exc
 
+    temporal_model = TemporalModelConfig()
+    if "temporal_model" in root.values:
+        section = root.section("temporal_model", "enabled", "model_path fusion")
+        enabled = section.boolean("enabled")
+        model_path = (
+            section.path("model_path", path.parent) if "model_path" in section.values else None
+        )
+        if enabled and model_path is None:
+            raise ConfigError(f"{section.field('model_path')}: required when enabled")
+        fusion = (
+            section.choice("fusion", "temporal", "mean")
+            if "fusion" in section.values
+            else "temporal"
+        )
+        temporal_model = TemporalModelConfig(enabled, model_path, fusion)
+
     return InferenceConfig(
         model_path=root.path("model_path", path.parent),
         input_size=root.integer("input_size"),
@@ -386,6 +411,7 @@ def load_inference_config(path: str | Path) -> InferenceConfig:
         inter_op_threads=root.integer("inter_op_threads"),
         roi_mode=cast(RoiMode, root.choice("roi_mode", "static", "full")),
         temporal=params,
+        temporal_model=temporal_model,
     )
 
 

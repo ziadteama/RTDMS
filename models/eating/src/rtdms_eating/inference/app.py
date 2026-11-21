@@ -26,9 +26,10 @@ from rtdms_eating.datasets.preprocessing import (
     preprocess,
     to_gray,
 )
-from rtdms_eating.inference.camera_base import Camera
+from rtdms_eating.inference.camera_base import Camera, VideoFileCamera
 from rtdms_eating.inference.predictor import OnnxPredictor
 from rtdms_eating.inference.temporal_filter import FilterOutput, TemporalFilter
+from rtdms_eating.inference.temporal_predictor import TemporalPredictor
 from rtdms_eating.visualization.overlay import Metrics, OverlayInfo, draw_overlay, format_metric
 
 LOG = logging.getLogger(__name__)
@@ -104,6 +105,16 @@ def run(
     cv2.setNumThreads(1)
     roi = replace(cfg.camera.roi, mode=cfg.inference.roi_mode)
     inference = cfg.inference
+    temporal = None
+    temporal_cfg = inference.temporal_model
+    if temporal_cfg.enabled:
+        if temporal_cfg.model_path is None or not predictor.has_features:
+            raise ValueError("Temporal inference requires a head and frame ONNX with features")
+        temporal = TemporalPredictor(temporal_cfg.model_path)
+        frame_sha = (predictor.metadata or {}).get("source_checkpoint_sha256")
+        head_sha = temporal.metadata.get("frame_checkpoint_sha256")
+        if head_sha is not None and frame_sha != head_sha:
+            raise ValueError("Frame and temporal ONNX exports use different frame checkpoints")
     info = OverlayInfo(cfg.camera_label, _device_name(), inference.intra_op_threads)
     latencies: deque[float] = deque(maxlen=4096)
     loop_rate, inference_rate = _FrameRate(), _FrameRate()
@@ -148,6 +159,7 @@ def run(
             now = perf_counter()
             expired = now >= deadline
             frame = None if expired else camera.read()
+            eof = frame is None and isinstance(camera, VideoFileCamera) and not camera.is_connected
             updated = False
             if frame is None:
                 unchanged += int(not expired)
@@ -178,10 +190,20 @@ def run(
                     tensor, roi_box = preprocess(
                         gray, roi, inference.input_size, inference.mean, inference.std
                     )
-                    probs, model_ms = predictor.predict(tensor)
+                    if temporal is None:
+                        probs, model_ms = predictor.predict(tensor)
+                    else:
+                        frame_probs, feature, model_ms = predictor.predict_with_features(tensor)
+                        started = perf_counter()
+                        probs = temporal.update(frame.t_capture, feature)
+                        model_ms += (perf_counter() - started) * 1000
+                        if probs is not None and temporal_cfg.fusion == "mean":
+                            probs = (probs + frame_probs) * 0.5
                     inference_rate.tick(perf_counter())
                 elif display:
                     roi_box = compute_roi(gray.shape, roi)
+                if temporal is not None and not quality.ok:
+                    temporal.update(frame.t_capture, None)
                 out = filter.update(frame.t_capture, probs, quality.ok)
                 last_filter = frame.t_capture
                 measured = perf_counter()
@@ -199,7 +221,7 @@ def run(
                 record("transition", event.pop("t"), **event)
 
             now = perf_counter()
-            report = now >= next_status or now >= deadline
+            report = eof or now >= next_status or now >= deadline
             if report or (display and updated):
                 fresh = loop_rate.last is not None and now - loop_rate.last <= 1
                 metrics = Metrics(
@@ -245,7 +267,7 @@ def run(
                 next_status = now + status_every_s
                 latencies.clear()
                 unchanged = dropped = 0
-            if expired or now >= deadline:
+            if eof or expired or now >= deadline:
                 break
             if display:
                 if updated and out is not None:

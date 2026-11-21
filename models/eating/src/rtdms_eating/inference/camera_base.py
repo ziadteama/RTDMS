@@ -56,9 +56,13 @@ class Camera(ABC):
 
 
 class VideoFileCamera(Camera):
-    """Decode one frame per read, in file order, with no background queue."""
+    """Decode on demand, optionally returning the latest due frame on the video clock."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, realtime: bool = False) -> None:
+        self._realtime = realtime
+        self._fps = self._started = 0.0
+        self._video_origin = self._video_time = 0.0
+        self._grabbed = False
         self._path = Path(path)
         self._capture: cv2.VideoCapture | None = None
         self._index = 0
@@ -70,19 +74,56 @@ class VideoFileCamera(Camera):
         if not capture.isOpened():
             capture.release()
             raise OSError(f"could not open video file: {self._path}")
+        if self._realtime:
+            self._fps = capture.get(cv2.CAP_PROP_FPS)
+            if not isfinite(self._fps) or self._fps <= 0:
+                capture.release()
+                raise ValueError(f"{self._path}: positive FPS required for realtime replay")
         self._capture = capture
         self._index = 0
+        self._started = perf_counter()
+        self._grabbed = False
 
     def read(self) -> Frame | None:
         if self._capture is None:
             return None
-        ok, image = self._capture.read()
-        if not ok:
-            self.stop()
+        if not self._realtime:
+            ok, image = self._capture.read()
+            if not ok:
+                self.stop()
+                return None
+            self._index += 1
+            return Frame(image, perf_counter(), self._index - 1)
+
+        latest = None
+        while True:
+            if not self._grabbed:
+                # Keep only the decoder's current grab to inspect its time before retrieving.
+                if not self._capture.grab():
+                    self.stop()
+                    break
+                stamp = self._capture.get(cv2.CAP_PROP_POS_MSEC) / 1000
+                if self._index == 0:
+                    self._video_origin = stamp if isfinite(stamp) else 0.0
+                    self._video_time = 0.0
+                elif isfinite(stamp) and stamp - self._video_origin > self._video_time:
+                    self._video_time = stamp - self._video_origin
+                else:
+                    # Some OpenCV backends provide FPS but no position timestamps.
+                    self._video_time += 1 / self._fps
+                self._grabbed = True
+            if self._started + self._video_time > perf_counter():
+                break
+            ok, image = self._capture.retrieve()
+            if not ok:
+                self.stop()
+                break
+            latest = image
+            self._index += 1
+            self._grabbed = False
+        if latest is None:
             return None
-        frame = Frame(image, perf_counter(), self._index)
-        self._index += 1
-        return frame
+        return Frame(latest, perf_counter(), self._index - 1)
 
     def stop(self) -> None:
         if self._capture is not None:

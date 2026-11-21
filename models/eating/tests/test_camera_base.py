@@ -81,6 +81,38 @@ def test_video_read_order_eof_and_restart(tmp_path: Path) -> None:
     assert not camera.is_connected
 
 
+def test_video_realtime_skips_late_frames(tmp_path, monkeypatch):
+    path = tmp_path / "paced.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (32, 24))
+    try:
+        if not writer.isOpened():
+            pytest.skip("OpenCV cannot encode MJPG video on this system")
+        for i in range(6):
+            writer.write(np.full((24, 32, 3), 30 * i, dtype=np.uint8))
+    finally:
+        writer.release()
+
+    now = 100.0
+    monkeypatch.setattr(camera_base, "perf_counter", lambda: now)
+    with VideoFileCamera(path, realtime=True) as camera:
+        first = camera.read()
+        if first is None:
+            pytest.skip("OpenCV cannot decode its MJPG test video on this system")
+        assert first.index == 0 and first.t_capture == now
+        now = 100.099
+        assert camera.read() is None
+        now = 100.351
+        late = camera.read()
+        assert late is not None and late.index == 3 and late.t_capture == now
+        assert np.mean(late.image) == pytest.approx(90, abs=3)
+        assert camera.read() is None
+        now = 100.505
+        last = camera.read()
+        assert last is not None and last.index == 5 and last.t_capture == now
+        assert camera.read() is None
+        assert not camera.is_connected
+
+
 def test_video_missing_file(tmp_path: Path) -> None:
     camera = VideoFileCamera(tmp_path / "missing.avi")
     with pytest.raises(OSError, match="could not open video file"):

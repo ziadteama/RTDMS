@@ -27,6 +27,7 @@ def test_repository_configs_load() -> None:
     assert inference.input_size == 224
     assert inference.model_path == ROOT / "artifacts" / "eating.onnx"
     assert inference.ort_providers == ("CPUExecutionProvider",)
+    assert not inference.temporal_model.enabled
     assert train.data.manifests["train"] == train.data.out_root / "frames_train.csv"
     assert train.seed == 42
     with pytest.raises(FrozenInstanceError):
@@ -90,6 +91,20 @@ def test_invalid_inference_and_missing_train_key(tmp_path: Path) -> None:
     path.write_text(yaml.safe_dump(train), encoding="utf-8")
     with pytest.raises(ConfigError, match="missing keys.*batch_size"):
         load_train_config(path)
+
+
+def test_temporal_model_config(tmp_path: Path) -> None:
+    data = yaml.safe_load((CONFIGS / "inference.yaml").read_text(encoding="utf-8"))
+    data["temporal_model"] = {"enabled": True, "model_path": "head.onnx", "fusion": "mean"}
+    path = tmp_path / "inference.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    model = load_inference_config(path).temporal_model
+    assert model.enabled and model.fusion == "mean"
+    assert model.model_path == tmp_path / "head.onnx"
+    del data["temporal_model"]["model_path"]
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"\.temporal_model\.model_path"):
+        load_inference_config(path)
 
 
 def test_malformed_yaml_includes_filename(tmp_path: Path) -> None:

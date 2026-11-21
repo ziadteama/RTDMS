@@ -1,0 +1,11 @@
+features_root: ../runs/features_v2
+out_dir: ../runs/gru_v2
+T: 16
+step_s: 0.2
+stride_s: 0.4
+batch_size: 128
+lr: 0.001
+weight_decay: 0.0001
+epochs: 40
+patience: 8
+seed: 42

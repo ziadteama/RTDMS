@@ -5,15 +5,19 @@ from threading import Event
 from time import perf_counter
 
 import numpy as np
+import onnx
 import pytest
+from onnx import TensorProto, helper, numpy_helper
 
-from rtdms_eating import STATES
-from rtdms_eating.config import load_camera_config, load_inference_config
+from rtdms_eating import CLASSES, STATES
+from rtdms_eating.config import TemporalModelConfig, load_camera_config, load_inference_config
+from rtdms_eating.inference import app, camera_base
 from rtdms_eating.inference.app import AppConfig, run
 from rtdms_eating.inference.camera_base import Frame, SyntheticCamera
 from rtdms_eating.inference.camera_latest import LatestFrameCamera
 from rtdms_eating.inference.predictor import OnnxPredictor
 from rtdms_eating.inference.temporal_filter import TemporalFilter
+from rtdms_eating.windows import FEATURE_DIM
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -163,3 +167,80 @@ def test_pipeline_consumes_only_latest_pending_frame(tmp_path):
     )
     assert status["latency_p50_ms"] == pytest.approx(status["latency_ms"])
     assert camera.read() is None and not camera.is_connected
+
+
+def _constant_model(path, input_name, input_shape, outputs):
+    output_nodes = [
+        helper.make_tensor_value_info(name, TensorProto.FLOAT, list(value.shape))
+        for name, value in outputs.items()
+    ]
+    graph = helper.make_graph(
+        [],
+        "constant-test-model",
+        [helper.make_tensor_value_info(input_name, TensorProto.FLOAT, input_shape)],
+        output_nodes,
+        initializer=[numpy_helper.from_array(value, name) for name, value in outputs.items()],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=8)
+    onnx.save(model, path)
+
+
+@pytest.mark.parametrize("fusion", ["temporal", "mean"])
+def test_headless_temporal_synthetic(tmp_path, monkeypatch, fusion):
+    frame_path, head_path = tmp_path / "frame.onnx", tmp_path / "head.onnx"
+    logits = np.asarray([[8, 0, 0]], dtype=np.float32)
+    _constant_model(
+        frame_path,
+        "input",
+        [1, 3, 224, 224],
+        {
+            "logits": logits,
+            "features": np.zeros((1, FEATURE_DIM), dtype=np.float32),
+        },
+    )
+    _constant_model(head_path, "features", [1, 3, FEATURE_DIM], {"logits": logits})
+    head_path.with_suffix(".json").write_text(
+        json.dumps(
+            {
+                "T": 3,
+                "step_s": 0.04,
+                "feature_dim": FEATURE_DIM,
+                "classes": list(CLASSES),
+            }
+        ),
+        encoding="utf-8",
+    )
+    clock = 0.0
+
+    def advance(seconds):
+        nonlocal clock
+        clock += seconds
+
+    monkeypatch.setattr(app, "perf_counter", lambda: clock)
+    monkeypatch.setattr(camera_base, "perf_counter", lambda: clock)
+    monkeypatch.setattr(app, "sleep", advance)
+    cfg = _config()
+    inference = replace(
+        cfg.inference,
+        model_path=frame_path,
+        intra_op_threads=1,
+        temporal_model=TemporalModelConfig(True, head_path, fusion),
+    )
+    cfg = replace(cfg, inference=inference)
+    path = tmp_path / "temporal.jsonl"
+    temporal_filter = TemporalFilter(replace(inference.temporal, warmup_s=0))
+    run(
+        SyntheticCamera(80, 60, fps=50),
+        OnnxPredictor.from_config(inference),
+        temporal_filter,
+        cfg,
+        False,
+        path,
+        max_seconds=0.3,
+        status_every_s=0.1,
+    )
+    transitions = [row for row in _records(path) if row["type"] == "transition"]
+    assert [(row["from_state"], row["to_state"]) for row in transitions] == [
+        ("UNCERTAIN", "NORMAL"),
+    ]
+    assert transitions[0]["t"] >= 0.08

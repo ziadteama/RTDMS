@@ -97,4 +97,5 @@ frame (gray/NIR) → [optional undistort] → driver ROI crop (config, LHD/RHD m
 | WP6 | ONNX export, parity, INT8, benchmark | parity test + measured numbers |
 | WP7 | Picamera2 app (latest-frame, headless, logging) | runs on Pi when reachable |
 | WP8 | targeted fixes from real failures (ROI, EBDD, GRU) | must beat WP3/WP4 baseline on val |
+| WP8b | frozen MobileNet features, GRU head, and paced video replay | Code done. Retention requires a win on the same validation events |
 | WP9 | final integration, docs, test scored once | full gate |

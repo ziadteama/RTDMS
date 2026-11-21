@@ -21,3 +21,7 @@ temporal:
   reset_gap_s: 2.0
   warmup_s: 0.3
   uncertain_max_p: 0.45
+temporal_model:
+  enabled: false
+  model_path: ../artifacts/eating_gru.onnx
+  fusion: temporal  # temporal | mean

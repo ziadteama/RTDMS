@@ -33,10 +33,11 @@ python scripts/run_webcam.py --source video --video 'path/to/rear-view.mp4' --he
 python scripts/run_webcam.py --index 0 --log runs/webcam.jsonl
 ```
 
-Video replay decodes in file order as fast as inference permits. EOF provides no further
-evidence. Use `--max-seconds` or Ctrl+C to finish headless replay. Press `q` or Esc in the
-live display. Both applications accept `--source synthetic` for a hardware-free smoke run,
-`--model` for an artifact override, and `--threads` for ONNX Runtime tuning.
+Video replay follows wall time and skips past frames when inference falls behind. Replay
+ends at EOF. Pass `--no-realtime` to process every frame as fast as inference permits.
+Press `q` or Esc to stop a live display. Both applications accept `--source synthetic`
+for a hardware-free smoke run, `--model` for an artifact override, and `--threads`
+for ONNX Runtime tuning.
 
 To calibrate the webcam, run `python scripts/calibrate_roi.py --source webcam`. Select
 the driver box and press Enter on the crop and model input preview to apply it. For CSI
@@ -100,7 +101,45 @@ full filter setting separately for each class, maximizing recall within `--fa-bu
 | WP6 ONNX CPU deployment | Code done, trained-model parity and real measurements pending |
 | WP7 Pi app | Code done, Pi hardware verification pending |
 | WP8a face-calibrated driver ROI | WP8a code done. V2 extraction and training pending |
+| WP8b temporal GRU and video replay pacing | Code done, automated verification and validation event comparison pending |
 | Remaining WP8 improvements and WP9 final integration | Pending |
+
+## WP8b temporal validation
+
+Run from `models/eating`. The v2 frame training config changes only the dataset root.
+Cache all four manifests with the same v2 frame checkpoint. Each cache contains pooled
+float16 features and float32 frame logits from the same forward pass.
+
+```powershell
+python scripts/train.py --config configs/train_v2.yaml --name mnv3_v2
+$data = 'D:\rtdms-data\eating\v2'
+$frame = 'runs/mnv3_v2/best.pt'
+python scripts/extract_features.py --checkpoint $frame --out runs/features_v2 --manifest "$data/frames_train.csv" --manifest "$data/frames_val.csv" --manifest "$data/streams_val.csv" --manifest "$data/streams_test.csv"
+python scripts/train_temporal.py --config configs/temporal.yaml
+$head = 'runs/gru_v2/best.pt'
+foreach ($mode in 'frame', 'temporal', 'mean') {
+    python scripts/temporal_probs.py --features runs/features_v2/streams_val --checkpoint $head --fuse $mode --out "runs/gru_v2/$mode/probs.csv"
+    python scripts/score_events.py --probs "runs/gru_v2/$mode/probs.csv" --segments "$data/segments.csv" --split val --sweep $grid --fa-budget 5 --out "runs/gru_v2/$mode"
+}
+```
+
+Set `$grid` to the same sweep grid file or inline YAML used for the baseline. Compare
+caught events, false alarms per hour and delays on the same validation events. Temporal
+and mean fusion emit empty probabilities until the full window is available. Keep the
+temporal model only if it beats frame-only on validation. Leave the test stream unscored
+until validation selects the final model and thresholds.
+
+To resume training, pass `--resume runs/gru_v2/last.pt` to `train_temporal.py`.
+For deployment, export both models from the checkpoints used in validation.
+
+```powershell
+python scripts/export_model.py --checkpoint $frame --out artifacts/eating_v2.onnx --with-features
+python scripts/export_temporal.py --checkpoint $head --out artifacts/eating_gru.onnx
+```
+
+After the validation gate passes, point `model_path` at the frame ONNX, set
+`temporal_model.enabled` to `true` and choose `temporal` or `mean` in
+`configs/inference.yaml`. Deploy both ONNX files with their JSON sidecars.
 
 ## ONNX CPU deployment
 

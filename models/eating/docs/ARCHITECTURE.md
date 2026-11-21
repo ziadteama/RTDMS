@@ -24,8 +24,9 @@ camera -> uint8 grayscale -> optional calibrated remap -> driver crop -> resize 
 
 Frames carry a zero-based index and a high-resolution host capture timestamp in seconds from
 `time.perf_counter()`. Live cameras implement the latest-frame contract. Video replay decodes
-on demand and visits every frame in file order. Synthetic capture generates on demand up to
-the configured camera FPS and returns no frame between capture times, allowing the live loop
+on demand. The live apps return the latest frame due on the video timeline, falling back to
+the file's nominal FPS when the decoder cannot report timestamps. Synthetic capture generates
+on demand up to the configured camera FPS and returns no frame between capture times, allowing the live loop
 to sleep while it waits. The video timeline is a separate concern for event scoring.
 
 Static boxes use normalized coordinates on the original frame dimensions. When calibration
@@ -80,6 +81,26 @@ pending dwell timers. Warm-up, stale input, and low top probability can mask the
 UNCERTAIN while preserving the activity state. A gap beyond the reset limit clears the EMA,
 activity state and warm-up progress. Every output-state change emits a timestamped
 transition with its confidence.
+
+## Frozen-feature temporal model
+
+The frame cache stores one 576-dimensional pooled MobileNet vector and the three frame
+logits per manifest row. Training and validation group labelled frames by split, driver,
+video and segment. Both use windows at 0.4 s strides. The default window has 16 samples at
+0.2 s intervals, with 3.0 s between its first and last timestamps. Nearest-time sampling
+rejects any target farther than half a step from an available frame. Validation window
+macro-F1 selects the head checkpoint. Training applies inverse-frequency sampling, time
+offset and stretch, Gaussian feature noise and feature dropout.
+
+Stream scoring and live inference end each window at the current frame timestamp.
+The 128-unit GRU uses input LayerNorm and a linear classifier on the last hidden state.
+Incomplete windows provide missing evidence, including in mean fusion. Live inference
+uses one MobileNet ONNX pass and keeps a time-bounded feature history for the GRU ONNX
+head. The two exports identify the same frame checkpoint in their sidecars.
+
+| Work package | Status |
+| --- | --- |
+| WP8b temporal pipeline and replay pacing | Code done, test execution and matched validation event sweep pending |
 
 ## Event scoring
 

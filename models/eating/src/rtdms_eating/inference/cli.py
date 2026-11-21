@@ -22,7 +22,12 @@ def add_source_arguments(parser: argparse.ArgumentParser, sources: tuple[str, ..
 
 
 def build_camera(
-    parser: argparse.ArgumentParser, args: argparse.Namespace, cfg: CameraConfig, source: str
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    cfg: CameraConfig,
+    source: str,
+    *,
+    realtime_video: bool = False,
 ) -> tuple[Camera, str]:
     if args.index is not None and args.index < 0:
         parser.error("--index must be nonnegative")
@@ -30,7 +35,7 @@ def build_camera(
         path = args.video or cfg.video_path
         if path is None:
             parser.error("--source video requires --video or a configured video_path")
-        return VideoFileCamera(path), "Video replay"
+        return VideoFileCamera(path, realtime=realtime_video), "Video replay"
     if source == "synthetic":
         return SyntheticCamera(cfg.width, cfg.height, fps=cfg.fps), "Synthetic frames"
     if source == "webcam":
@@ -60,6 +65,9 @@ def main(default_source: str, auto_headless: bool, argv: list[str] | None = None
     parser = argparse.ArgumentParser(description="Run the RTDMS eating recognizer on CPU")
     add_source_arguments(parser, (default_source, "video", "synthetic"))
     parser.add_argument("--model", type=Path)
+    parser.add_argument(
+        "--no-realtime", action="store_true", help="Replay video as fast as possible"
+    )
     display = parser.add_mutually_exclusive_group()
     display.add_argument("--headless", dest="display", action="store_false")
     display.add_argument("--display", dest="display", action="store_true")
@@ -88,7 +96,9 @@ def main(default_source: str, auto_headless: bool, argv: list[str] | None = None
         intra_op_threads=args.threads or inference.intra_op_threads,
         ort_providers=("CPUExecutionProvider",),
     )
-    camera, label = build_camera(parser, args, config, args.source or default_source)
+    camera, label = build_camera(
+        parser, args, config, args.source or default_source, realtime_video=not args.no_realtime
+    )
     run(
         camera,
         OnnxPredictor.from_config(inference),

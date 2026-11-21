@@ -15,7 +15,8 @@ import torch
 from rtdms_eating import CLASSES
 from rtdms_eating.datasets.preprocessing import normalize
 from rtdms_eating.inference.predictor import INPUT_NAME, INPUT_SIZE, OUTPUT_NAME
-from rtdms_eating.models.mobilenet import build_model
+from rtdms_eating.models.mobilenet import FrameWithFeatures, build_model
+from rtdms_eating.windows import FEATURE_DIM, FEATURE_NAME
 
 OPSET = 17
 PARITY_ATOL = 1e-4
@@ -26,6 +27,7 @@ def export_model(
     out: Path,
     *,
     dynamic_batch: bool = False,
+    with_features: bool = False,
     samples: int = 8,
     crops: tuple[Path, ...] = (),
 ) -> dict:
@@ -45,12 +47,18 @@ def export_model(
     mean, std = tuple(cfg["mean"]), tuple(cfg["std"])
     model = build_model(len(CLASSES), pretrained=False, dropout=cfg["dropout"])
     model.load_state_dict(state["model"])
+    output_names = [OUTPUT_NAME]
+    if with_features:
+        model = FrameWithFeatures(model)
+        output_names.append(FEATURE_NAME)
     model.eval()
     out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out.parent) as directory:
         staged = Path(directory) / out.name
         # The legacy exporter produces the opset-17 MobileNetV3 graph directly.
-        axes = {INPUT_NAME: {0: "batch"}, OUTPUT_NAME: {0: "batch"}} if dynamic_batch else None
+        axes = (
+            {name: {0: "batch"} for name in [INPUT_NAME, *output_names]} if dynamic_batch else None
+        )
         previous_threads = torch.get_num_threads()
         torch.set_num_threads(1)
         try:
@@ -60,7 +68,7 @@ def export_model(
                     torch.zeros((1, 3, INPUT_SIZE, INPUT_SIZE), dtype=torch.float32),
                     str(staged),
                     input_names=[INPUT_NAME],
-                    output_names=[OUTPUT_NAME],
+                    output_names=output_names,
                     opset_version=OPSET,
                     dynamic_axes=axes,
                     dynamo=False,
@@ -73,7 +81,7 @@ def export_model(
                 str(staged), sess_options=options, providers=["CPUExecutionProvider"]
             )
             rng = np.random.default_rng(42)
-            worst = 0.0
+            worst = worst_features = 0.0
             matching = 0
             for i in range(len(crops) if crops else samples):
                 if crops:
@@ -84,8 +92,15 @@ def export_model(
                     image = rng.integers(0, 256, (INPUT_SIZE, INPUT_SIZE), dtype=np.uint8)
                 batch = normalize(image, mean, std)[None]
                 with torch.inference_mode():
-                    expected = model(torch.from_numpy(batch)).numpy()
-                (actual,) = session.run([OUTPUT_NAME], {INPUT_NAME: batch})
+                    reference = model(torch.from_numpy(batch))
+                outputs = session.run(output_names, {INPUT_NAME: batch})
+                if with_features:
+                    reference, pooled = reference
+                    feature_diff = float(np.max(np.abs(pooled.numpy() - outputs[1])))
+                    if not np.isfinite(feature_diff):
+                        raise ValueError(f"Non-finite pooled features on parity sample {i + 1}")
+                    worst_features = max(worst_features, feature_diff)
+                expected, actual = reference.numpy(), outputs[0]
                 diff = float(np.max(np.abs(expected - actual)))
                 if not np.isfinite(diff):
                     raise ValueError(f"Non-finite logits on parity sample {i + 1}")
@@ -99,6 +114,8 @@ def export_model(
             raise ValueError(
                 f"ONNX parity failed: max abs error {worst:.6g}, argmax {matching}/{count}"
             )
+        if worst_features > PARITY_ATOL:
+            raise ValueError(f"ONNX feature parity failed: max abs error {worst_features:.6g}")
         metadata = {
             "classes": list(CLASSES),
             "input_name": INPUT_NAME,
@@ -121,6 +138,9 @@ def export_model(
                 "matching_argmax": matching,
             },
         }
+        if with_features:
+            metadata.update(feature_output=FEATURE_NAME, feature_dim=FEATURE_DIM)
+            metadata["parity"]["max_abs_feature_diff"] = worst_features
         sidecar = staged.with_suffix(".json")
         sidecar.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         staged.replace(out)
