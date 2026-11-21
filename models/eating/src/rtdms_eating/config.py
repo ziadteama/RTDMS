@@ -12,6 +12,7 @@ import yaml
 from rtdms_eating.inference.temporal_filter import ACTIVITIES, FilterParams
 
 if TYPE_CHECKING:
+    from rtdms_eating.datasets.face_roi import FaceRoiParams
     from rtdms_eating.datasets.preprocessing import Channels, RoiConfig
 
 RoiMode = Literal["static", "full"]
@@ -51,6 +52,7 @@ class CameraConfig:
     roi: RoiConfig
     calibration: CalibrationConfig | None
     quality: QualityConfig
+    face_calibration: FaceRoiParams | None = None
 
 
 @dataclass(frozen=True)
@@ -217,6 +219,81 @@ def _calibration(root: _Section) -> CalibrationConfig | None:
     )
 
 
+def load_face_roi_params(parent: _Section, key: str, base: Path) -> FaceRoiParams:
+    from rtdms_eating.datasets.face_roi import FaceRoiParams
+
+    section = parent.section(
+        key,
+        "",
+        "sample_frames k_side k_top min_detections search_box max_spread "
+        "cascade_path backend model_path tile_px",
+    )
+    defaults = FaceRoiParams()
+    sample_frames = (
+        section.integer("sample_frames")
+        if "sample_frames" in section.values
+        else defaults.sample_frames
+    )
+    min_detections = (
+        section.integer("min_detections")
+        if "min_detections" in section.values
+        else defaults.min_detections
+    )
+    if min_detections > sample_frames:
+        raise ConfigError(f"{section.field('min_detections')}: exceeds sample_frames")
+    x0, y0, x1, y1 = (
+        section.vector("search_box", 4) if "search_box" in section.values else defaults.search_box
+    )
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+        raise ConfigError(f"{section.field('search_box')}: expected an ordered box in [0, 1]")
+
+    def number(name: str, default: float) -> float:
+        return section.number(name) if name in section.values else default
+
+    k_side = number("k_side", defaults.k_side)
+    k_top = number("k_top", defaults.k_top)
+    if k_side < 1 + k_top:
+        raise ConfigError(f"{section.field('k_side')}: must cover the face and k_top padding")
+    max_spread = (
+        section.number("max_spread", positive=True)
+        if "max_spread" in section.values
+        else defaults.max_spread
+    )
+    tile_px = (
+        section.integer("tile_px", minimum=2) if "tile_px" in section.values else defaults.tile_px
+    )
+    backend = (
+        section.choice("backend", "mediapipe", "haar")
+        if "backend" in section.values
+        else defaults.backend
+    )
+    model_path = (
+        section.path("model_path", base)
+        if "model_path" in section.values
+        else (base / "../../face/models/face_landmarker.task").resolve()
+    )
+    cascade_path = section.path("cascade_path", base) if "cascade_path" in section.values else None
+    asset_key, asset_path = (
+        ("model_path", model_path) if backend == "mediapipe" else ("cascade_path", cascade_path)
+    )
+    if asset_path is None or not asset_path.is_file():
+        raise ConfigError(
+            f"{section.field(asset_key)}: expected an existing file (got {asset_path})"
+        )
+    return FaceRoiParams(
+        sample_frames,
+        k_side,
+        k_top,
+        min_detections,
+        (x0, y0, x1, y1),
+        max_spread,
+        cascade_path,
+        backend,
+        model_path,
+        tile_px,
+    )
+
+
 def load_camera_config(path: str | Path) -> CameraConfig:
     from rtdms_eating.datasets.preprocessing import RoiConfig
 
@@ -235,7 +312,7 @@ def load_camera_config(path: str | Path) -> CameraConfig:
     if not isinstance(controls, dict) or any(not isinstance(key, str) for key in controls):
         location = root.field("picamera2_controls")
         raise ConfigError(f"{location}: expected a mapping with string keys")
-    roi = root.section("roi", "mode box margin square")
+    roi = root.section("roi", "mode box margin square", "face_calibration")
     x0, y0, x1, y1 = roi.vector("box", 4)
     if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
         raise ConfigError(f"{roi.field('box')}: expected an ordered box in [0, 1]")
@@ -257,6 +334,11 @@ def load_camera_config(path: str | Path) -> CameraConfig:
             rhd=side == "rhd",
         ),
         calibration=_calibration(root),
+        face_calibration=(
+            load_face_roi_params(roi, "face_calibration", path.parent)
+            if "face_calibration" in roi.values
+            else None
+        ),
         quality=QualityConfig(
             quality.number("min_mean", maximum=255),
             quality.number("min_std", maximum=127.5),

@@ -11,6 +11,7 @@ from rtdms_eating.config import (
     load_inference_config,
     load_train_config,
 )
+from rtdms_eating.datasets.face_roi import DEFAULT_MODEL_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = ROOT / "configs"
@@ -41,6 +42,7 @@ def test_controls_and_relative_video_path(tmp_path: Path) -> None:
         picamera2_controls={"ExposureTime": 5000, "FrameDurationLimits": [10000, 33000]},
     )
     del data["calibration"]
+    data["roi"]["face_calibration"]["model_path"] = DEFAULT_MODEL_PATH.as_posix()
     config = tmp_path / "camera.yaml"
     config.write_text(yaml.safe_dump(data), encoding="utf-8")
     camera = load_camera_config(config)

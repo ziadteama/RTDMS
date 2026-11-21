@@ -106,21 +106,26 @@ def test_csv_round_trip(tmp_path: Path) -> None:
     assert list(read_csv(path)) == [row]
 
 
-def test_video_extraction_and_resume(tmp_path: Path) -> None:
-    job = job_for(tmp_path)
-    path = job.recording.path
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (64, 48))
+def write_test_video(path: Path, width: int = 64, height: int = 48, count: int = 20) -> None:
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (width, height))
     if not writer.isOpened():
         writer.release()
         pytest.skip("OpenCV MJPG writer codec is unavailable")
-    for index in range(20):
-        writer.write(np.full((48, 64, 3), index + 80, dtype=np.uint8))
-    writer.release()
+    try:
+        for index in range(count):
+            writer.write(np.full((height, width, 3), index + 80, dtype=np.uint8))
+    finally:
+        writer.release()
     reader = cv2.VideoCapture(str(path))
     opened = reader.isOpened()
     reader.release()
     if not opened:
         pytest.skip("OpenCV MJPG reader codec is unavailable")
+
+
+def test_video_extraction_and_resume(tmp_path: Path) -> None:
+    job = job_for(tmp_path)
+    write_test_video(job.recording.path)
 
     result = extract_video(job)
     assert not result.error

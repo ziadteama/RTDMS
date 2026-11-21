@@ -12,6 +12,17 @@ roi:
   box: [0.30, 0.10, 0.95, 1.00]
   margin: 0.10
   square: true
+  face_calibration:
+    backend: mediapipe
+    model_path: ../../face/models/face_landmarker.task
+    sample_frames: 40
+    k_side: 2.8
+    k_top: 0.6
+    tile_px: 640
+    min_detections: 8
+    search_box: [0.30, 0.10, 0.95, 1.00]
+    max_spread: 0.5
+    # cascade_path: path/to/haarcascade_frontalface_default.xml
 calibration:
   enabled: false
   model: null

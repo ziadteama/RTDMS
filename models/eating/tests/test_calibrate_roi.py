@@ -5,6 +5,7 @@ import cv2
 import pytest
 
 from rtdms_eating.config import load_camera_config
+from rtdms_eating.datasets.face_roi import DEFAULT_MODEL_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("calibrate_roi", ROOT / "scripts/calibrate_roi.py")
@@ -30,7 +31,10 @@ def test_rewrite_only_roi_box_preserves_line_endings(tmp_path):
 def test_headless_rhd_images_and_write(tmp_path):
     config = tmp_path / "camera.yaml"
     config.write_text(
-        (ROOT / "configs/camera.yaml").read_text().replace("drive_side: lhd", "drive_side: rhd")
+        (ROOT / "configs/camera.yaml")
+        .read_text(encoding="utf-8")
+        .replace("drive_side: lhd", "drive_side: rhd")
+        .replace("../../face/models/face_landmarker.task", DEFAULT_MODEL_PATH.as_posix())
     )
     snap, preview = tmp_path / "snapshot.jpg", tmp_path / "preview.jpg"
     calibrate_roi.main(

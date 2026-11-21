@@ -99,7 +99,8 @@ full filter setting separately for each class, maximizing recall within `--fa-bu
 | WP5 webcam app | Code done, video smoke and webcam display verification pending |
 | WP6 ONNX CPU deployment | Code done, trained-model parity and real measurements pending |
 | WP7 Pi app | Code done, Pi hardware verification pending |
-| WP8–WP9 targeted improvements and final integration | Pending |
+| WP8a face-calibrated driver ROI | WP8a code done. V2 extraction and training pending |
+| Remaining WP8 improvements and WP9 final integration | Pending |
 
 ## ONNX CPU deployment
 

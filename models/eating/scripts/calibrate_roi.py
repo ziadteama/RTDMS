@@ -21,6 +21,7 @@ from rtdms_eating.config import (
     load_camera_config,
     load_inference_config,
 )
+from rtdms_eating.datasets.face_roi import FaceRoiParams, calibrate_face_roi
 from rtdms_eating.datasets.preprocessing import (
     Image,
     RoiConfig,
@@ -43,7 +44,7 @@ def stored_box(box: Box, rhd: bool) -> Box:
     return (1 - x1, y0, 1 - x0, y1) if rhd else box
 
 
-def rewrite_box(path: Path, box: Box) -> Path:
+def rewrite_box(path: Path, box: Box, *, face_calibrated: bool = False) -> Path:
     box = stored_box(box, rhd=False)
     original = path.read_bytes().decode("utf-8")
     roi = re.search(
@@ -61,6 +62,12 @@ def rewrite_box(path: Path, box: Box) -> Path:
     body, count = pattern.subn(lambda m: m[1] + json.dumps(box) + m[2], roi[1])
     if count != 1:
         raise ValueError("expected one single-line box: [x0, y0, x1, y1] inside roi")
+    if face_calibrated:
+        for key, value in (("margin", "0"), ("square", "true")):
+            setting = rf"(?m)^({re.escape(child[1])}{key}:[ \t]*)[^#\s]+"
+            body, count = re.subn(setting, lambda m, value=value: m[1] + value, body)
+            if count != 1:
+                raise ValueError(f"expected one single-line {key} inside roi")
     revised = original[: roi.start(1)] + body + original[roi.end(1) :]
     backup = path.with_suffix(path.suffix + ".bak")
     shutil.copy2(path, backup)
@@ -116,6 +123,26 @@ def grab_gray(camera: Camera, cfg: CameraConfig) -> Image:
     raise OSError("no camera frame received within 5 seconds")
 
 
+def grab_calibration_frames(camera: Camera, cfg: CameraConfig, count: int) -> list[Image]:
+    frames = []
+    undistorter = None
+    with camera:
+        now = next_sample = perf_counter()
+        deadline = now + 5 + (count - 1) * 0.1
+        while len(frames) < count and perf_counter() < deadline:
+            if perf_counter() >= next_sample and (frame := camera.read()) is not None:
+                gray = to_gray(frame.image)
+                if not frames:
+                    undistorter = Undistorter.from_config(cfg.calibration, gray.shape)
+                frames.append(gray.copy() if undistorter is None else undistorter.apply(gray))
+                next_sample = perf_counter() + 0.1
+            else:
+                sleep(0.01)
+    if not frames:
+        raise OSError("no camera frames received for face calibration")
+    return frames
+
+
 def write_image(path: Path, image: Image) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if not cv2.imwrite(str(path), image):
@@ -135,45 +162,80 @@ def main(argv: list[str] | None = None) -> None:
         help="Normalized coordinates as seen in the snapshot",
     )
     parser.add_argument("--preview", type=Path, help="Save crop and model input side by side")
-    parser.add_argument("--write", action="store_true", help="Apply --box in headless mode")
+    parser.add_argument("--auto-face", action="store_true", help="Calibrate from face detections")
+    parser.add_argument(
+        "--frames", type=int, help="Override the auto-face sample count (default 40)"
+    )
+    parser.add_argument("--write", action="store_true", help="Save the ROI in headless mode")
     args = parser.parse_args(argv)
     headless = args.headless or bool(args.snapshot or args.box or args.preview or args.write)
     headless = headless or (sys.platform.startswith("linux") and not have_display())
     if headless and not (args.snapshot or args.preview or args.write):
         parser.error("headless mode requires --snapshot, --preview or --write")
-    if (args.preview or args.write) and args.box is None:
-        parser.error("--preview and --write require --box")
+    if args.auto_face and args.box is not None:
+        parser.error("--auto-face and --box are mutually exclusive")
+    if args.frames is not None and (not args.auto_face or args.frames < 1):
+        parser.error("--frames requires --auto-face and a positive frame count")
+    if (args.preview or args.write) and args.box is None and not args.auto_face:
+        parser.error("--preview and --write require --box or --auto-face")
 
     logger = setup_logging()
     cfg = load_camera_config(args.camera_config)
     inference = load_inference_config(args.inference_config)
     box = stored_box(tuple(args.box), cfg.roi.rhd) if args.box is not None else None
     camera, _ = build_camera(parser, args, cfg, args.source or cfg.source)
-    gray = grab_gray(camera, cfg)
+    preview_roi = cfg.roi
+    if args.auto_face:
+        params = cfg.face_calibration or FaceRoiParams()
+        params = replace(params, search_box=stored_box(params.search_box, cfg.roi.rhd))
+        if args.frames is not None:
+            params = replace(params, sample_frames=args.frames)
+        try:
+            frames = grab_calibration_frames(camera, cfg, params.sample_frames)
+            result = calibrate_face_roi(frames, params)
+        except (OSError, cv2.error) as exc:
+            parser.exit(1, f"Face calibration failed: {exc}\n")
+        gray = frames[len(frames) // 2]
+        if result.box_norm is None:
+            logger.warning(
+                "Face calibration failed (%s, %d/%d detections); using configured ROI",
+                result.reason,
+                result.n_detections,
+                result.n_frames,
+            )
+        else:
+            box = stored_box(result.box_norm, cfg.roi.rhd)
+            preview_roi = replace(cfg.roi, margin=0, square=True)
+    else:
+        gray = grab_gray(camera, cfg)
     if headless:
         if args.snapshot:
             write_image(args.snapshot, grid_snapshot(gray))
-        if args.preview and box is not None:
-            write_image(args.preview, roi_preview(gray, replace(cfg.roi, box=box), inference))
+        if args.preview:
+            write_image(
+                args.preview,
+                roi_preview(gray, replace(preview_roi, box=box or cfg.roi.box), inference),
+            )
         apply = args.write
     else:
         try:
-            x, y, w, h = cv2.selectROI("Select driver box", gray, showCrosshair=True)
-            if w == 0 or h == 0:
-                return
-            height, width = gray.shape
-            box = stored_box(
-                (x / width, y / height, (x + w) / width, (y + h) / height), cfg.roi.rhd
-            )
+            if not args.auto_face:
+                x, y, w, h = cv2.selectROI("Select driver box", gray, showCrosshair=True)
+                if w == 0 or h == 0:
+                    return
+                height, width = gray.shape
+                box = stored_box(
+                    (x / width, y / height, (x + w) / width, (y + h) / height), cfg.roi.rhd
+                )
             cv2.imshow(
                 "ROI preview (Enter to write, any other key cancels)",
-                roi_preview(gray, replace(cfg.roi, box=box), inference),
+                roi_preview(gray, replace(preview_roi, box=box or cfg.roi.box), inference),
             )
             apply = cv2.waitKey(0) & 0xFF in (10, 13)
         finally:
             cv2.destroyAllWindows()
     if apply and box is not None:
-        backup = rewrite_box(args.camera_config, box)
+        backup = rewrite_box(args.camera_config, box, face_calibrated=args.auto_face)
         logger.info("Saved LHD-convention ROI to %s (backup %s)", args.camera_config, backup)
 
 

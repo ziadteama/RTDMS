@@ -7,15 +7,17 @@ import logging
 import os
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from dataclasses import asdict, dataclass, replace
 from math import ceil, isfinite
 from multiprocessing import Pool
 from pathlib import Path
+from statistics import median
 
 import cv2
 
-from rtdms_eating.config import ConfigError, _read, _Section
+from rtdms_eating.config import ConfigError, _read, _Section, load_face_roi_params
+from rtdms_eating.datasets.face_roi import FaceRoiParams, calibrate_face_roi, sample_video
 from rtdms_eating.datasets.preprocessing import RoiConfig, compute_roi, crop_and_resize, to_gray
 from rtdms_eating.datasets.sources import (
     CLASSES,
@@ -49,6 +51,17 @@ SEGMENT_FIELDS = [
     "label",
     "source_label",
 ]
+ROI_FIELDS = [
+    "video",
+    "driver",
+    "ok",
+    "reason",
+    "n_detections",
+    "box",
+    "face_h_px",
+    "crop_side_px",
+    "fallback_used",
+]
 MANIFESTS = {
     "train": (("frames", "train"), ("frames", "val")),
     "eval": (("streams", "val"), ("streams", "test")),
@@ -77,6 +90,7 @@ class DataConfig:
     jpeg_quality: int
     workers: int
     eof_tolerance_s: float = DEFAULT_EOF_TOLERANCE_S
+    face_roi: FaceRoiParams | None = None
 
 
 def _labels(section: _Section, key_type: type) -> dict:
@@ -107,7 +121,14 @@ def load_data_config(path: Path) -> DataConfig:
         "edge_trim_s jpeg_quality workers",
         "eof_tolerance_s",
     )
-    syndd = root.section("syndd", "root view roi labels skip")
+    syndd = root.section("syndd", "root view roi labels skip", "roi_mode face_roi")
+    roi_mode = (
+        syndd.choice("roi_mode", "static", "face_calibrated")
+        if "roi_mode" in syndd.values
+        else "static"
+    )
+    if (roi_mode == "face_calibrated") != ("face_roi" in syndd.values):
+        raise ConfigError("syndd.face_roi is required exactly when roi_mode is face_calibrated")
     dad = root.section("dad", "root view roi labels fps")
     syndd_labels = _labels(syndd, int)
     skip = syndd.values["skip"]
@@ -145,6 +166,9 @@ def load_data_config(path: Path) -> DataConfig:
         root.number("eof_tolerance_s")
         if "eof_tolerance_s" in root.values
         else DEFAULT_EOF_TOLERANCE_S,
+        load_face_roi_params(syndd, "face_roi", path.parent)
+        if roi_mode == "face_calibrated"
+        else None,
     )
 
 
@@ -214,6 +238,7 @@ class VideoJob:
     edge_trim_s: float
     jpeg_quality: int
     eof_tolerance_s: float = DEFAULT_EOF_TOLERANCE_S
+    face_roi: FaceRoiParams | None = None
 
     def directory(self, kind: str) -> Path:
         return self.out_root / kind / self.split / self.recording.driver_id / self.recording.stem
@@ -231,6 +256,7 @@ class VideoResult:
     duration_s: float = 0
     error: str = ""
     truncated_tail: TruncatedTail | None = None
+    calibration: dict | None = None
 
 
 def frame_requests(
@@ -347,7 +373,35 @@ def _fingerprint(job: VideoJob, kind: str) -> str:
     return hashlib.sha256(repr(values).encode()).hexdigest()
 
 
+def calibrate_video(job: VideoJob, params: FaceRoiParams) -> tuple[VideoJob, dict]:
+    with closing(sample_video(job.recording.path, params.sample_frames)) as frames:
+        result = calibrate_face_roi(frames, params)
+    if result.box_norm is not None:
+        job = replace(job, roi=replace(job.roi, box=result.box_norm, margin=0, square=True))
+    side = None
+    if result.frame_hw is not None:
+        x0, y0, x1, y1 = compute_roi(result.frame_hw, job.roi)
+        width, height = x1 - x0, y1 - y0
+        side = min(width, height) if job.roi.square else max(width, height)
+    row = {
+        "video": str(job.recording.path),
+        "driver": job.recording.driver_id,
+        "ok": result.ok,
+        "reason": result.reason,
+        "n_detections": result.n_detections,
+        "box": json.dumps(job.roi.box),
+        "face_h_px": result.median_face[3] if result.median_face is not None else None,
+        "crop_side_px": side,
+        "fallback_used": not result.ok,
+    }
+    return job, row
+
+
 def extract_video(job: VideoJob) -> VideoResult:
+    calibration = None
+    if job.face_roi is not None:
+        cv2.setNumThreads(1)
+        job, calibration = calibrate_video(job, job.face_roi)
     manifests = {}
     pending = []
     duration = 0.0
@@ -405,7 +459,7 @@ def extract_video(job: VideoJob) -> VideoResult:
     except (OSError, cv2.error, ValueError) as exc:
         error = str(exc)
     tail = TruncatedTail(len(dropped_indices), shortfall) if shortfall else None
-    return VideoResult(manifests, duration, error, tail)
+    return VideoResult(manifests, duration, error, tail, calibration)
 
 
 def segment_rows(segments: Iterable[Segment], assignments: dict[str, str]) -> Iterator[dict]:
@@ -463,6 +517,7 @@ def write_stats(
     warnings: list[str],
     truncated_tails: dict[str, TruncatedTail],
     scope: dict,
+    calibration: list[dict] | None = None,
 ) -> Path:
     classes = (*CLASSES, "UNLABELLED")
     per_split = {split: {label: Counts() for label in classes} for split in SPLITS}
@@ -526,7 +581,6 @@ def write_stats(
         "annotation_warnings": warnings,
         "eval_stream_hours": hours,
     }
-    (cfg.out_root / "stats.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
     lines = [
         "# Eating dataset statistics",
         "",
@@ -586,6 +640,39 @@ def write_stats(
     ):
         lines.extend(("", f"## {title} ({len(values)})", ""))
         lines.extend(f"- {value}" for value in values)
+    if calibration is not None:
+        fallbacks = sum(row["fallback_used"] for row in calibration)
+        crop_sides = {}
+        stats["roi_calibration"] = {
+            "recordings": len(calibration),
+            "static_fallbacks": fallbacks,
+            "crop_side_px": crop_sides,
+        }
+        lines += [
+            "",
+            "## Face ROI calibration",
+            "",
+            f"Static fallbacks: {fallbacks}/{len(calibration)}",
+        ]
+        for fallback, label in ((False, "Calibrated"), (True, "Fallback")):
+            sides = [
+                row["crop_side_px"]
+                for row in calibration
+                if row["fallback_used"] == fallback and row["crop_side_px"] is not None
+            ]
+            if sides:
+                low, middle, high = min(sides), median(sides), max(sides)
+                crop_sides[label.lower()] = {
+                    "count": len(sides),
+                    "min": low,
+                    "median": middle,
+                    "max": high,
+                }
+                lines.append(
+                    f"- {label} crop side (px), min / median / max (n={len(sides)}): "
+                    f"{low} / {middle:g} / {high}"
+                )
+    (cfg.out_root / "stats.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
     path = cfg.out_root / "stats.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
@@ -647,6 +734,7 @@ def prepare(
                     cfg.edge_trim_s,
                     cfg.jpeg_quality,
                     cfg.eof_tolerance_s,
+                    cfg.face_roi if rec.source == "syndd" else None,
                 )
             )
 
@@ -655,6 +743,7 @@ def prepare(
     failures = {}
     durations = {}
     truncated_tails = {}
+    calibrations = []
     with ExitStack() as stack:
         results = map(extract_video, jobs)
         if jobs and cfg.workers > 1:
@@ -662,6 +751,8 @@ def prepare(
             results = pool.imap(extract_video, jobs)
         for job, result in zip(jobs, results, strict=True):
             video = job.recording.path
+            if result.calibration is not None:
+                calibrations.append(result.calibration)
             for kind, manifest in result.manifests.items():
                 manifests[kind, job.split].append(manifest)
             if result.manifests:
@@ -681,6 +772,9 @@ def prepare(
                 failures[str(video)] = result.error
             else:
                 logger.info("Ready %s (%s)", video, ", ".join(result.manifests))
+    report_roi = cfg.face_roi is not None and bool(outputs)
+    if report_roi:
+        write_csv(cfg.out_root / "roi_calibration.csv", ROI_FIELDS, calibrations)
     segments, warnings = _clip_segments(segments, durations)
     if not dry_run:
         write_csv(
@@ -710,6 +804,7 @@ def prepare(
         warnings,
         truncated_tails,
         scope,
+        calibrations if report_roi else None,
     )
     logger.info(
         "%d recordings selected, %d labelled segments, %d unmatched annotation entries, "

@@ -163,3 +163,49 @@ See the [Pi deployment guide](DEPLOY_PI.md) for camera setup, ROI calibration an
 | --- | --- |
 | WP5 shared loop and webcam app | Code done, video smoke and webcam display verification pending |
 | WP7 Picamera2 app and ROI calibration | Code done, Pi hardware verification pending |
+
+## Face-calibrated ROI v2
+
+The SynDD validation baseline reached 0.558 frame macro-F1. In a 96-point event
+filter sweep, the reported DRINKING result was 14/20 events at 3.6 false alarms per
+hour, and no EATING setting reached at most 5 false alarms per hour. V2 tests whether
+increasing the mouth, hand and cup resolution improves these event results.
+
+Dataset prep and the Pi calibration command call the same `calibrate_face_roi` function.
+SynDD samples up to 40 evenly spaced frames per recording. The installed camera samples
+40 frames about 100 ms apart by default, using the same rectified grayscale view as
+inference. Adjust `search_box` for the driver's expected location. The default is
+`[0.30, 0.10, 0.95, 1.00]` in the LHD convention and mirrors for an RHD installation.
+
+1. Cover the search box with square tiles of side `tile_px` (640 pixels by default,
+   capped at the shorter frame dimension) and at least 35% overlap along each axis.
+   Run MediaPipe Tasks FaceLandmarker in IMAGE mode on each tile at native resolution,
+   converted to three-channel SRGB. Map the landmark bounding boxes back to frame
+   coordinates and keep the larger box when intersection over union exceeds 0.3.
+2. Keep the largest detection by area whose centre lies in the search box on each
+   frame. Use the median centre, width and height across these detections.
+3. Start with a square of side `2.8 × median face height` centered horizontally on
+   the median face centre. Its top starts 0.6 face heights above the median face top,
+   leaving 1.2 face heights below the chin before frame fitting. Cap the side at
+   the shorter frame dimension and shift the square inside the frame. Store
+   normalized coordinates. At extraction and inference, `compute_roi`
+   uses zero additional margin and its existing outward pixel rounding, squaring and
+   frame fitting before resizing to 224 × 224.
+4. Reject calibration below 8 detections, if the frame dimensions change during
+   calibration, or if the interquartile range of any of centre x, centre y, width or
+   height exceeds 0.5 times the median face height. Dataset prep uses its configured
+   static crop on rejection. The camera previews its current crop and skips the
+   config write. A missing or invalid detector asset is a setup error.
+
+With the camera installed, have the driver sit normally during capture. Use the
+same backend as dataset prep. The default `mediapipe` backend uses the repository's
+FaceLandmarker asset at `roi.face_calibration.model_path`. For Haar, set
+`roi.face_calibration.backend: haar` and supply an existing local XML via
+`roi.face_calibration.cascade_path`. Both paths resolve relative to the YAML file.
+This headless command saves the
+preview and writes the calibrated box with zero margin, square enabled and a YAML backup
+when calibration succeeds. Inference uses the saved box in static ROI mode.
+
+```sh
+python scripts/calibrate_roi.py --auto-face --headless --preview roi-preview.jpg --write
+```

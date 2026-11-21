@@ -68,3 +68,36 @@ scope change. Run one preparation command per output root at a time.
   including any reported DAD index gaps.
 - SynDD is marked `mono_daylight` and DAD is marked `ir`. Source datasets and generated
   crops live outside Git.
+
+## Face-calibrated SynDD crops (v2)
+
+The baseline's static crop reduces a roughly 1080 px region to 224 px, leaving the face
+about 45 px tall and a cup about 20 px across. V2 tests whether a tighter crop preserves
+enough mouth, hand and cup detail to improve event recall at the same false-alarm rate.
+A fixed box per SynDD recording emulates a fixed installation on the Pi.
+
+```powershell
+& $python scripts/prepare_data.py --config configs/data_v2.yaml --only all
+& $python scripts/roi_sheet.py --config configs/data_v2.yaml --count 12 --seed 42
+```
+
+V2 writes to `D:\rtdms-data\eating\v2`. The pipeline visits each SynDD recording in
+frame order and retrieves up to 40 evenly spaced frames for calibration. The same box
+applies to every extracted frame and stream sample for that recording. The box and
+effective ROI settings are part of each extraction done-marker fingerprint. Static
+fallbacks use the original SynDD box and margin. DAD uses its full-frame crop.
+
+`roi_calibration.csv` has one row per SynDD extraction job, including cached jobs. The
+`box` column is the normalized box used for extraction, and `crop_side_px` is the
+effective square side in pixels after frame clamping (the shorter dimension if
+clamping leaves a rectangular crop). Pixel fields are blank when calibration
+has no corresponding measurement. `stats.md` and `stats.json` report the fallback count and the
+minimum, median and maximum crop side for each group. The seeded `roi_sheet.jpg` uses
+those reported ROIs and shows three sampled frames per selected video, with face
+detections in yellow, the effective crop outline in green and the 224 px crops alongside.
+
+The default `mediapipe` backend uses the repository's FaceLandmarker model at
+`syndd.face_roi.model_path`. Paths are relative to the YAML file. To use Haar, set
+`syndd.face_roi.backend: haar` and point `syndd.face_roi.cascade_path` to a local
+cascade XML. See the [ROI v2 architecture](../docs/ARCHITECTURE.md#face-calibrated-roi-v2)
+for the crop geometry, fallback rules and equivalent Pi command.
