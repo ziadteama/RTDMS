@@ -8,7 +8,7 @@
     python scripts/stream.py --drowsiness --hybrid --no-detect --mesh
         # v2 phone alerts (action classifier + phone checks, hybrid.py), no box detector,
         # face mesh drawn on the view
-    ... --held   # + drinking / eating (held object: pose + cup and eating models, held_live.py)
+    ... --held   # + eating / drinking: hand at the mouth + object in hand (held_live.py)
 
 Open http://<pi address>:8080 on any computer on the same network: the camera view with the
 detector's boxes and the alert state, plus /status (JSON: fps, per-stage ms, CPU temperature,
@@ -70,10 +70,10 @@ const y=s.hybrid;if(y){for(const k of ['call','texting'])h+=`<tr><td>${k==='call
 `<td class="${y[k]?'alert':''}">${y[k]?'ALERT':'none'}</td></tr>`;
 h+=`<tr><td>action</td><td>${y.action ?? '-'} ${y.p ?? ''}</td></tr>`+
 `<tr><td>phone at ear / lap</td><td>${y.ear ?? '-'} / ${y.lap ?? '-'}</td></tr>`;}
-const g=s.held;if(g){for(const k of ['drinking','eating'])h+=`<tr><td>${k.toUpperCase()}</td>`+
-`<td class="${g[k]?'alert':''}">${g[k]?'ALERT':'none'}</td></tr>`;
-h+=`<tr><td>hand at mouth</td><td>${g.near?'yes':'no'}</td></tr>`+
-`<tr><td>cup / eating p</td><td>${g.cup ?? '-'} / ${g.eat_p ?? '-'}</td></tr>`;}
+const g=s.held;if(g){h+=`<tr><td>EATING / DRINKING</td>`+
+`<td class="${g.eating_drinking?'alert':''}">${g.eating_drinking?'ALERT':'none'}</td></tr>`+
+`<tr><td>hand at mouth</td><td>${g.near?'yes':'no'}</td></tr>`+
+`<tr><td>object in hand</td><td>${g.object ?? '-'}</td></tr>`;}
 const d=s.drowsiness;if(d){const c=d.state==='drowsy'?'alert':(d.state==='warning'?'warning':'');
 h+=`<tr><td>DROWSINESS</td><td class="${c}">${d.state.toUpperCase()}</td></tr>`+
 `<tr><td>PERCLOS</td><td>${d.perclos==null?'-':Math.round(d.perclos*100)+'%'}`+
@@ -161,7 +161,7 @@ def pipeline_loop(args, shared: Shared) -> None:
     det_name = "off" if args.no_detect else pcfg.detector.weights
     print(f"[stream] {src.describe()} -> view {pipe.roi.out_w}x{pipe.roi.out_h}; "
           f"detector {det_name}; v2 phone {'on' if hybrid else 'off'}; "
-          f"drowsiness {'on' if drowsy else 'off'}; drinking/eating {'on' if held else 'off'}; "
+          f"drowsiness {'on' if drowsy else 'off'}; eating/drinking {'on' if held else 'off'}; "
           f"texting rule {'on' if rcfg.simple.texting else 'off'}; log {log.path}", flush=True)
     n, fps, t0, last_enc = 0, 0.0, time.perf_counter(), 0.0
     try:
@@ -215,8 +215,9 @@ def pipeline_loop(args, shared: Shared) -> None:
             if args.no_detect:  # the release box rules have no input: hide them
                 status["levels"] = {}
                 res.behaviours = {}
-                res.level = "alert" if ((hy is not None and (hy["call"] or hy["texting"]))
-                                        or (hl is not None and (hl["drinking"] or hl["eating"])))                     else "none"
+                phone_alert = hy is not None and (hy["call"] or hy["texting"])
+                held_alert = hl is not None and hl["eating_drinking"]
+                res.level = "alert" if phone_alert or held_alert else "none"
                 status["ms"].pop("detect", None)
             if hy is not None:
                 status["hybrid"] = {k: v for k, v in hy.items() if k not in ("onsets", "ms")}
@@ -249,13 +250,11 @@ def pipeline_loop(args, shared: Shared) -> None:
                     if alerts:
                         banner = (banner + "  |  " if banner else "") +                             " + ".join(alerts) + " ALERT"
                 if hl is not None:
-                    held_alerts = [k.upper() for k in ("drinking", "eating") if hl[k]]
-                    info.append("HELD: " + (" + ".join(held_alerts) + " ALERT" if held_alerts
-                                             else "none") +
-                                f"  mouth {'yes' if hl['near'] else 'no'}  cup {hl['cup'] if hl['cup'] is not None else '-'}"
-                                f"  eat {hl['eat_p'] if hl['eat_p'] is not None else '-'}")
-                    if held_alerts:
-                        banner = (banner + "  |  " if banner else "") +                             " + ".join(held_alerts) + " ALERT"
+                    obj = "-" if hl["object"] is None else hl["object"]
+                    info.append("EATING/DRINKING: " + ("ALERT" if hl["eating_drinking"] else "none")
+                                + f"  hand at mouth {'yes' if hl['near'] else 'no'}  object {obj}")
+                    if hl["eating_drinking"]:
+                        banner = (banner + "  |  " if banner else "") + "EATING/DRINKING ALERT"
                 frame = render(res, fps, rcfg.phone_in_hand.holder_zones, debug=args.debug,
                                info=info, banner=banner)
                 if args.mesh and res.face is not None:
@@ -371,9 +370,9 @@ def parse_args(argv=None):
     p.add_argument("--hybrid-models", default="models/action_v2",
                    help="folder with the three INT8 NCNN classifiers for --hybrid")
     p.add_argument("--held", action="store_true",
-                   help="drinking + eating (held object, action_v1): pose + cup / eating models")
+                   help="eating / drinking: hand at the mouth + object in hand (held_live.py)")
     p.add_argument("--held-models", default="models/held_v1",
-                   help="folder with held_cup.onnx, eat_backbone.onnx, eat_head.onnx, params")
+                   help="folder with held_cup.onnx, held_params.json, mouth_fit.json")
     p.add_argument("--no-detect", action="store_true",
                    help="do not run the phone / drink / food box detector at all")
     p.add_argument("--mesh", action="store_true", help="draw every face-mesh point on the view")
