@@ -1,0 +1,8 @@
+# A future release will un-ignore artifacts/release/**.
+artifacts/*
+data/raw/
+data/processed/
+runs/
+*.pt
+__pycache__/
+.pytest_cache/

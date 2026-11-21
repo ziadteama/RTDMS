@@ -1,0 +1,22 @@
+source: picamera2
+width: 1280
+height: 720
+fps: 30
+webcam_index: 0
+video_path: null
+drive_side: lhd
+roi:
+  mode: static
+  # Placeholder for the center-mirror view. Set with the future calibration tool.
+  box: [0.10, 0.15, 0.55, 0.85]
+  margin: 0.10
+  square: true
+calibration:
+  enabled: false
+  model: null
+  K: null
+  D: null
+quality:
+  # Initial grayscale thresholds. Tune with recordings from the installed camera.
+  min_mean: 15.0
+  min_std: 5.0

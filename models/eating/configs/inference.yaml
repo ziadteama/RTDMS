@@ -1,0 +1,17 @@
+model_path: ../artifacts/eating.onnx
+input_size: 224
+mean: [0.485, 0.456, 0.406]
+std: [0.229, 0.224, 0.225]
+ort_providers: [CPUExecutionProvider]
+intra_op_threads: 1
+inter_op_threads: 1
+# Use this mode with the geometry from camera.yaml. Full mode is the crop ablation.
+roi_mode: static
+# WP4 placeholders for the EMA time constant, hysteresis, duration and staleness.
+# Probabilities are fractions and times are in seconds. WP1 only validates these values.
+temporal_filter:
+  ema_tau_s: 0.4
+  enter_threshold: 0.75
+  exit_threshold: 0.5
+  min_duration_s: 0.5
+  stale_after_s: 1.0
