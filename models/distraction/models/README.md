@@ -88,25 +88,35 @@ decision: [../action_v1/](../action_v1/) (`REPORT.md`, `REPORT_v2.md`, `DECISION
 
 Hand at the mouth + an object in the hand. Pose finds the hand; when it is within 1.25 face heights
 of the mouth, a square crop over mouth + hand goes to two checks, then a fast rule. Code:
-`scripts/held_live.py` (+ `action_v1/src/held_runtime.py`). Training of the cup model:
-`../action_v1/HELD_OBJECT.md`, `ir_report.md`. ONNX, run with OpenCV DNN, so the Pi needs no extra
-packages.
+`scripts/held_live.py` (+ `action_v1/src/held_runtime.py`). ONNX, run with OpenCV DNN, so the Pi
+needs no extra packages.
 
 | File | Model | Output |
 |---|---|---|
-| `held_v1/held_cup.onnx` | IR-4 nano (yolo26n-cls 128, distilled, phone hard negatives, light camera sim.) | cup_bottle / empty_hand |
+| `held_v1/held_food3.onnx` | IR-4 cup nano (yolo26n-cls 128) fine-tuned to 3 classes with real food at the mouth (`action_v1/src/train_food3.py`) | cup_bottle / empty_hand / food |
 | `held_v1/yolo26n_coco_320.onnx` | ready-made COCO YOLO26n (no training), 320 px, raw head (1, 84, 2100) | drinks: bottle, cup, wine glass; food: banana, apple, sandwich, orange, broccoli, carrot, hot dog, pizza, donut, cake |
 | `held_v1/held_params.json`, `mouth_fit.json` | phone veto flag; pose-mouth fallback fit | |
 
+- **held_food3 training:** start = the IR-4 product (cup / empty). Data balanced over source x
+  class: its own corpus (3,948 cup / 14,128 empty), 1,500 SynDD phone-at-mouth crops (empty),
+  COCO train2017 hand-at-mouth crops from ground-truth keypoints + boxes (774 food / 369 cup /
+  1,800 empty, `food_coco_crops.py`), EBDD train drivers' real snacks (503 food / 3,301 empty,
+  `food_ebdd_crops.py`). CamSim p 0.5; KL to the product on cup / empty keeps drinking.
 - **Rule:** ON when >= 3 of the last 5 samples (~0.5 s at 10 per second) have the hand at the mouth
-  with an object (cup model >= 0.5, COCO drink >= 0.5 or COCO food >= 0.35); OFF at <= 1 of 5.
-  EATING if COCO saw food in the window, else DRINKING. COCO runs at most 5 per second and only
-  while the hand is at the mouth. No check while the phone alert is on.
-- **SynDD val + test drivers** (hand-at-mouth crops, ~3 per second): drinking 27/33 events;
-  3.5 false alarms/h over all other segments (phone at the ear 5, talking 1); no yawns or hand on
-  face (no object in the hand).
-- **Eating is not measured there:** SynDD's eating has almost no visible food (small snacks hidden
-  in the hand, or acted), so 0/38. Real food (cake, sandwich, chips) is checked live on the Pi.
+  with an object (P(cup) + P(food) >= 0.95, or COCO drink / food >= 0.5); OFF at <= 1 of 5.
+  EATING if food was seen, else DRINKING. The 0.95 was picked on SynDD-val (`sweep_food3.py`).
+- **Held-out test, new vs old (cup model, 0.5):**
+
+  | Test | old | held_food3 |
+  |---|---|---|
+  | Eating videos, EBDD test drivers (AKKAS, EHSAN, RIPON, TASHRIF) | 0/4 | **4/4** |
+  | COCO val2017 food at the mouth (crops) | 0/32 | 7/32 |
+  | COCO val2017 empty hand at the mouth, correctly ignored | 358/400 | 382/400 |
+  | SynDD-test drinking | 15/18 | 14/18 |
+  | SynDD-test false alarms (yawns, phones, talking, ...) | 4.6/h | **0/h** |
+  | EBDD test drivers' phone / texting / driving videos | 6/h | 12/h (2 in 10 min) |
+
+- SynDD's own eating has almost no visible food, so it is not an eating test (0/38 either way).
 - Not yet measured on the Pi's own camera: `../action_v1/pi_held/RECORDING_CHECKLIST.md`.
 
 ## Checksums (SHA-256, first 16 hex digits)
@@ -125,7 +135,7 @@ packages.
 | `action_v2/action_n224_int8_ncnn_model/model.ncnn.bin` | `41a60b933ffa7667` | 1.6 MB |
 | `action_v2/phone_ear_n128_int8_ncnn_model/model.ncnn.bin` | `5883c1c67150124a` | 1.6 MB |
 | `action_v2/phone_lap_n128_int8_ncnn_model/model.ncnn.bin` | `72c1e311e3c7d01b` | 1.6 MB |
-| `held_v1/held_cup.onnx` | `0588f547727c4710` | 6.1 MB |
+| `held_v1/held_food3.onnx` | `3d0416988c323e4e` | 5.9 MB |
 | `held_v1/yolo26n_coco_320.onnx` | `14a46b6293396b1b` | 9.8 MB |
 
 ```bash

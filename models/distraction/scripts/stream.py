@@ -373,7 +373,7 @@ def parse_args(argv=None):
     p.add_argument("--held", action="store_true",
                    help="eating / drinking: hand at the mouth + object in hand (held_live.py)")
     p.add_argument("--held-models", default="models/held_v1",
-                   help="folder with held_cup.onnx, yolo26n_coco_320.onnx, held_params.json, mouth_fit.json")
+                   help="folder with held_food3.onnx, yolo26n_coco_320.onnx, held_params.json, mouth_fit.json")
     p.add_argument("--no-detect", action="store_true",
                    help="do not run the phone / drink / food box detector at all")
     p.add_argument("--mesh", action="store_true", help="draw every face-mesh point on the view")

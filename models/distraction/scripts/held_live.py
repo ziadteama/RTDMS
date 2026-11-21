@@ -4,19 +4,16 @@ Hand at the mouth + an object in the hand -> EATING or DRINKING:
 
 - pose (YOLO26n-pose 320, NCNN) about every 0.1 s gives the wrists / elbows;
 - hand point within K = 1.25 face heights of the mouth -> a square crop over mouth + hand;
-- two checks on that crop:
-  * held_cup.onnx (IR-trained 128 px classifier: cup / bottle in hand vs empty hand);
-  * the ready-made COCO detector (yolo26n_coco_320.onnx, no training) for drinks (bottle, cup,
-    wine glass) and food (banana, apple, sandwich, orange, broccoli, carrot, hot dog, pizza,
-    donut, cake), run at most every 0.2 s and only while the hand is at the mouth;
+- held_food3.onnx on that crop (128 px grey): cup_bottle / empty_hand / food. The IR cup model
+  fine-tuned with real food at the mouth (EBDD drivers' snacks, COCO photos), see the model card;
+- the ready-made COCO detector (yolo26n_coco_320.onnx) adds named drinks / foods, at most every
+  0.2 s and only while the hand is at the mouth;
 - fast rule: ON when >= 3 of the last 5 samples (~0.5 s) have the hand at the mouth with an
-  object (drink >= 0.5 or food >= 0.35); OFF when <= 1 of 5. EATING if food was seen in the
-  window, else DRINKING. No check while the v2 phone alert is on (phone veto).
+  object (P(cup) + P(food) >= 0.95, or COCO drink / food >= 0.5); OFF when <= 1 of 5. EATING if
+  food was seen in the window (P(food) >= 0.5 and > P(cup), or COCO food), else DRINKING. No
+  check while the v2 phone alert is on (phone veto).
 
-Yawns, a hand on the face and a phone at the ear have no object in the hand, so they do not fire.
-Offline (SynDD test drivers, cup model only): drinking 13/18, 0 false alarms; SynDD eating has
-almost no visible food, so eating is checked live.
-
+The 0.95 object threshold was picked on SynDD validation (held_food3 card in models/README.md).
 The ONNX models run with OpenCV's DNN module (the Pi has no onnxruntime).
 """
 
@@ -45,7 +42,7 @@ COCO_SIZE = 320
 DRINKS = {39: "bottle", 40: "wine glass", 41: "cup"}
 FOOD = {46: "banana", 47: "apple", 48: "sandwich", 49: "orange", 50: "broccoli", 51: "carrot",
         52: "hot dog", 53: "pizza", 54: "donut", 55: "cake"}
-P_DRINK, P_FOOD = 0.5, 0.35
+P_OBJECT, P_FOOD, P_COCO = 0.95, 0.5, 0.5
 WIN, ON_N, OFF_N = 5, 3, 1
 
 
@@ -69,7 +66,7 @@ class HeldLive:
         folder = Path(folder)
         sel = json.loads((folder / "held_params.json").read_text())
         self.fit = json.loads((folder / "mouth_fit.json").read_text())
-        self.cup = cv2.dnn.readNetFromONNX(str(folder / "held_cup.onnx"))
+        self.model = cv2.dnn.readNetFromONNX(str(folder / "held_food3.onnx"))
         self.coco = cv2.dnn.readNetFromONNX(str(folder / "yolo26n_coco_320.onnx"))
         self.phone_veto = bool(sel.get("phone_veto", True))
         self.pose = PoseEstimator(PoseConfig(weights=pose_weights, num_threads=2))
@@ -98,9 +95,11 @@ class HeldLive:
                 return got
         return None, None
 
-    def _cup(self, gray) -> float:
-        self.cup.setInput(crop_input(square_cover(gray, *self.hand)))
-        return float(self.cup.forward().reshape(-1)[0])  # 0 = cup_bottle, 1 = empty_hand
+    def _classify(self, gray) -> tuple[float, float]:
+        """(P(cup / bottle), P(food)) for the mouth-hand crop; classes cup_bottle, empty_hand, food."""
+        self.model.setInput(crop_input(square_cover(gray, *self.hand)))
+        p = self.model.forward().reshape(-1)
+        return float(p[0]), float(p[2])
 
     def _coco(self, gray) -> tuple[float, float, str | None]:
         img = square(gray, *self.hand, COCO_SIZE)
@@ -110,7 +109,7 @@ class HeldLive:
         best = scores.max(1)
         d = max(DRINKS, key=lambda c: best[c])
         f = max(FOOD, key=lambda c: best[c])
-        name = FOOD[f] if best[f] >= P_FOOD else (DRINKS[d] if best[d] >= P_DRINK else None)
+        name = FOOD[f] if best[f] >= P_COCO else (DRINKS[d] if best[d] >= P_COCO else None)
         return float(best[d]), float(best[f]), name
 
     def feed(self, t: float, gray: np.ndarray, lm, pitch, phone_on: bool) -> dict:
@@ -130,15 +129,19 @@ class HeldLive:
             near = d is not None and d <= K
             self.hand = crop
         near = near and not (self.phone_veto and phone_on)
-        p_cup, has, food, seen = None, False, False, None
+        obj, has, food, seen = None, False, False, None
         if near:
-            p_cup = self._cup(gray)
+            p_cup, p_food = self._classify(gray)
             if t - self.last_coco >= COCO_DT:
                 self.last_coco = t
                 self.coco_out = self._coco(gray)
-            p_drink, p_food, seen = self.coco_out
-            food = p_food >= P_FOOD
-            has = food or p_cup >= P_DRINK or p_drink >= P_DRINK
+            c_drink, c_food, seen = self.coco_out
+            model_obj = p_cup + p_food >= P_OBJECT
+            food = (model_obj and p_food >= P_FOOD and p_food > p_cup) or c_food >= P_COCO
+            has = model_obj or food or c_drink >= P_COCO
+            obj = round(p_cup + p_food, 2)
+            if seen is None and model_obj:
+                seen = "food" if p_food > p_cup else "drink"
         else:
             self.last_coco = -1e9
             self.coco_out = (0.0, 0.0, None)
@@ -150,19 +153,19 @@ class HeldLive:
             self.kind = "eating" if any(f for _, f in self.window) else "drinking"
             onsets.append(self.kind)
         elif self.on:
-            if any(f for _, f in self.window):
+            if self.kind != "eating" and any(f for _, f in self.window):
                 self.kind = "eating"
+                onsets.append(self.kind)
             if hits <= OFF_N:
                 self.on, self.kind = False, None
         self.near = near
-        obj = None if p_cup is None else round(max(p_cup, self.coco_out[0], self.coco_out[1]), 2)
         self.state = dict(eating_drinking=self.on, kind=self.kind, near=bool(near), object=obj,
                           seen=seen if near else None,
                           ms=round((time.perf_counter() - t0) * 1000, 1))
         return dict(self.state, onsets=onsets)
 
     def draw(self, frame: np.ndarray) -> None:
-        """Wrists, the mouth-hand square (white when the hand is at the mouth) on the view."""
+        """Wrists, the mouth-hand square (red on alert, white when the hand is at the mouth)."""
         if self.kp is not None:
             for w in (9, 10):
                 if self.kp[w, 2] >= 0.3:
