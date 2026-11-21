@@ -1,27 +1,32 @@
 from pathlib import Path
-from time import monotonic
+from time import perf_counter
 
 import cv2
 import numpy as np
 import pytest
 
+from rtdms_eating.inference import camera_base
 from rtdms_eating.inference.camera_base import SyntheticCamera, VideoFileCamera
 
 
-def test_synthetic_lifecycle_and_reproducibility() -> None:
-    camera = SyntheticCamera(width=32, height=16, seed=9)
+def test_synthetic_lifecycle_and_reproducibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 100.0
+    monkeypatch.setattr(camera_base, "perf_counter", lambda: now)
+    camera = SyntheticCamera(width=32, height=16, seed=9, fps=4)
     assert not camera.is_connected
     assert camera.read() is None
     with camera as active:
         assert active is camera and camera.is_connected
-        before = monotonic()
         first = camera.read()
         camera.start()
+        assert camera.read() is None
+        now = 100.125
+        assert camera.read() is None
+        now = 100.25
         second = camera.read()
-        after = monotonic()
         assert first is not None and second is not None
         assert (first.index, second.index) == (0, 1)
-        assert before <= first.t_capture <= second.t_capture <= after
+        assert (first.t_capture, second.t_capture) == (100.0, 100.25)
         assert first.image.shape == (16, 32)
         assert first.image.dtype == np.uint8
         assert not np.array_equal(first.image, second.image)
@@ -56,12 +61,12 @@ def test_video_read_order_eof_and_restart(tmp_path: Path) -> None:
     assert camera.read() is None
     with camera:
         assert camera.is_connected
-        before = monotonic()
+        before = perf_counter()
         first = camera.read()
         second = camera.read()
         assert first is not None and second is not None
         assert (first.index, second.index) == (0, 1)
-        assert before <= first.t_capture <= second.t_capture <= monotonic()
+        assert before <= first.t_capture <= second.t_capture <= perf_counter()
         assert first.image.shape == second.image.shape == (24, 32, 3)
         assert np.mean(first.image) == pytest.approx(40, abs=3)
         assert np.mean(second.image) == pytest.approx(180, abs=3)

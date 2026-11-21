@@ -2,8 +2,9 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
-from time import monotonic
+from time import perf_counter
 from types import TracebackType
 from typing import Self
 
@@ -15,9 +16,12 @@ from rtdms_eating.datasets.preprocessing import Image
 
 @dataclass(frozen=True)
 class Frame:
+    """Captured image with a host timestamp from time.perf_counter()."""
+
     image: Image
     t_capture: float
     index: int
+    capture_latency_ms: float | None = None
 
 
 class Camera(ABC):
@@ -76,7 +80,7 @@ class VideoFileCamera(Camera):
         if not ok:
             self.stop()
             return None
-        frame = Frame(image, monotonic(), self._index)
+        frame = Frame(image, perf_counter(), self._index)
         self._index += 1
         return frame
 
@@ -91,13 +95,19 @@ class VideoFileCamera(Camera):
 
 
 class SyntheticCamera(Camera):
-    """Generate reproducible grayscale frames on demand."""
+    """Generate reproducible grayscale frames on demand, at most once per interval."""
 
-    def __init__(self, width: int = 1280, height: int = 720, seed: int = 0) -> None:
+    def __init__(
+        self, width: int = 1280, height: int = 720, seed: int = 0, *, fps: float = 30
+    ) -> None:
         if width <= 0 or height <= 0:
             raise ValueError("synthetic frame dimensions must be positive")
+        if not isfinite(fps) or fps <= 0:
+            raise ValueError("synthetic fps must be finite and positive")
         self._shape = (height, width)
         self._seed = seed
+        self._interval = 1 / fps
+        self._next_capture = float("-inf")
         self._rng: np.random.Generator | None = None
         self._index = 0
 
@@ -105,12 +115,14 @@ class SyntheticCamera(Camera):
         if self._rng is None:
             self._rng = np.random.default_rng(self._seed)
             self._index = 0
+            self._next_capture = float("-inf")
 
     def read(self) -> Frame | None:
-        if self._rng is None:
+        if self._rng is None or perf_counter() < self._next_capture:
             return None
         image = self._rng.integers(0, 256, size=self._shape, dtype=np.uint8)
-        frame = Frame(image, monotonic(), self._index)
+        frame = Frame(image, perf_counter(), self._index)
+        self._next_capture = frame.t_capture + self._interval
         self._index += 1
         return frame
 

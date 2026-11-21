@@ -1,0 +1,13 @@
+# pyproject runtime + train, pi and dev extras; HighGUI for webcam testing.
+numpy
+opencv-python
+pyyaml
+torch
+torchvision
+matplotlib
+onnxruntime
+pytest
+ruff
+mypy
+# The existing model export and quantization helpers also require ONNX.
+onnx

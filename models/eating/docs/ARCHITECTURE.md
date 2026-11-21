@@ -9,7 +9,7 @@ directory and may refer to future artifacts. Unknown keys, missing required keys
 invalid values raise `ConfigError`. Missing or disabled calibration yields no remapper.
 When enabled, the calibration must match the frame resolution and supply the OpenCV
 pinhole or fisheye intrinsics and distortion coefficients. Camera ROI mode provides the
-capture-side default. Future inference callers can apply `inference.yaml`'s `roi_mode` to
+capture-side default. Live inference applies `inference.yaml`'s `roi_mode` to
 that geometry for the full-frame ablation.
 
 `setup_logging` configures the package logger with a console handler and an optional
@@ -22,10 +22,11 @@ camera -> uint8 grayscale -> optional calibrated remap -> driver crop -> resize 
                         -> sampled brightness/contrast check (when requested)
 ```
 
-Frames carry a zero-based index and a monotonic capture timestamp in seconds. Live cameras
-implement the latest-frame contract. File and synthetic sources produce one frame per
-read on demand, so video replay visits every decoded frame in file order. Their timestamps
-record acquisition on the host. The video timeline is a separate concern for event scoring.
+Frames carry a zero-based index and a high-resolution host capture timestamp in seconds from
+`time.perf_counter()`. Live cameras implement the latest-frame contract. Video replay decodes
+on demand and visits every frame in file order. Synthetic capture generates on demand up to
+the configured camera FPS and returns no frame between capture times, allowing the live loop
+to sleep while it waits. The video timeline is a separate concern for event scoring.
 
 Static boxes use normalized coordinates on the original frame dimensions. When calibration
 is enabled, configure the ROI against the rectified view at those same dimensions. Coordinates
@@ -107,3 +108,58 @@ stream duration.
 Metrics use the same definitions for the pooled result and the driver/source breakdowns.
 Undefined ratios and delays appear as null in JSON and a dash in Markdown.
 See the [component README](../README.md#event-scoring) for the scoring and sweep commands.
+
+## ONNX CPU deployment
+
+ONNX Runtime's CPU execution provider supports the MobileNetV3 graph and ships a 64-bit
+ARM wheel for the Pi. See [PLAN.md](PLAN.md#runtime-onnx-runtime-cpu-ep) for the deployment
+decision. The legacy TorchScript exporter emits opset 17 directly. PyTorch is used for export
+and its parity check. The graph takes float32 NCHW input and produces logits. Export publishes
+the model after ONNX checker validation and parity within `1e-4` maximum absolute logit error
+with identical argmax on every input.
+
+Live apps can construct `OnnxPredictor.from_config` and pass the float32 CHW output of
+`preprocess`. The predictor checks the sidecar's class order and input signature and applies
+softmax before returning probabilities and ONNX Runtime call time. The sequential CPU session
+defaults to three intra-op threads in `inference.yaml` to leave capacity for capture and other
+models. Batch-one exports process larger requested batches one frame at a time.
+
+For optional static INT8, ONNX Runtime runs shape inference and optimization before QDQ
+quantization. Calibration draws a fixed-seed, class-stratified sample of training crops with
+the same normalization used by the runtime. The held-out comparison reports accuracy,
+macro-F1, per-class recall, argmax agreement and mean absolute probability change. See the
+[deployment commands](../README.md#onnx-cpu-deployment).
+
+| WP6 gate | Status |
+| --- | --- |
+| Export, predictor, quantization, benchmark and synthetic tests | Code done, test execution pending |
+| Trained checkpoint parity and held-out INT8 accuracy | Pending training and evaluation |
+| Host and Raspberry Pi 5 latency and memory | Pending measurement |
+
+## Live applications
+
+`run_webcam.py` and `run_pi.py` use the same acquisition and inference loop. A capture
+worker for each live adapter overwrites one lock-protected slot. Each read consumes its
+contents. Webcam capture retries after consecutive failures with bounded backoff.
+Picamera2 uses three YUV420 buffers, disables its completed-frame queue and releases
+every request after extracting the luma view. The luma slice needs no grayscale conversion.
+Video and synthetic sources use the same loop with pull-based acquisition.
+
+The loop checks quality on grayscale after optional undistortion, then uses shared
+preprocessing and the CPU predictor on passing frames. Stalled capture feeds missing
+evidence to the filter at most every 100 ms once input goes stale. Captures older than an
+idle update are skipped to preserve monotonic filter timestamps.
+
+The overlay and headless status use measured frame and inference FPS, model time, and
+pipeline latency. JSONL transitions include UTC wall-clock and performance-counter timestamps. Periodic
+status includes bounded-window percentiles, RSS when available, frame index gaps, and
+polls without fresh frames. Host latency ends at the filter output and uses the same
+performance counter as capture, FPS and stale-input timing. Pi captures can add sensor-to-host
+time from libcamera metadata. That duration is computed separately in the CLOCK_BOOTTIME
+domain before it is added to the host duration.
+See the [Pi deployment guide](DEPLOY_PI.md) for camera setup, ROI calibration and soak testing.
+
+| Work package | Status |
+| --- | --- |
+| WP5 shared loop and webcam app | Code done, video smoke and webcam display verification pending |
+| WP7 Picamera2 app and ROI calibration | Code done, Pi hardware verification pending |

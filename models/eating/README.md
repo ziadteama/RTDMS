@@ -22,8 +22,25 @@ $python = 'C:\Users\youss\venvs\rtdms-train\Scripts\python.exe'
 & $python -m ruff format --check src tests scripts
 ```
 
-Install Picamera2 via Raspberry Pi OS apt (`python3-picamera2`) when running the future Pi app.
-The `pi` extra supplies ONNX Runtime.
+## Live applications
+
+Place the exported ONNX model and JSON sidecar in `artifacts/`. The Windows test application
+needs a HighGUI-enabled OpenCV build for the display. The webcam validates the live software
+pipeline. Accuracy on the installed NoIR camera requires NIR recordings.
+
+```powershell
+python scripts/run_webcam.py --source video --video 'path/to/rear-view.mp4' --headless --max-seconds 20 --log runs/smoke.jsonl
+python scripts/run_webcam.py --index 0 --log runs/webcam.jsonl
+```
+
+Video replay decodes in file order as fast as inference permits. EOF provides no further
+evidence. Use `--max-seconds` or Ctrl+C to finish headless replay. Press `q` or Esc in the
+live display. Both applications accept `--source synthetic` for a hardware-free smoke run,
+`--model` for an artifact override, and `--threads` for ONNX Runtime tuning.
+
+To calibrate the webcam, run `python scripts/calibrate_roi.py --source webcam`. Select
+the driver box and press Enter on the crop and model input preview to apply it. For CSI
+install, headless calibration, and soak commands, see the [Pi deployment guide](docs/DEPLOY_PI.md).
 
 ## Baseline training and evaluation
 
@@ -79,5 +96,38 @@ full filter setting separately for each class, maximizing recall within `--fa-bu
 | WP2 dataset preparation | Code done, extraction and ROI review pending |
 | WP3 training and evaluation | Code done, GPU training and verification pending |
 | WP4 temporal filter and event scoring | Code done, runtime verification pending |
-| WP5–WP7 webcam, ONNX and Pi deployment | Pending |
+| WP5 webcam app | Code done, video smoke and webcam display verification pending |
+| WP6 ONNX CPU deployment | Code done, trained-model parity and real measurements pending |
+| WP7 Pi app | Code done, Pi hardware verification pending |
 | WP8–WP9 targeted improvements and final integration | Pending |
+
+## ONNX CPU deployment
+
+Run export and optional quantization from `models/eating/` in the training environment after
+training. The Pi runtime uses the CPU execution provider and needs only the component's
+runtime dependencies and its `pi` extra. See the [runtime decision in PLAN.md](docs/PLAN.md#runtime-onnx-runtime-cpu-ep).
+
+```powershell
+python scripts/export_model.py --checkpoint runs/mnv3_baseline/best.pt --out artifacts/eating.onnx
+python scripts/quantize_model.py --model artifacts/eating.onnx --out artifacts/eating_int8.onnx --data-root 'D:\rtdms-data\eating\v1'
+python scripts/benchmark.py --model artifacts/eating.onnx
+python scripts/benchmark.py --model artifacts/eating_int8.onnx --out-dir artifacts/benchmark_int8
+```
+
+Export uses opset 17 and batch one by default. Use `--dynamic-batch` for variable batch sizes, or
+repeat `--crop` to verify against real 224×224 grayscale crops. Export checks the ONNX graph and
+requires maximum absolute logit error at most `1e-4` and identical argmax on every parity sample.
+Keep the same-stem JSON sidecar beside the model. The graph outputs logits and the predictor
+applies softmax.
+
+Quantization uses static QDQ with signed INT8 activations and per-channel signed INT8 weights.
+Calibration uses up to 300 class-stratified crops from `frames_train.csv` with seed 42. Only
+train rows are allowed. The calibration method defaults to MinMax and `--method` also accepts
+Entropy and Percentile. The comparison uses `frames_val.csv` by default. Use `--manifest` for
+another labelled evaluation manifest and `--limit` for a quick run. Review `quant_report.json`
+and `quant_report.md` alongside the target-host benchmarks before selecting the INT8 model.
+
+Benchmark reports are written beside the model by default. They identify the host and record
+model latency at one through four threads, preprocessing and end-to-end FPS, process RSS and
+model size. Use separate output directories to retain FP32 and INT8 results. Run on the Pi
+itself for Pi results. Any non-zero throttle mask invalidates the run.

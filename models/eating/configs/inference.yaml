@@ -1,9 +1,11 @@
+# Switch to ../artifacts/eating_int8.onnx after reviewing measured accuracy and latency.
 model_path: ../artifacts/eating.onnx
 input_size: 224
 mean: [0.485, 0.456, 0.406]
 std: [0.229, 0.224, 0.225]
 ort_providers: [CPUExecutionProvider]
-intra_op_threads: 1
+# Tune on the Pi to leave CPU time for capture and the other models.
+intra_op_threads: 3
 inter_op_threads: 1
 # Use this mode with the geometry from camera.yaml. Full mode is the crop ablation.
 roi_mode: static

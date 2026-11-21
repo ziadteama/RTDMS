@@ -1,0 +1,6 @@
+# Install camera and OpenCV via apt:
+# sudo apt install python3-picamera2 python3-opencv
+# Create the venv with python3 -m venv --system-site-packages .venv
+onnxruntime
+numpy<2
+pyyaml
