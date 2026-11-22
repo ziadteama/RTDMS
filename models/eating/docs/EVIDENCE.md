@@ -90,6 +90,41 @@ absolute probability delta 0.324054. Percentile showed 75.29% agreement. Source 
 confirmed the selected calibration enum reaches ONNX Runtime and metrics are computed
 from a fresh staged export. Activation-scale differences remain unverified.
 
+## v3: EatSense + NIR-style RGB (2026-11-22) — current product model
+
+**What changed.** Added EatSense (Univ. of Edinburgh, academic use; user-approved download,
+11.7 GB): 135 + 6 test frontal meal videos with per-frame labels. RGB stored as red-weighted
+gray (B,G,R = 0.05, 0.25, 0.70) as a near-IR proxy. Label fixes found by reviewing crops:
+"move hand towards mouth" also covers cups → labelled by the following action (eat/drink,
+≤2 s) else skipped; "chewing" skipped; "food in hand at table" kept as NORMAL (hard negative).
+Face detection on EatSense needed 192 px tiles (640 px: 0/6 videos calibrated; 192: 5/6);
+24/141 videos still fell back and were dropped. Training = SynDD v2 + EatSense, source×class
+balanced. EBDD (real food in a car, RGB) added as eval only, same 4 test drivers as held_food3.
+Frame model only (the OOF GRU was trained on v2 features).
+
+**Val (choices made here only).** SynDD drinking 0.85 @2.18 FA/h; SynDD eating 0.05 @2.96
+(0.20 @8.5); EatSense eating 0.54 @3.42 FA/h (bite-level events); EBDD val eating 1/2 videos,
+0 FA (2 videos only). Frozen: enter DRINKING 0.6, EATING 0.7, min_on 0.4 s, ema_tau 0.3 s.
+
+**Test, scored once with the frozen parameters:**
+
+| Test set | DRINKING | EATING (diagnostic; disabled in product) |
+|---|---|---|
+| SynDD, 10 drivers | **17/20 @3.35 FA/h** | 3/20 @11.0 FA/h |
+| DAD true IR, 3 drivers | **2/2 @1.58 FA/h** (product config, EATING off: 2/2 @3.94) | no events; 39.7 eating FA/h on IR normal driving |
+| EatSense official test | — | 18/44 bite events, precision 1.0, 0 FA/h |
+| EBDD real food in car, 4 drivers | — | 1/4 eating videos, 5.8 FA/h |
+
+- **Drinking: 19/22 (86%) on test, incl. 2/2 on true IR** (v2 was 0/2 @67.8 FA/h on DAD).
+  Meets the ≥85% recall target on these test sets; FA/h 3.4–3.9 is above the ~1–1.6 of the
+  existing held_food3 product (18/20 there), so the two are now roughly comparable, not a clear
+  win either way.
+- **Eating: still not usable in a car.** Learns eating in EatSense's own domain (no false
+  alarms, 41% of bites) but transfers poorly: EBDD 1/4, SynDD 3/20 @11 FA/h, 39.7 FA/h on IR.
+  Kept disabled. Needs in-car eating data (Drive&Act labels, own recordings).
+- Laptop live replay with v3 (paced to real time): 30 FPS (camera rate), model 1.4 ms, host
+  latency p50 4.2 ms, RSS 226 MiB. Pi: not measured.
+
 ## Live replay and remaining evidence
 
 Laptop live replay used the v1 model before the temporal head. It measured 145 FPS,

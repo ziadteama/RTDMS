@@ -25,12 +25,11 @@ def test_repository_configs_load() -> None:
     assert camera.calibration is not None and not camera.calibration.enabled
     assert camera.picamera2_controls == {}
     assert inference.input_size == 224
-    assert inference.model_path == ROOT / "artifacts" / "eating_v2.onnx"
+    assert inference.model_path == ROOT / "artifacts" / "eating_v3.onnx"
     assert inference.ort_providers == ("CPUExecutionProvider",)
     assert inference.temporal.enabled_activities == ("DRINKING",)
-    assert inference.temporal_model.enabled
-    assert inference.temporal_model.model_path == ROOT / "artifacts" / "eating_gru_v2.onnx"
-    assert inference.temporal_model.fusion == "temporal"
+    # The OOF GRU head was trained on v2 features, so it is off for the v3 frame model.
+    assert not inference.temporal_model.enabled
     assert train.data.manifests["train"] == train.data.out_root / "frames_train.csv"
     assert train.seed == 42
     with pytest.raises(FrozenInstanceError):

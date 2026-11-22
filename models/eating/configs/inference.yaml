@@ -1,5 +1,5 @@
-# Frozen FP32 product configuration. See docs/EVIDENCE.md.
-model_path: ../artifacts/eating_v2.onnx
+﻿# Frozen FP32 product configuration. See docs/EVIDENCE.md.
+model_path: ../artifacts/eating_v3.onnx  # v3: SynDD + EatSense, NIR-style RGB; see docs/EVIDENCE.md
 input_size: 224
 mean: [0.485, 0.456, 0.406]
 std: [0.229, 0.224, 0.225]
@@ -23,6 +23,6 @@ temporal:
   warmup_s: 0.3
   uncertain_max_p: 0.45
 temporal_model:
-  enabled: true
+  enabled: false  # the OOF GRU was trained on v2 features; not valid for v3
   model_path: ../artifacts/eating_gru_v2.onnx
   fusion: temporal  # temporal | mean
