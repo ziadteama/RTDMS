@@ -170,6 +170,7 @@ class DnaMirrorConfig(ExtractionConfig):
     nir_weights: Channels | None
     seed: int
     val_fraction: float
+    split_file: Path | None = None
 
 
 def _nir_weights(section: _Section) -> Channels | None:
@@ -260,11 +261,16 @@ def load_data_config(
         if (legacy | {"eatsense", "ebdd", "driveandact"}) & root.values.keys():
             raise ConfigError("Use a mirror-only extraction config and merge its manifests")
         mirror = root.section(
-            "dna_mirror", "clips_root mapping roi seed val_fraction", "color_to_gray weights"
+            "dna_mirror",
+            "clips_root mapping roi seed",
+            "val_fraction color_to_gray weights split_file",
         )
         clips_root = mirror.path("clips_root", path.parent)
         _check_output_root(out_root, (clips_root,))
-        fraction = mirror.number("val_fraction", maximum=1)
+        split_file = (
+            mirror.path("split_file", path.parent) if "split_file" in mirror.values else None
+        )
+        fraction = mirror.number("val_fraction", maximum=1) if split_file is None else 0.15
         if fraction == 1:
             raise ConfigError("dna_mirror.val_fraction must be below 1")
         return DnaMirrorConfig(
@@ -275,6 +281,7 @@ def load_data_config(
             nir_weights=_nir_weights(mirror),
             seed=mirror.integer("seed", minimum=0),
             val_fraction=fraction,
+            split_file=split_file,
         )
     if "driveandact" in root.values:
         if (legacy | {"eatsense", "ebdd"}) & root.values.keys():
@@ -1015,19 +1022,25 @@ def prepare(
         roi_settings = {"driveandact": (cfg.roi, cfg.face_roi, cfg.nir_weights)}
     elif isinstance(cfg, DnaMirrorConfig):
         inventory, assignments = dna_mirror_clips(
-            cfg.clips_root, cfg.mapping, val_fraction=cfg.val_fraction, seed=cfg.seed
+            cfg.clips_root,
+            cfg.mapping,
+            val_fraction=cfg.val_fraction,
+            seed=cfg.seed,
+            split_file=cfg.split_file,
         )
         inventories = (inventory,)
         recordings = inventory.recordings
         split_report = {
-            "seed": cfg.seed,
-            "val_fraction": cfg.val_fraction,
             "clip_groups": assignments,
             "videos": {
                 rec.stem: {"split": assignments[rec.driver_id], "fps": rec.fps}
                 for rec in recordings
             },
         }
+        if cfg.split_file is None:
+            split_report.update(seed=cfg.seed, val_fraction=cfg.val_fraction)
+        else:
+            split_report["split_file"] = str(cfg.split_file)
         (cfg.out_root / "dna_mirror_split.json").write_text(
             json.dumps(split_report, indent=2) + "\n", encoding="utf-8"
         )

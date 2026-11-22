@@ -1,6 +1,7 @@
 """Read SynDD, DAD, EatSense, EBDD and Drive&Act annotations and media inventories."""
 
 import csv
+import logging
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
@@ -332,9 +333,22 @@ def dna_mirror_clips(
     view: str = "inner_mirror",
     val_fraction: float = 0.15,
     seed: int = 42,
+    split_file: Path | None = None,
 ) -> tuple[Inventory, dict[str, str]]:
-    """Import whole clips and split the development clips by mapped class."""
-    if not 0 <= val_fraction < 1:
+    """Import whole clips with a driver split or a stratified development split."""
+    split_rows: dict[tuple[str, str], tuple[str, list[str]]] = {}
+    if split_file is not None:
+        logging.getLogger(__name__).info(
+            "Ignoring val_fraction for mirror split file %s", split_file
+        )
+        with split_file.open(newline="", encoding="utf-8-sig") as file:
+            for row in csv.DictReader(file):
+                key = (row["activity"], row["file"])
+                if key in split_rows or row["split"] not in ("train", "val", "drop"):
+                    raise ValueError(f"{split_file}: duplicate clip or invalid split for {key}")
+                participants = row["possible"].split(";") if row["possible"] else []
+                split_rows[key] = (row["split"], participants)
+    elif not 0 <= val_fraction < 1:
         raise ValueError("val_fraction must be in [0, 1)")
     inventory = Inventory()
     assignments: dict[str, str] = {}
@@ -359,6 +373,16 @@ def dna_mirror_clips(
     stems = Counter(stem.casefold() for _, _, _, stem in clips)
     used_stems = set(stems)
     for split, activity, video, stem in clips:
+        assigned_split = split
+        participants = []
+        if split == "train" and split_file is not None:
+            key = (activity, video.name)
+            if key not in split_rows:
+                raise ValueError(f"{split_file}: missing split for {video}")
+            assigned_split, participants = split_rows[key]
+            if assigned_split == "drop":
+                inventory.skipped["mirror_ambiguous_driver"] += 1
+                continue
         if stems[stem.casefold()] > 1:
             base = f"{stem}_{split}"
             stem = base
@@ -371,6 +395,10 @@ def dna_mirror_clips(
         driver = f"dnam_{split}_{activity}_{number}"
         if driver in assignments:
             raise ValueError(f"{video}: duplicate clip group {driver!r}")
+        if len(participants) == 1:
+            driver = f"dnam_vp{participants[0]}"
+            if assignments.get(driver, assigned_split) != assigned_split:
+                raise ValueError(f"{split_file}: conflicting splits for {driver}")
         label = mapping[activity]
         fps = _video_fps(video, 30)
         duration = _video_frame_count(video) / fps
@@ -380,8 +408,8 @@ def dna_mirror_clips(
         inventory.segments.append(
             Segment("dna_mirror", driver, video, 0, duration, activity, label, stem, "nir", "run")
         )
-        assignments[driver] = split
-        if split == "train":
+        assignments[driver] = assigned_split
+        if split == "train" and split_file is None:
             by_label[label].append(driver)
 
     rng = Random(seed)

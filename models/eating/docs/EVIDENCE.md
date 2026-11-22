@@ -202,6 +202,47 @@ val), **eating 0.820** (median eating clip p 0.028 vs NORMAL 0.020 — weak sign
   drivers, food often below the crop).
 - The mirror test folder has now been scored once. Any v6 scored on it must say so.
 
+## v6: mirror clips with driver-held-out validation (2026-11-22)
+
+**Driver IDs recovered.** Clips in each activity folder, ordered by their number, follow the
+official inner_mirror chunk rows sorted by participant as the string `vpN` (checked on test
+drinking: lengths line up chunk by chunk for vp11, vp13, vp5). Anchors = clips whose frame count
+matches chunks of exactly one participant; anchor order is monotonic (2 out-of-order anchors in
+34 activities, discarded via longest non-decreasing subsequence). Driver blocks are contiguous, so
+each clip gets the set of participants between its neighbouring anchors
+(`scripts/mirror_driver_split.py`). The train folder holds exactly the 10 official train drivers;
+the test folder holds vp5/vp11/vp13. **Val = vp1 + vp10 held out** (15 eating, 18 drinking, 310
+other clips); train = clips certainly from the other 8 drivers (42 eating, 48 drinking);
+1,175 clips that could belong to either side are dropped. Face clustering was tried first and
+rejected (anchor purity 95/194).
+
+**Honest val (held-out drivers), clip-mean AUC vs NORMAL clips:** drinking **0.990**, eating
+**0.295**. Eating has no transferable signal from 8 drivers / 42 clips. Frozen on val: clip-level
+DRINKING 0.3 (val 12/18, 0.36% NORMAL clips flagged); event config from SynDD val: enter DRINKING
+0.7, EATING 0.9, min_on 0.4 s, ema 0.3 s (SynDD val drinking 17/20 @2.9 FA/h).
+
+**Test, scored once.** The mirror test folder was already scored once for v5 (disclosed).
+
+| Test set | v6 DRINKING | v6 EATING | v3 product for comparison |
+|---|---|---|---|
+| Mirror NIR clips, 3 new drivers | **14/23 clips, 2.36% NORMAL clips flagged** (9 of 16 from working_on_laptop) | 0/40 | not trained on it: 0/23 at its 0.6 threshold (max clip p 0.47); 7/23 with 5.2% flagged at 0.3 |
+| Mirror clip AUC (threshold-free) | **0.925** | 0.593 | drinking 0.844, eating 0.413 |
+| SynDD, 10 drivers | 16/20 @4.84 FA/h | 1/20 | 17/20 @3.35 |
+| DAD true IR (front view) | **0/2** | — | 2/2 @1.58 |
+| EatSense official test | — | 3/44 | 18/44 |
+| EBDD | — | 0/4 | 1/4 |
+
+- **Drinking on the product camera position (mirror NIR): v6 is clearly better than v3**
+  (14/23 vs 0/23 at each model's frozen threshold; AUC 0.925 vs 0.844). It is slightly worse on
+  SynDD and misses both DAD front-IR events. Camera position decides which matters; the product
+  camera is mirror-mounted NIR.
+- **Eating: not achievable with the public data available.** Every route has now been tried
+  (SynDD, EatSense, EBDD, Drive&Act colour, Drive&Act mirror NIR with honest validation); on new
+  drivers the best eating AUC is ~0.6. It needs many more drivers eating in front of the product
+  camera.
+- `configs/inference.yaml` still points at v3; switching to v6 is a product decision recorded
+  separately.
+
 ## Live replay and remaining evidence
 
 Laptop live replay used the v1 model before the temporal head. It measured 145 FPS,
