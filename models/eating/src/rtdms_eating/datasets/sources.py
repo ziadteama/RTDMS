@@ -2,7 +2,7 @@
 
 import csv
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from itertools import groupby
@@ -39,9 +39,12 @@ class Recording:
     modality: str
     images: tuple[tuple[int, Path], ...] = ()
     fps: float = 0
+    stem_override: str = ""
 
     @property
     def stem(self) -> str:
+        if self.stem_override:
+            return self.stem_override
         if self.source == "driveandact":
             return f"{self.path.parent.name}_{self.path.stem.removesuffix('.kinect_color')}"
         if self.source == "eatsense":
@@ -310,6 +313,86 @@ def _video_fps(video: Path, fallback: float) -> float:
         return fps if isfinite(fps) and fps > 0 else fallback
     finally:
         cap.release()
+
+
+def _video_frame_count(video: Path) -> int:
+    cap = cv2.VideoCapture(str(video))
+    try:
+        count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        if not isfinite(count) or count < 1:
+            raise ValueError(f"{video}: invalid frame count {count}")
+        return int(count)
+    finally:
+        cap.release()
+
+
+def dna_mirror_clips(
+    clips_root: Path,
+    mapping: dict[str, str],
+    view: str = "inner_mirror",
+    val_fraction: float = 0.15,
+    seed: int = 42,
+) -> tuple[Inventory, dict[str, str]]:
+    """Import whole clips and split the development clips by mapped class."""
+    if not 0 <= val_fraction < 1:
+        raise ValueError("val_fraction must be in [0, 1)")
+    inventory = Inventory()
+    assignments: dict[str, str] = {}
+    by_label: dict[str, list[str]] = defaultdict(list)
+    clips = []
+    for split in ("train", "test"):
+        for folder in sorted((clips_root / split).iterdir()):
+            if not folder.is_dir():
+                continue
+            activity = folder.name
+            if activity not in mapping:
+                raise ValueError(f"{folder}: Unknown Drive&Act activity {activity!r}")
+            slug = re.sub(r"[^a-z0-9]+", "_", activity.lower()).strip("_")
+            for video in sorted(folder.iterdir()):
+                if (
+                    video.is_file()
+                    and video.suffix.lower() == ".mp4"
+                    and video.name.startswith(view)
+                ):
+                    clips.append((split, activity, video, f"{slug}_{video.stem}"))
+
+    stems = Counter(stem.casefold() for _, _, _, stem in clips)
+    used_stems = set(stems)
+    for split, activity, video, stem in clips:
+        if stems[stem.casefold()] > 1:
+            base = f"{stem}_{split}"
+            stem = base
+            suffix = 2
+            while stem.casefold() in used_stems:
+                stem = f"{base}_{suffix}"
+                suffix += 1
+            used_stems.add(stem.casefold())
+        number = video.stem.removeprefix(view)
+        driver = f"dnam_{split}_{activity}_{number}"
+        if driver in assignments:
+            raise ValueError(f"{video}: duplicate clip group {driver!r}")
+        label = mapping[activity]
+        fps = _video_fps(video, 30)
+        duration = _video_frame_count(video) / fps
+        inventory.recordings.append(
+            Recording("dna_mirror", driver, video, "nir", fps=fps, stem_override=stem)
+        )
+        inventory.segments.append(
+            Segment("dna_mirror", driver, video, 0, duration, activity, label, stem, "nir", "run")
+        )
+        assignments[driver] = split
+        if split == "train":
+            by_label[label].append(driver)
+
+    rng = Random(seed)
+    for label in sorted(by_label):
+        groups = by_label[label]
+        count = round(len(groups) * val_fraction)
+        if val_fraction and len(groups) > 1:
+            count = max(1, min(len(groups) - 1, count))
+        for driver in rng.sample(groups, count):
+            assignments[driver] = "val"
+    return inventory, assignments
 
 
 def _eatsense_runs(

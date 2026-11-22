@@ -38,6 +38,7 @@ from rtdms_eating.datasets.sources import (
     Recording,
     Segment,
     dad_clips,
+    dna_mirror_clips,
     driveandact_segments,
     driveandact_split,
     eatsense_events,
@@ -161,6 +162,16 @@ class DriveActConfig(ExtractionConfig):
     drop_fallback_videos: bool = False
 
 
+@dataclass(frozen=True)
+class DnaMirrorConfig(ExtractionConfig):
+    clips_root: Path
+    mapping: dict[str, str]
+    roi: RoiConfig
+    nir_weights: Channels | None
+    seed: int
+    val_fraction: float
+
+
 def _nir_weights(section: _Section) -> Channels | None:
     mode = (
         section.choice("color_to_gray", "luma", "nir_red")
@@ -220,12 +231,14 @@ def _activity_mapping(section: _Section, name: str) -> dict[str, str]:
     return mapping
 
 
-def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig | DriveActConfig:
+def load_data_config(
+    path: Path,
+) -> DataConfig | EatSenseConfig | EbddConfig | DriveActConfig | DnaMirrorConfig:
     path = path.resolve()
     root = _read(
         path,
         "out_root sample_fps_train sample_fps_eval edge_trim_s jpeg_quality workers",
-        "syndd dad split_file eatsense ebdd driveandact eof_tolerance_s",
+        "syndd dad split_file eatsense ebdd driveandact dna_mirror eof_tolerance_s",
     )
     out_root = root.path("out_root", path.parent)
     quality = root.integer("jpeg_quality")
@@ -243,6 +256,26 @@ def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig | D
         else DEFAULT_EOF_TOLERANCE_S,
     }
     legacy = {"syndd", "dad", "split_file"}
+    if "dna_mirror" in root.values:
+        if (legacy | {"eatsense", "ebdd", "driveandact"}) & root.values.keys():
+            raise ConfigError("Use a mirror-only extraction config and merge its manifests")
+        mirror = root.section(
+            "dna_mirror", "clips_root mapping roi seed val_fraction", "color_to_gray weights"
+        )
+        clips_root = mirror.path("clips_root", path.parent)
+        _check_output_root(out_root, (clips_root,))
+        fraction = mirror.number("val_fraction", maximum=1)
+        if fraction == 1:
+            raise ConfigError("dna_mirror.val_fraction must be below 1")
+        return DnaMirrorConfig(
+            **settings,
+            clips_root=clips_root,
+            mapping=_activity_mapping(mirror, "Drive&Act activity"),
+            roi=_roi(mirror, "static"),
+            nir_weights=_nir_weights(mirror),
+            seed=mirror.integer("seed", minimum=0),
+            val_fraction=fraction,
+        )
     if "driveandact" in root.values:
         if (legacy | {"eatsense", "ebdd"}) & root.values.keys():
             raise ConfigError("Use a Drive&Act-only extraction config and merge its manifests")
@@ -759,7 +792,7 @@ def write_stats(
     calibration: list[dict] | None = None,
 ) -> Path:
     classes = (*CLASSES, "UNLABELLED")
-    if isinstance(cfg, (EatSenseConfig, DriveActConfig)):
+    if isinstance(cfg, (EatSenseConfig, DriveActConfig, DnaMirrorConfig)):
         classes = (*CLASSES, "SKIP", "UNLABELLED")
     per_split = {split: {label: Counts() for label in classes} for split in SPLITS}
     per_driver = {driver: {label: Counts() for label in classes} for driver in assignments}
@@ -923,7 +956,7 @@ def write_stats(
 
 
 def prepare(
-    cfg: DataConfig | EatSenseConfig | EbddConfig | DriveActConfig,
+    cfg: DataConfig | EatSenseConfig | EbddConfig | DriveActConfig | DnaMirrorConfig,
     logger: logging.Logger,
     only: str = "all",
     drivers: set[str] | None = None,
@@ -980,6 +1013,25 @@ def prepare(
             json.dumps(split_report, indent=2) + "\n", encoding="utf-8"
         )
         roi_settings = {"driveandact": (cfg.roi, cfg.face_roi, cfg.nir_weights)}
+    elif isinstance(cfg, DnaMirrorConfig):
+        inventory, assignments = dna_mirror_clips(
+            cfg.clips_root, cfg.mapping, val_fraction=cfg.val_fraction, seed=cfg.seed
+        )
+        inventories = (inventory,)
+        recordings = inventory.recordings
+        split_report = {
+            "seed": cfg.seed,
+            "val_fraction": cfg.val_fraction,
+            "clip_groups": assignments,
+            "videos": {
+                rec.stem: {"split": assignments[rec.driver_id], "fps": rec.fps}
+                for rec in recordings
+            },
+        }
+        (cfg.out_root / "dna_mirror_split.json").write_text(
+            json.dumps(split_report, indent=2) + "\n", encoding="utf-8"
+        )
+        roi_settings = {"dna_mirror": (cfg.roi, None, cfg.nir_weights)}
     elif isinstance(cfg, EbddConfig):
         inventory = ebdd_recordings(cfg.root, cfg.labels)
         inventories = (inventory,)

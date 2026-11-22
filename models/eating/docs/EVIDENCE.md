@@ -165,6 +165,43 @@ both car sets). Val at that setting: SynDD drinking 18/20 @2.91 FA/h; Drive&Act 
   choices made by comparing test results would overfit them; the next comparison needs new test
   data (own NIR recordings).
 
+## v5: + Drive&Act mirror NIR clips (2026-11-22) — rejected, v3 stays the product model
+
+**What changed.** Kaggle `stefanogiannini/drive-act-midlevel-clips-mixed-subset`: Drive&Act
+midlevel clips (≤3 s, 30 fps, 1280x1024) from the **inner_mirror NIR camera** (same position and
+modality as the product camera), sorted into train/test folders by activity. No participant IDs.
+Claude compared faces: the test folder shows 3 people who do not clearly appear in train, and its
+23 drinking clips match the 24 of the official test split (vp5/11/13), so the folder split is
+probably by driver (not provable). Importer `dna_mirror_clips` (one segment per clip, static ROI
+[0.42, 0.02, 0.92, 0.65] measured on 300 train-clip faces), val = 15% of train clips stratified
+by label — **same drivers as train**. Train frames: EATING 2,798, DRINKING 1,652, NORMAL 53,476.
+Crops reviewed: food visible in the hand in most eating crops, bottle clear when drinking.
+Training = SynDD v2 + EatSense + mirror clips (mirror weight 2.0). Best val macro-F1 0.681.
+
+**Frozen on val:** enter EATING 0.8, DRINKING 0.6, min_on 0.4 s, ema 0.3 s. Mirror val clips:
+eating 15/18, drinking 11/11, 0.5–0.8% of NORMAL clips flagged.
+
+**Test, scored once (mirror clips at clip level, other sets as events):**
+
+| Test set | DRINKING | EATING |
+|---|---|---|
+| Mirror NIR clips (3 new drivers) | 10/23 clips, 2/679 NORMAL clips flagged | **0/40 clips** |
+| SynDD, 10 drivers | 18/20 @11.2 FA/h | 8/20 @41.4 FA/h |
+| DAD true IR | 2/2 @5.5 FA/h | — |
+| EatSense official test | — | 12/44 @0 FA/h |
+| EBDD real food in car | — | 0/4 videos |
+
+**Diagnostic (threshold-free, not used for any choice):** clip-mean probability AUC vs NORMAL clips.
+Val: eating 0.999, drinking 0.997 → val leaked driver identity. Test: **drinking 0.967** (median
+drinking clip p 0.41 vs NORMAL 0.015 — strong signal, thresholds mis-set by the overconfident
+val), **eating 0.820** (median eating clip p 0.028 vs NORMAL 0.020 — weak signal on new people).
+
+- **Root cause: no honest validation.** Clip-level val shared drivers with train, so it rewarded
+  memorising people; every threshold chosen there was too high for new drivers.
+- Drinking on the mirror camera is learnable from this data; eating mostly is not yet (12 training
+  drivers, food often below the crop).
+- The mirror test folder has now been scored once. Any v6 scored on it must say so.
+
 ## Live replay and remaining evidence
 
 Laptop live replay used the v1 model before the temporal head. It measured 145 FPS,

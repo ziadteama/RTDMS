@@ -1,0 +1,55 @@
+dna_mirror:
+  clips_root: 'D:\rtdms-data\raw\driveandact_mirror_clips\mixed2_clips_dataset'
+  # measured on 300 train-clip mid frames: median face (801,166,174x182) px; box widened left for leaning
+  roi: {mode: static, box: [0.42, 0.02, 0.92, 0.65], margin: 0, square: true}
+  val_fraction: 0.15
+  seed: 42
+  mapping:
+    EATING: [eating]
+    DRINKING: [drinking]
+    SKIP:
+      - preparing_food
+      - entering_car
+      - exiting_car
+      - standing_by_the_door
+      - moving_towards_door
+      - opening_door_outside
+      - closing_door_outside
+    NORMAL:
+      - closing_backpack
+      - closing_bottle
+      - closing_door_inside
+      - closing_laptop
+      - fastening_seat_belt
+      - fetching_an_object
+      - interacting_with_phone
+      - looking_back_left_shoulder
+      - looking_back_right_shoulder
+      - "looking_or_moving_around (e.g. searching)"
+      - opening_backpack
+      - opening_bottle
+      - opening_door_inside
+      - opening_laptop
+      - placing_an_object
+      - pressing_automation_button
+      - putting_laptop_into_backpack
+      - putting_on_jacket
+      - putting_on_sunglasses
+      - reading_magazine
+      - reading_newspaper
+      - sitting_still
+      - taking_laptop_from_backpack
+      - taking_off_jacket
+      - taking_off_sunglasses
+      - talking_on_phone
+      - unfastening_seat_belt
+      - using_multimedia_display
+      - working_on_laptop
+      - writing
+out_root: 'D:\rtdms-data\eating\v5_mirror'
+sample_fps_train: 10
+sample_fps_eval: 10
+edge_trim_s: 0
+eof_tolerance_s: 0.5
+jpeg_quality: 95
+workers: 6
