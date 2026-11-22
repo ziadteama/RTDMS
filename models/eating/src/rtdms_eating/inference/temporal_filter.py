@@ -27,8 +27,13 @@ class FilterParams:
     reset_gap_s: float = 2.0
     warmup_s: float = 0.3
     uncertain_max_p: float = 0.45
+    enabled_activities: tuple[str, ...] = ACTIVITIES
 
     def __post_init__(self) -> None:
+        enabled = tuple(self.enabled_activities)
+        if any(name not in ACTIVITIES for name in enabled) or len(set(enabled)) != len(enabled):
+            raise ValueError("enabled_activities must contain distinct activity names")
+        object.__setattr__(self, "enabled_activities", enabled)
         for name in (
             "ema_tau_s",
             "min_on_s",
@@ -75,10 +80,17 @@ class TemporalFilter:
     Missing or stale evidence interrupts pending dwell timers. Warm-up is
     required initially and after a reset. A zero EMA time constant uses the
     current valid sample directly.
+
+    For state decisions and NORMAL confidence, add disabled activity mass to
+    NORMAL and exclude disabled classes from the top-class comparison. The
+    raw EMA vector and its maximum still drive the UNCERTAIN confidence gate.
     """
 
     def __init__(self, params: FilterParams | None = None) -> None:
         self.params = params if params is not None else FilterParams()
+        self._disabled_indices = tuple(
+            CLASSES.index(name) for name in ACTIVITIES if name not in self.params.enabled_activities
+        )
         self._t: float | None = None
         self._state = "UNCERTAIN"
         self._state_since: float | None = None
@@ -99,7 +111,9 @@ class TemporalFilter:
         active = self._activity
         candidate = (
             top
-            if top in ACTIVITIES and top != active and self._ema[CLASSES.index(top)] >= p.enter[top]
+            if top in p.enabled_activities
+            and top != active
+            and self._ema[CLASSES.index(top)] >= p.enter[top]
             else None
         )
         if candidate != self._candidate:
@@ -151,9 +165,14 @@ class TemporalFilter:
                 self._warm_since = t
             self._warmed = self._warmed or t - self._warm_since + 1e-12 >= p.warmup_s
 
-        top = max(range(len(CLASSES)), key=self._ema.__getitem__)
-        confidence = self._ema[top]
+        confidence = max(self._ema)
+        normal = self._ema[0] + sum(self._ema[i] for i in self._disabled_indices)
         if sample is not None:
+            decision = (normal, *self._ema[1:])
+            top = max(
+                (i for i in range(len(CLASSES)) if i not in self._disabled_indices),
+                key=decision.__getitem__,
+            )
             self._advance(t, CLASSES[top])
         state = "UNCERTAIN"
         if (
@@ -163,7 +182,7 @@ class TemporalFilter:
             and confidence >= p.uncertain_max_p
         ):
             state = self._activity
-            confidence = self._ema[CLASSES.index(state)]
+            confidence = normal if state == "NORMAL" else self._ema[CLASSES.index(state)]
 
         transition = None
         if state != self._state:

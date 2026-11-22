@@ -25,13 +25,24 @@ def test_repository_configs_load() -> None:
     assert camera.calibration is not None and not camera.calibration.enabled
     assert camera.picamera2_controls == {}
     assert inference.input_size == 224
-    assert inference.model_path == ROOT / "artifacts" / "eating.onnx"
+    assert inference.model_path == ROOT / "artifacts" / "eating_v2.onnx"
     assert inference.ort_providers == ("CPUExecutionProvider",)
-    assert not inference.temporal_model.enabled
+    assert inference.temporal.enabled_activities == ("DRINKING",)
+    assert inference.temporal_model.enabled
+    assert inference.temporal_model.model_path == ROOT / "artifacts" / "eating_gru_v2.onnx"
+    assert inference.temporal_model.fusion == "temporal"
     assert train.data.manifests["train"] == train.data.out_root / "frames_train.csv"
     assert train.seed == 42
     with pytest.raises(FrozenInstanceError):
         camera.width = 0  # type: ignore[misc]
+
+
+def test_inference_config_defaults_to_both_activities(tmp_path: Path) -> None:
+    data = yaml.safe_load((CONFIGS / "inference.yaml").read_text(encoding="utf-8"))
+    del data["temporal"]["enabled_activities"]
+    path = tmp_path / "inference.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert load_inference_config(path).temporal.enabled_activities == ("EATING", "DRINKING")
 
 
 def test_controls_and_relative_video_path(tmp_path: Path) -> None:

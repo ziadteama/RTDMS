@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -104,17 +105,55 @@ def test_low_probability_mask_and_timestamp_validation() -> None:
     assert filt.update(0.24, (0.4, 0.5, 0.1)).state == "EATING"
 
 
+def test_disabled_eating_folds_into_normal_without_changing_ema() -> None:
+    filt = TemporalFilter(FilterParams(enabled_activities=("DRINKING",)))
+    for tick in range(12):
+        output = filt.update(tick / 10, EATING)
+        assert output.smoothed == EATING
+        assert output.state == ("UNCERTAIN" if tick < 3 else "NORMAL")
+    assert output.confidence == pytest.approx(0.95)
+
+
+def test_drinking_only_sequence_preserves_states_and_timing() -> None:
+    both = TemporalFilter()
+    drinking_only = TemporalFilter(FilterParams(enabled_activities=("DRINKING",)))
+    for tick, probs in enumerate([(1, 0, 0)] * 10 + [(0.1, 0, 0.9)] * 20 + [(1, 0, 0)] * 20):
+        assert both.update(tick / 10, probs) == drinking_only.update(tick / 10, probs)
+
+
+def test_disabled_eating_mixed_evidence() -> None:
+    filt = TemporalFilter(
+        FilterParams(
+            enabled_activities=("DRINKING",),
+            ema_tau_s=0,
+            warmup_s=0,
+            min_on_s=0,
+            min_off_s=0,
+            enter={"EATING": 0.6, "DRINKING": 0.4},
+        )
+    )
+    assert filt.update(0, (0.25, 0.3, 0.45)).state == "NORMAL"  # Folded NORMAL wins.
+    assert filt.update(0.1, (0.34, 0.33, 0.33)).state == "UNCERTAIN"  # Raw max gates.
+    assert filt.update(0.2, DRINKING).state == "DRINKING"
+    assert filt.update(0.3, EATING).state == "NORMAL"
+
+
 @pytest.mark.parametrize(
     ("key", "value"),
     [
         ("enter", {"EATING": 0.35, "DRINKING": 0.6}),
         ("min_on_s", -0.1),
         ("uncertain_max_p", 1.1),
+        ("enabled_activities", ["DRINKING", "DRINKING"]),
+        ("enabled_activities", ["NORMAL"]),
+        ("enabled_activities", "DRINKING"),
     ],
 )
 def test_temporal_yaml_validation(tmp_path: Path, key: str, value: object) -> None:
     config = Path(__file__).resolve().parents[1] / "configs" / "inference.yaml"
-    assert load_inference_config(config).temporal == FilterParams()
+    assert load_inference_config(config).temporal == replace(
+        FilterParams(), enabled_activities=("DRINKING",), ema_tau_s=0.3, min_on_s=0.4
+    )
     data = yaml.safe_load(config.read_text(encoding="utf-8"))
     data["temporal"][key] = value
     path = tmp_path / "inference.yaml"

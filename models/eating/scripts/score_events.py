@@ -25,6 +25,7 @@ from rtdms_eating.training.events import (
 )
 
 COLUMNS = {
+    "status": "Status",
     "n_events": "Events",
     "caught": "Caught",
     "recall": "Recall",
@@ -119,7 +120,9 @@ def main() -> None:
             raise ValueError(f"no probability rows for split {args.split!r}")
         segments = load_segments(args.segments, args.split)
         predicted = {key: replay(stream, params) for key, stream in streams.items()}
-        report = score(predicted, segments, streams, args.grace_s)
+        report = score(
+            predicted, segments, streams, args.grace_s, enabled_activities=params.enabled_activities
+        )
         report.update(split=args.split, grace_s=args.grace_s)
         rows = (
             sweep(streams, segments, _grid(args.sweep), base=params, grace_s=args.grace_s)
@@ -151,6 +154,7 @@ def main() -> None:
                         "reset_gap_s": params.reset_gap_s,
                         "warmup_s": params.warmup_s,
                         "uncertain_max_p": params.uncertain_max_p,
+                        "enabled_activities": params.enabled_activities,
                     }
                 )
             selection = {"fa_budget": args.fa_budget, "best_by_class": best}
@@ -161,6 +165,9 @@ def main() -> None:
         parser.error(str(exc))
 
     for label, metrics in report["classes"].items():
+        if metrics["status"] == "disabled":
+            print(f"{label}: disabled ({metrics['n_events']} ground-truth events)")
+            continue
         print(
             f"{label}: {metrics['caught']}/{metrics['n_events']} caught, "
             f"precision {_cell(metrics['precision'])}, FA/h {_cell(metrics['fa_per_hour'])}"

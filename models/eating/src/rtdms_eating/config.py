@@ -372,11 +372,17 @@ def load_inference_config(path: str | Path) -> InferenceConfig:
     if providers != ["CPUExecutionProvider"]:
         raise ConfigError(f"{root.field('ort_providers')}: expected [CPUExecutionProvider]")
     durations = "ema_tau_s min_on_s min_off_s switch_min_s stale_s reset_gap_s warmup_s"
-    temporal = root.section("temporal", f"{durations} enter exit uncertain_max_p")
+    temporal = root.section(
+        "temporal", f"{durations} enter exit uncertain_max_p", "enabled_activities"
+    )
+    enabled = temporal.values.get("enabled_activities", list(ACTIVITIES))
+    if not isinstance(enabled, list):
+        raise ConfigError(f"{temporal.field('enabled_activities')}: expected a list")
     enter = temporal.section("enter", " ".join(ACTIVITIES))
     exit_section = temporal.section("exit", " ".join(ACTIVITIES))
     try:
         params = FilterParams(
+            enabled_activities=tuple(enabled),
             enter={name: enter.number(name, maximum=1, positive=True) for name in ACTIVITIES},
             exit={name: exit_section.number(name, maximum=1) for name in ACTIVITIES},
             uncertain_max_p=temporal.number("uncertain_max_p", maximum=1),

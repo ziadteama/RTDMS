@@ -82,9 +82,12 @@ python scripts/score_events.py --probs runs/mnv3_baseline/eval_streams_val/probs
 
 The command writes `events.json` and `events.md` with recall, precision, false alarms per hour,
 detection delay, false-alarm attribution, UNCERTAIN time and driver/source breakdowns.
+Ground-truth events for disabled activities are counted and marked disabled.
 `--grace-s` defaults to 2 seconds. See the [event metric definitions](docs/ARCHITECTURE.md#event-scoring).
 
-To tune on validation data, append
+To repeat the two-activity research sweep on validation data, copy the config and set
+`temporal.enabled_activities` to `[EATING, DRINKING]` in the copy. Pass that copy via
+`--config` and append
 `--sweep '{enter_EATING: [0.55, 0.6], enter_DRINKING: [0.55, 0.6], min_on_s: [0.4, 0.6], ema_tau_s: [0.2, 0.4]}'`
 or pass a YAML file with that mapping. Omitted grid keys use the inference config.
 `sweep.csv` contains the Cartesian product and metrics. `best_params.json` records the best
@@ -94,15 +97,14 @@ full filter setting separately for each class, maximizing recall within `--fa-bu
 | Work package | Status |
 | --- | --- |
 | WP1 scaffold, preprocessing and camera interfaces | Done |
-| WP2 dataset preparation | Code done, extraction and ROI review pending |
-| WP3 training and evaluation | Code done, GPU training and verification pending |
-| WP4 temporal filter and event scoring | Code done, runtime verification pending |
-| WP5 webcam app | Code done, video smoke and webcam display verification pending |
-| WP6 ONNX CPU deployment | Code done, trained-model parity and real measurements pending |
-| WP7 Pi app | Code done, Pi hardware verification pending |
-| WP8a face-calibrated driver ROI | WP8a code done. V2 extraction and training pending |
-| WP8b temporal GRU and video replay pacing | Code done, automated verification and validation event comparison pending |
-| Remaining WP8 improvements and WP9 final integration | Pending |
+| WP2 dataset preparation | V1 and v2 extraction measured |
+| WP3 training and evaluation | V2 selected on validation |
+| WP4 temporal filter and event scoring | Frozen validation-tuned settings |
+| WP5 webcam app | Laptop v1 replay measured |
+| WP6 ONNX CPU deployment | V2 frame FP32 parity verified and FP32 selected |
+| WP7 Pi app | Pi 5 benchmark and soak pending |
+| WP8 face-calibrated ROI and temporal GRU | V2 frame model and out-of-fold GRU selected |
+| WP9a product configuration | Frozen for DRINKING. EATING disabled pending real eating data. GRU export and one-time test scoring pending. [Evidence](docs/EVIDENCE.md) |
 
 ## WP8b temporal validation
 
@@ -114,12 +116,13 @@ float16 features and float32 frame logits from the same forward pass.
 python scripts/train.py --config configs/train_v2.yaml --name mnv3_v2
 $data = 'D:\rtdms-data\eating\v2'
 $frame = 'runs/mnv3_v2/best.pt'
+$researchConfig = Read-Host 'Path to the research config with both activities enabled'
 python scripts/extract_features.py --checkpoint $frame --out runs/features_v2 --manifest "$data/frames_train.csv" --manifest "$data/frames_val.csv" --manifest "$data/streams_val.csv" --manifest "$data/streams_test.csv"
 python scripts/train_temporal.py --config configs/temporal.yaml
 $head = 'runs/gru_v2/best.pt'
 foreach ($mode in 'frame', 'temporal', 'mean') {
     python scripts/temporal_probs.py --features runs/features_v2/streams_val --checkpoint $head --fuse $mode --out "runs/gru_v2/$mode/probs.csv"
-    python scripts/score_events.py --probs "runs/gru_v2/$mode/probs.csv" --segments "$data/segments.csv" --split val --sweep $grid --fa-budget 5 --out "runs/gru_v2/$mode"
+    python scripts/score_events.py --probs "runs/gru_v2/$mode/probs.csv" --segments "$data/segments.csv" --split val --config $researchConfig --sweep $grid --fa-budget 5 --out "runs/gru_v2/$mode"
 }
 ```
 
@@ -137,9 +140,8 @@ python scripts/export_model.py --checkpoint $frame --out artifacts/eating_v2.onn
 python scripts/export_temporal.py --checkpoint $head --out artifacts/eating_gru.onnx
 ```
 
-After the validation gate passes, point `model_path` at the frame ONNX, set
-`temporal_model.enabled` to `true` and choose `temporal` or `mean` in
-`configs/inference.yaml`. Deploy both ONNX files with their JSON sidecars.
+These WP8b commands reproduce the in-sample experiment. Use a separate research
+config with both activities enabled for the validation sweep.
 
 ## WP8c driver-fold GRU training
 
@@ -181,10 +183,11 @@ python scripts/train_temporal.py --config configs/temporal_oof.yaml
 if ($LASTEXITCODE -ne 0) { throw 'OOF GRU training failed' }
 
 $grid = Read-Host 'Enter the sweep grid path or inline YAML used for the v2 baseline'
+$researchConfig = Read-Host 'Path to the research config with both activities enabled'
 foreach ($mode in 'temporal', 'mean') {
     python scripts/temporal_probs.py --features "$features/streams_val" --checkpoint "$gru/best.pt" --fuse $mode --out "$gru/$mode/probs.csv"
     if ($LASTEXITCODE -ne 0) { throw "Probability replay failed for $mode" }
-    python scripts/score_events.py --probs "$gru/$mode/probs.csv" --segments "$data/segments.csv" --split val --config configs/inference.yaml --sweep $grid --fa-budget 10 --out "$gru/$mode"
+    python scripts/score_events.py --probs "$gru/$mode/probs.csv" --segments "$data/segments.csv" --split val --config $researchConfig --sweep $grid --fa-budget 10 --out "$gru/$mode"
     if ($LASTEXITCODE -ne 0) { throw "Event scoring failed for $mode" }
 }
 ```
@@ -193,15 +196,19 @@ Compare the sweep curves with the v2 frame-only baseline on the same validation 
 
 ## ONNX CPU deployment
 
-Run export and optional quantization from `models/eating/` in the training environment after
-training. The Pi runtime uses the CPU execution provider and needs only the component's
+The frozen `configs/inference.yaml` uses the FP32 v2 face-calibrated frame ONNX with
+features and the out-of-fold GRU in `temporal` fusion mode. It enables only DRINKING.
+EATING did not meet the validation false-alarm budget and needs real eating data.
+[Evidence](docs/EVIDENCE.md)
+
+Run the exports from `models/eating/` and deploy both ONNX files with their JSON
+sidecars. The Pi runtime uses the CPU execution provider and needs only the component's
 runtime dependencies and its `pi` extra. See the [runtime decision in PLAN.md](docs/PLAN.md#runtime-onnx-runtime-cpu-ep).
 
 ```powershell
-python scripts/export_model.py --checkpoint runs/mnv3_baseline/best.pt --out artifacts/eating.onnx
-python scripts/quantize_model.py --model artifacts/eating.onnx --out artifacts/eating_int8.onnx --data-root 'D:\rtdms-data\eating\v1'
-python scripts/benchmark.py --model artifacts/eating.onnx
-python scripts/benchmark.py --model artifacts/eating_int8.onnx --out-dir artifacts/benchmark_int8
+python scripts/export_model.py --checkpoint runs/mnv3_v2/best.pt --out artifacts/eating_v2.onnx --with-features
+python scripts/export_temporal.py --checkpoint runs/gru_v2_oof/best.pt --out artifacts/eating_gru_v2.onnx
+python scripts/benchmark.py --model artifacts/eating_v2.onnx
 ```
 
 Export uses opset 17 and batch one by default. Use `--dynamic-batch` for variable batch sizes, or
@@ -215,7 +222,7 @@ Calibration uses up to 300 class-stratified crops from `frames_train.csv` with s
 train rows are allowed. The calibration method defaults to MinMax and `--method` also accepts
 Entropy and Percentile. The comparison uses `frames_val.csv` by default. Use `--manifest` for
 another labelled evaluation manifest and `--limit` for a quick run. Review `quant_report.json`
-and `quant_report.md` alongside the target-host benchmarks before selecting the INT8 model.
+and `quant_report.md` for the experimental INT8 results.
 
 Benchmark reports are written beside the model by default. They identify the host and record
 model latency at one through four threads, preprocessing and end-to-end FPS, process RSS and

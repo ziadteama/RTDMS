@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import cv2
 
 from rtdms_eating.datasets.preprocessing import Image, PixelBox
+from rtdms_eating.inference.temporal_filter import ACTIVITIES
 
 
 @dataclass(frozen=True)
@@ -12,6 +13,7 @@ class OverlayInfo:
     camera_label: str
     device: str
     threads: int
+    enabled_activities: tuple[str, ...] = ACTIVITIES
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,8 @@ def draw_overlay(
         f"End-to-end latency ms: {format_metric(metrics.latency_ms)}",
         f"Camera: {'Connected' if metrics.camera_connected else 'Disconnected'}",
     ]
+    if "EATING" not in info.enabled_activities:
+        lines.append("EATING: disabled (not validated)")
     height, width = image.shape[:2]
     scale = min(width / 1280, height / 430) * 0.7
     font = cv2.FONT_HERSHEY_SIMPLEX

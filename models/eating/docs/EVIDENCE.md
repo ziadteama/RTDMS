@@ -1,0 +1,104 @@
+# Eating and drinking evidence
+
+Environment — laptop RTX 4060 / x86_64, SynDD A1 rear view (monochrome daylight, not active IR).
+
+## Data and ROI
+
+V1 and v2 have identical frame counts.
+
+| Split | NORMAL | EATING | DRINKING |
+| --- | ---: | ---: | ---: |
+| Train | 70,723 | 6,335 | 2,158 |
+| Validation | 30,980 | 2,540 | 860 |
+
+Validation streams total 2.77 h. Test streams total 3.99 h, including DAD (3 drivers).
+V2 calibrated ROI on 138 videos with 0 fallbacks. Crop side was 448/568.5/696 px
+(min/median/max) versus ~1080 px in v1. There were 43 truncated tails (<2 s) and 0 extraction failures.
+
+## Frame validation at the best epoch
+
+| Model | Macro-F1 | EATING recall | DRINKING recall |
+| --- | ---: | ---: | ---: |
+| V1 frame | 0.558 | 0.17 | 0.52 |
+| V2 frame | 0.602 | 0.29 | 0.61 |
+
+## Event validation
+
+Best DRINKING result for each model in a 96-point filter sweep with a 5 FA/h budget.
+
+| Model | DRINKING caught | FA/h | Selection |
+| --- | ---: | ---: | --- |
+| V1 frame | 14/20 | 3.64 | |
+| V2 frame | 18/20 | 3.27 | |
+| V2 GRU, in-sample features | 10/20 | 1.09 | Rejected due to stacking leak (train loss 1e-5) |
+| V2 GRU, out-of-fold (OOF) features | 19/20 | 1.46 | Kept |
+| V2 mean(frame, OOF GRU) | 20/20 | 4.0 | |
+
+No EATING configuration in any model met ≤5 FA/h. The best result at ≤10 FA/h
+was v2 frame, 6/20 @5.55 FA/h. The OOF GRU at an EATING entry threshold of 0.99
+caught 11/20 @36.3 FA/h and 9/20 @20.0 FA/h with a 3 s minimum on-time.
+EATING is disabled in the product pending validation on real eating data.
+
+> [!note] Correction (Claude, reviewer)
+> The WP9a brief said "0 EATING events at ≤10 FA/h for every model". That was wrong: it holds
+> for the GRU heads only. The v2 frame model reached 6/20 @5.55 FA/h (above). Neither meets the
+> ≤5 FA/h budget, so the decision to disable EATING is unchanged.
+
+| Product comparison | Validation DRINKING | Test DRINKING | Test EATING |
+| --- | --- | --- | --- |
+| Existing held_food3 | 14/15 @0 FA/h | 16/18 SynDD + 2/2 DAD | 13/19 @10.15 FA/h |
+
+The held_food3 protocol counted 15 validation drinking events versus 20 here, so
+the scores cannot be compared directly. [held_food3 IR report](../../distraction/action_v1/ir_report.md)
+
+| Frozen configuration test set | Result |
+| --- | --- |
+| SynDD (10 drivers) | DRINKING 16/20 (0.80), 11.55 FA/h, precision 0.38, median delay 1.15 s. 25 of 31 false alarms from one driver (syndd_30932, 91.9 FA/h); the other 9 drivers: 6 |
+| DAD true IR (3 drivers) | DRINKING **0/2**, 86 false alarms = **67.8 FA/h** (84 on dad_Tester1, mostly normal driving) |
+| Combined | DRINKING 16/22 (0.727), 29.6 FA/h, precision 0.14. EATING disabled (20 GT events not scored) |
+
+Scored once on 2026-11-22 (`runs/final_test/events.md`), config frozen beforehand, nothing tuned
+after. **The test set does not confirm the validation result** (val 19/20 @1.46 FA/h): recall
+fell to 80% on SynDD and the model fails on the only true-IR data. Likely causes, not yet
+tested: (1) IR domain gap — training data is daylight monochrome SynDD; (2) geometry mismatch —
+DAD is scored on full-frame close-up crops, not the face-calibrated crop the model was trained
+on; (3) 20 events per split make both val and test noisy (±1 event = ±5 points).
+On the same test drivers the existing `held_food3` product (models/distraction) scored 16/18
+SynDD + 2/2 DAD at ~1–1.6 FA/h (different event counting), so **this component does not yet
+beat the existing product** and should not replace it.
+
+CPU benchmark of the final FP32 frame model (`artifacts/benchmark_v2/benchmark.md`, **laptop**
+Intel x86_64, 32 logical CPUs, ORT 1.31): 0.94 ms/frame at 3 threads (1.59 ms at 1 thread),
+preprocessing 0.69 ms (1280x720 gray), peak RSS 98 MiB, model 6.1 MB. Raspberry Pi 5: not
+measured.
+
+## ONNX and quantization
+
+V2 frame FP32 export with features had maximum absolute parity errors of 9.7e-7 for
+logits and 5.8e-6 for features. Deploy FP32 (6.1 MB).
+
+Static INT8 QDQ evaluation used 34,380 v2 validation frames. FP32 macro-F1 was 0.602.
+
+| Calibration | Argmax agreement | INT8 macro-F1 | Notes |
+| --- | ---: | ---: | --- |
+| MinMax | 61.5% | 0.320 | |
+| Percentile | 75.3% | 0.321 | DRINKING recall 0.05 |
+| Entropy | 61.5% reported | 0.320 reported | Reported identical to MinMax, under investigation |
+
+The Entropy and MinMax reports both showed 61.53% argmax agreement and mean
+absolute probability delta 0.324054. Percentile showed 75.29% agreement. Source review
+confirmed the selected calibration enum reaches ONNX Runtime and metrics are computed
+from a fresh staged export. Activation-scale differences remain unverified.
+
+## Live replay and remaining evidence
+
+Laptop live replay used the v1 model before the temporal head. It measured 145 FPS,
+1.1 ms model time, host latency p50 4.0 ms, and RSS ~233 MiB. Pi measurements are pending.
+
+Thresholds were chosen on validation only. The frozen test configuration is to be
+scored once. Claude reviewed SynDD crops and found that eating labels often show no
+food. DAD is the only true-IR data (3 drivers, drinking only).
+
+- Pi 5 benchmark and soak.
+- Real NIR camera recordings.
+- Eating data from Drive&Act annotations, own recordings and EBDD.

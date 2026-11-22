@@ -1,5 +1,5 @@
-# Switch to ../artifacts/eating_int8.onnx after reviewing measured accuracy and latency.
-model_path: ../artifacts/eating.onnx
+# Frozen FP32 product configuration. See docs/EVIDENCE.md.
+model_path: ../artifacts/eating_v2.onnx
 input_size: 224
 mean: [0.485, 0.456, 0.406]
 std: [0.229, 0.224, 0.225]
@@ -11,10 +11,11 @@ inter_op_threads: 1
 roi_mode: static
 # Probabilities are fractions and durations are in seconds.
 temporal:
-  ema_tau_s: 0.4
+  enabled_activities: [DRINKING]
+  ema_tau_s: 0.3
   enter: {EATING: 0.6, DRINKING: 0.6}
   exit: {EATING: 0.35, DRINKING: 0.35}
-  min_on_s: 0.6
+  min_on_s: 0.4
   min_off_s: 0.8
   switch_min_s: 0.8
   stale_s: 0.5
@@ -22,6 +23,6 @@ temporal:
   warmup_s: 0.3
   uncertain_max_p: 0.45
 temporal_model:
-  enabled: false
-  model_path: ../artifacts/eating_gru.onnx
+  enabled: true
+  model_path: ../artifacts/eating_gru_v2.onnx
   fusion: temporal  # temporal | mean

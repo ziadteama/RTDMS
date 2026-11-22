@@ -117,3 +117,22 @@ def test_sweep_and_budget_selection() -> None:
         rows.append({"EATING_recall": recall, "EATING_fa_per_hour": fa})
     assert select_best(rows[2:], "EATING") == rows[-1]
     assert select_best(rows[2:], "EATING", budget=2) is None
+
+
+def test_disabled_events_keep_ground_truth_and_denominators() -> None:
+    key = ("d", "v")
+    streams = {key: Stream("syndd", [(0, NORMAL), (1, EATING), (2, EATING), (3, NORMAL)])}
+    segments = [Segment(*key, 1, 2, "EATING", "Class 4")]
+    params = FilterParams(enabled_activities=("DRINKING",), warmup_s=0, min_on_s=0, ema_tau_s=0)
+    pred = {key: replay(streams[key], params)}
+    assert all(interval.label != "EATING" for interval in pred[key][0])
+    report = score(pred, segments, streams, enabled_activities=params.enabled_activities)
+    eating = report["classes"]["EATING"]
+    assert eating["status"] == "disabled"
+    assert eating["n_events"] == 1
+    assert eating["caught"] is eating["recall"] is eating["fa_per_hour"] is None
+    assert eating["predicted_intervals"] == 0
+    assert eating["non_target_seconds"] == 2
+    assert report["classes"]["DRINKING"]["non_target_seconds"] == 3
+    rows = sweep(streams, segments, {"min_on_s": [0]}, base=params)
+    assert select_best(rows, "EATING") is None

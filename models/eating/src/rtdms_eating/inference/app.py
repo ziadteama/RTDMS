@@ -115,7 +115,12 @@ def run(
         head_sha = temporal.metadata.get("frame_checkpoint_sha256")
         if head_sha is not None and frame_sha != head_sha:
             raise ValueError("Frame and temporal ONNX exports use different frame checkpoints")
-    info = OverlayInfo(cfg.camera_label, _device_name(), inference.intra_op_threads)
+    info = OverlayInfo(
+        cfg.camera_label,
+        _device_name(),
+        inference.intra_op_threads,
+        filter.params.enabled_activities,
+    )
     latencies: deque[float] = deque(maxlen=4096)
     loop_rate, inference_rate = _FrameRate(), _FrameRate()
     model_ms = latency_ms = capture_latency_ms = host_latency_ms = None

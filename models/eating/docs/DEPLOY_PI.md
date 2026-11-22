@@ -6,9 +6,8 @@ camera and concurrent RTDMS workload before drawing conclusions about accuracy, 
 ## Install on Raspberry Pi OS Bookworm (64-bit)
 
 Copy `models/eating/` to the Pi and run these commands from that directory. Place
-`eating.onnx` and its matching `eating.json` sidecar in `artifacts/`. If comparing INT8,
-also copy `eating_int8.onnx` and `eating_int8.json`. Include the camera YAML for the installed
-lens and any enabled calibration.
+`eating_v2.onnx` and `eating_gru_v2.onnx` with their matching JSON sidecars in
+`artifacts/`. Include the camera YAML for the installed lens and any enabled calibration.
 
 ```bash
 sudo apt update
@@ -65,7 +64,9 @@ python scripts/run_pi.py --headless --max-seconds 3600 --threads 2 --log runs/pi
 
 The Pi app defaults to headless when neither `DISPLAY` nor `WAYLAND_DISPLAY` is set. Press
 `q` or Esc in the display, or send SIGINT or SIGTERM to stop capture and close the event log.
-Pass `--model artifacts/eating_int8.onnx` to test INT8. Files append JSON Lines. Use a fresh
+For a frame-only INT8 trial, pass `--model artifacts/eating_int8.onnx` and use
+`--inference-config` with a separate YAML that sets `temporal_model.enabled` to
+`false`. Files append JSON Lines. Use a fresh
 path for each soak. The default location is `runs/picamera2.jsonl` under the working directory.
 
 Use the status rows to compare FPS, latency p50/p90, RSS and drop counts across the run.

@@ -6,9 +6,11 @@ import cv2
 import numpy as np
 import onnx
 import pytest
+from onnxruntime.quantization import CalibrationMethod
 
 from rtdms_eating import CLASSES
 from rtdms_eating.inference.predictor import OnnxPredictor, read_sidecar
+from rtdms_eating.models import quantize
 from rtdms_eating.models.quantize import quantize_model
 
 
@@ -53,3 +55,22 @@ def test_calibration_rejects_non_train_rows(tmp_path: Path, exported_model: Path
     _manifest(tmp_path, "train", 1, row_split="val")
     with pytest.raises(ValueError, match="calibration requires train rows"):
         quantize_model(exported_model, tmp_path / "int8.onnx", tmp_path, threads=1)
+
+
+@pytest.mark.parametrize("method", [CalibrationMethod.MinMax, CalibrationMethod.Entropy])
+def test_calibration_method_reaches_quantize_static(
+    tmp_path: Path, exported_model: Path, monkeypatch: pytest.MonkeyPatch, method: CalibrationMethod
+) -> None:
+    _manifest(tmp_path, "train", 1)
+    _manifest(tmp_path, "val", 1)
+    out = tmp_path / "int8.onnx"
+
+    def check_method(prepared, staged, reader, **kwargs):
+        assert kwargs["calibrate_method"] is method
+        assert staged != out and not staged.exists()
+        raise RuntimeError("calibration method verified")
+
+    monkeypatch.setattr(quantize, "quant_pre_process", lambda *_: None)
+    monkeypatch.setattr(quantize, "quantize_static", check_method)
+    with pytest.raises(RuntimeError, match="calibration method verified"):
+        quantize_model(exported_model, out, tmp_path, method=method, threads=1)

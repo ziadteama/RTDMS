@@ -153,11 +153,13 @@ def _summarize(
     segments: Mapping[StreamKey, Sequence[Segment]],
     streams: Streams,
     grace_s: float,
+    enabled_activities: Sequence[str],
 ) -> dict[str, Any]:
     seconds = sum(s.frames[-1][0] - s.frames[0][0] for s in streams.values() if s.frames)
     uncertain = sum(pred[key][1] for key in streams)
     classes = {}
     for label in ACTIVITIES:
+        enabled = label in enabled_activities
         n_events = wrong_class = predicted = true_positive = 0
         delays: list[float] = []
         breakdown: dict[str, int] = defaultdict(int)
@@ -168,13 +170,19 @@ def _summarize(
             start, end = stream.frames[0][0], stream.frames[-1][0]
             annotations = segments.get(key, ())
             targets = [event for event in annotations if event.label == label]
-            intervals = pred[key][0]
+            intervals = [
+                interval
+                for interval in pred[key][0]
+                if interval.label == "NORMAL" or interval.label in enabled_activities
+            ]
             matching = [interval for interval in intervals if interval.label == label]
             other = [i for i in intervals if i.label in ACTIVITIES and i.label != label]
             n_events += len(targets)
             target_seconds += _union_seconds(
                 (max(start, event.start), min(end, event.end)) for event in targets
             )
+            if not enabled:
+                continue
             for event in targets:
                 onset = min(
                     (i.start for i in matching if _overlaps(i, event, 0, grace_s)), default=None
@@ -193,17 +201,18 @@ def _summarize(
         false_alarms = predicted - true_positive
         non_target = max(0.0, seconds - target_seconds)
         classes[label] = {
+            "status": "enabled" if enabled else "disabled",
             "n_events": n_events,
-            "caught": len(delays),
-            "recall": _ratio(len(delays), n_events),
-            "wrong_class": wrong_class,
+            "caught": len(delays) if enabled else None,
+            "recall": _ratio(len(delays), n_events) if enabled else None,
+            "wrong_class": wrong_class if enabled else None,
             "delay_median_s": float(np.median(delays)) if delays else None,
             "delay_p90_s": float(np.percentile(delays, 90)) if delays else None,
             "predicted_intervals": predicted,
             "true_positive_intervals": true_positive,
             "false_alarms": false_alarms,
             "non_target_seconds": non_target,
-            "fa_per_hour": _ratio(3600 * false_alarms, non_target),
+            "fa_per_hour": _ratio(3600 * false_alarms, non_target) if enabled else None,
             "precision": _ratio(true_positive, predicted),
             "fa_breakdown": dict(sorted(breakdown.items())),
         }
@@ -216,19 +225,24 @@ def _summarize(
 
 
 def score(
-    pred: Predictions, segments: Sequence[Segment], streams: Streams, grace_s: float = 2.0
+    pred: Predictions,
+    segments: Sequence[Segment],
+    streams: Streams,
+    grace_s: float = 2.0,
+    *,
+    enabled_activities: Sequence[str] = ACTIVITIES,
 ) -> dict[str, Any]:
     """Score annotations for observed videos, including clips without target events."""
     if not isfinite(grace_s) or grace_s < 0:
         raise ValueError("grace_s must be finite and nonnegative")
     indexed = _index(segments)
-    result = _summarize(pred, indexed, streams, grace_s)
+    result = _summarize(pred, indexed, streams, grace_s, enabled_activities)
     for field in ("driver", "source"):
         groups: dict[str, dict[StreamKey, Stream]] = defaultdict(dict)
         for key, stream in streams.items():
             groups[key[0] if field == "driver" else stream.source][key] = stream
         result[f"per_{field}"] = {
-            name: _summarize(pred, indexed, group, grace_s)
+            name: _summarize(pred, indexed, group, grace_s, enabled_activities)
             for name, group in sorted(groups.items())
         }
     return result
@@ -270,7 +284,9 @@ def sweep(
             base, enter={"EATING": eating, "DRINKING": drinking}, min_on_s=min_on, ema_tau_s=tau
         )
         replayed = {key: replay(stream, params) for key, stream in probs.items()}
-        metrics = _summarize(replayed, indexed, probs, grace_s)["classes"]
+        metrics = _summarize(replayed, indexed, probs, grace_s, params.enabled_activities)[
+            "classes"
+        ]
         row = dict(zip(defaults, (eating, drinking, min_on, tau), strict=True))
         for label in ACTIVITIES:
             for metric in ("recall", "fa_per_hour", "precision"):

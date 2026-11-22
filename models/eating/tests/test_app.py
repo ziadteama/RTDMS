@@ -25,7 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 def _config() -> AppConfig:
     return AppConfig(
         load_camera_config(ROOT / "configs/camera.yaml"),
-        load_inference_config(ROOT / "configs/inference.yaml"),
+        replace(
+            load_inference_config(ROOT / "configs/inference.yaml"),
+            temporal_model=TemporalModelConfig(),
+        ),
         "Synthetic frames",
     )
 

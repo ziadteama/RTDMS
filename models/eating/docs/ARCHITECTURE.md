@@ -102,7 +102,36 @@ head. The two exports identify the same frame checkpoint in their sidecars.
 | --- | --- |
 | WP8b temporal pipeline and replay pacing | Code done, test execution and matched validation event sweep pending |
 
+## Frozen product inference
+
+`configs/inference.yaml` selects the FP32 v2 frame ONNX with pooled features
+from `runs/mnv3_v2/best.pt` and the OOF GRU ONNX from `runs/gru_v2_oof/best.pt`.
+The exports are `artifacts/eating_v2.onnx` and `artifacts/eating_gru_v2.onnx`.
+`temporal` fusion uses GRU probabilities. The static ROI uses the box saved
+by face calibration in `configs/camera.yaml`.
+
+DRINKING is enabled with entry 0.6, exit 0.35, and an EMA time constant of 0.3 s.
+Minimum on, off, and switch dwell times are 0.4, 0.8, and 0.8 s. Evidence becomes
+stale after 0.5 s and resets after 2.0 s. Warmup is 0.3 s and the UNCERTAIN
+probability threshold is 0.45.
+
+EATING exceeded the validation false-alarm budget and is disabled pending real
+eating data. The overlay displays `EATING: disabled (not validated)`.
+[Measured evidence](EVIDENCE.md)
+
+Omitting `temporal.enabled_activities` enables both activities for compatibility
+with earlier configs. The EMA retains all three class probabilities and its raw
+maximum controls the UNCERTAIN gate. For the top-class comparison, the filter
+adds disabled activity mass to NORMAL and excludes disabled classes. A NORMAL
+output reports the combined probability as its confidence.
+
 ## Event scoring
+
+Scoring uses `temporal.enabled_activities` from the inference config. Disabled
+activities retain their ground-truth event counts and are marked disabled. They
+produce no predicted intervals and have no recall or FA/h score. For each class,
+its annotated time still subtracts from its own FA denominator and remains
+non-target time for the other class.
 
 Replay starts a new filter for every driver/video pair, including each separate DAD
 clip. The scorer uses only videos present in the selected split's probability dump.
