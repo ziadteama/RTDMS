@@ -38,6 +38,8 @@ from rtdms_eating.datasets.sources import (
     Recording,
     Segment,
     dad_clips,
+    driveandact_segments,
+    driveandact_split,
     eatsense_events,
     eatsense_segments,
     eatsense_split,
@@ -147,6 +149,18 @@ class EbddConfig(ExtractionConfig):
     use_for_train: bool
 
 
+@dataclass(frozen=True)
+class DriveActConfig(ExtractionConfig):
+    annotations_csv: Path
+    videos_dir: Path
+    split_dir: Path
+    mapping: dict[str, str]
+    roi: RoiConfig
+    nir_weights: Channels | None
+    merge_gap_s: float = 3.0
+    drop_fallback_videos: bool = False
+
+
 def _nir_weights(section: _Section) -> Channels | None:
     mode = (
         section.choice("color_to_gray", "luma", "nir_red")
@@ -189,12 +203,29 @@ def _roi(section: _Section, mode: str) -> RoiConfig:
     return RoiConfig(mode, (x0, y0, x1, y1), roi.number("margin"), roi.boolean("square"))
 
 
-def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig:
+def _activity_mapping(section: _Section, name: str) -> dict[str, str]:
+    mapping = {}
+    classes = (*CLASSES, "SKIP")
+    labels = section.section("mapping", " ".join(classes))
+    for label in classes:
+        actions = labels.values[label]
+        if not isinstance(actions, list) or any(
+            not isinstance(action, str) or not action.strip() for action in actions
+        ):
+            raise ConfigError(f"{labels.field(label)}: expected a list of action names")
+        for action in actions:
+            if action in mapping:
+                raise ConfigError(f"{name} appears more than once: {action!r}")
+            mapping[action] = label
+    return mapping
+
+
+def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig | DriveActConfig:
     path = path.resolve()
     root = _read(
         path,
         "out_root sample_fps_train sample_fps_eval edge_trim_s jpeg_quality workers",
-        "syndd dad split_file eatsense ebdd eof_tolerance_s",
+        "syndd dad split_file eatsense ebdd driveandact eof_tolerance_s",
     )
     out_root = root.path("out_root", path.parent)
     quality = root.integer("jpeg_quality")
@@ -212,6 +243,32 @@ def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig:
         else DEFAULT_EOF_TOLERANCE_S,
     }
     legacy = {"syndd", "dad", "split_file"}
+    if "driveandact" in root.values:
+        if (legacy | {"eatsense", "ebdd"}) & root.values.keys():
+            raise ConfigError("Use a Drive&Act-only extraction config and merge its manifests")
+        dna = root.section(
+            "driveandact",
+            "annotations_csv videos_dir split_dir mapping face_roi",
+            "color_to_gray weights roi merge_gap_s drop_fallback_videos",
+        )
+        paths = {
+            key: dna.path(key, path.parent)
+            for key in ("annotations_csv", "videos_dir", "split_dir")
+        }
+        _check_output_root(out_root, paths.values())
+        return DriveActConfig(
+            **settings,
+            **paths,
+            mapping=_activity_mapping(dna, "Drive&Act activity"),
+            roi=_roi(dna, "static")
+            if "roi" in dna.values
+            else RoiConfig("static", (0, 0, 1, 1), margin=0, square=False),
+            nir_weights=_nir_weights(dna),
+            face_roi=load_face_roi_params(dna, "face_roi", path.parent),
+            merge_gap_s=dna.number("merge_gap_s") if "merge_gap_s" in dna.values else 3.0,
+            drop_fallback_videos="drop_fallback_videos" in dna.values
+            and dna.boolean("drop_fallback_videos"),
+        )
     if "ebdd" in root.values:
         if (legacy | {"eatsense"}) & root.values.keys():
             raise ConfigError("Use an EBDD-only extraction config and merge its manifests")
@@ -252,19 +309,7 @@ def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig:
             for key in ("labels_dir", "videos_dir", "test_labels_dir", "test_videos_dir")
         }
         _check_output_root(out_root, directories.values())
-        mapping = {}
-        classes = (*CLASSES, "SKIP")
-        labels = eat.section("mapping", " ".join(classes))
-        for label in classes:
-            actions = labels.values[label]
-            if not isinstance(actions, list) or any(
-                not isinstance(action, str) or not action.strip() for action in actions
-            ):
-                raise ConfigError(f"{labels.field(label)}: expected a list of action names")
-            for action in actions:
-                if action in mapping:
-                    raise ConfigError(f"EatSense Action appears more than once: {action!r}")
-                mapping[action] = label
+        mapping = _activity_mapping(eat, "EatSense Action")
         context_labels = eat.values.get("context_labels", {})
         if context_labels not in ({}, {EATSENSE_APPROACH: "approach"}):
             raise ConfigError(
@@ -714,7 +759,7 @@ def write_stats(
     calibration: list[dict] | None = None,
 ) -> Path:
     classes = (*CLASSES, "UNLABELLED")
-    if isinstance(cfg, EatSenseConfig):
+    if isinstance(cfg, (EatSenseConfig, DriveActConfig)):
         classes = (*CLASSES, "SKIP", "UNLABELLED")
     per_split = {split: {label: Counts() for label in classes} for split in SPLITS}
     per_driver = {driver: {label: Counts() for label in classes} for driver in assignments}
@@ -878,7 +923,7 @@ def write_stats(
 
 
 def prepare(
-    cfg: DataConfig | EatSenseConfig | EbddConfig,
+    cfg: DataConfig | EatSenseConfig | EbddConfig | DriveActConfig,
     logger: logging.Logger,
     only: str = "all",
     drivers: set[str] | None = None,
@@ -915,6 +960,26 @@ def prepare(
             json.dumps(split_report, indent=2) + "\n", encoding="utf-8"
         )
         roi_settings = {"eatsense": (cfg.roi, cfg.face_roi, cfg.nir_weights)}
+    elif isinstance(cfg, DriveActConfig):
+        inventory = driveandact_segments(cfg.annotations_csv, cfg.videos_dir, cfg.mapping)
+        inventories = (inventory,)
+        if inventory.missing:
+            raise FileNotFoundError("\n".join(sorted(inventory.missing)))
+        recordings = inventory.recordings
+        assignments = driveandact_split(cfg.split_dir)
+        if unassigned := {rec.driver_id for rec in recordings} - assignments.keys():
+            raise ValueError(f"Drive&Act participants missing from split 0: {sorted(unassigned)}")
+        split_report = {
+            "participant_groups": assignments,
+            "videos": {
+                rec.stem: {"split": assignments[rec.driver_id], "fps": rec.fps}
+                for rec in recordings
+            },
+        }
+        (cfg.out_root / "driveandact_split.json").write_text(
+            json.dumps(split_report, indent=2) + "\n", encoding="utf-8"
+        )
+        roi_settings = {"driveandact": (cfg.roi, cfg.face_roi, cfg.nir_weights)}
     elif isinstance(cfg, EbddConfig):
         inventory = ebdd_recordings(cfg.root, cfg.labels)
         inventories = (inventory,)
@@ -991,7 +1056,7 @@ def prepare(
                     cfg.eof_tolerance_s,
                     face_roi,
                     nir_weights,
-                    drop_fallback_videos=isinstance(cfg, EatSenseConfig)
+                    drop_fallback_videos=isinstance(cfg, (EatSenseConfig, DriveActConfig))
                     and cfg.drop_fallback_videos,
                 )
             )
@@ -1042,7 +1107,7 @@ def prepare(
     )
     if not dry_run:
         scoring_segments = segments
-        if isinstance(cfg, EatSenseConfig):
+        if isinstance(cfg, (EatSenseConfig, DriveActConfig)):
             scoring_segments = segments + eatsense_events(segments, cfg.merge_gap_s)
         write_csv(
             cfg.out_root / "segments.csv",

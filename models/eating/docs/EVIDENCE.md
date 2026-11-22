@@ -125,6 +125,46 @@ Frame model only (the OOF GRU was trained on v2 features).
 - Laptop live replay with v3 (paced to real time): 30 FPS (camera rate), model 1.4 ms, host
   latency p50 4.2 ms, RSS 226 MiB. Pi: not measured.
 
+## v4: + Drive&Act in-car eating (2026-11-22) — rejected, v3 stays the product model
+
+**What changed.** Added Drive&Act (Fraunhofer IOSB / KIT, research use only; official site down,
+user-approved Kaggle copy `mbonyani/drive-and-act`: official `iccv_activities_3s` labels + Kinect
+colour video, 15 fps 960x540, passenger-side A-pillar view, 15 drivers, real food in a real car).
+Importer `driveandact_segments` merges the 3 s label chunks per annotation; official split 0 by
+participant (train 10 / val vp14, vp15 / test vp5, vp11, vp13). Mapping: eating → EATING,
+drinking → DRINKING, preparing_food and entering/exiting/door-outside → SKIP, everything else
+(reading, phone, laptop, opening/closing bottle, ...) → NORMAL. Face ROI with 320 px tiles
+(640: 29/30 videos calibrated, 320: 30/30). Train frames: EATING 6,996, DRINKING 1,449, NORMAL
+75,230. Claude reviewed crops: drinking shows the bottle at the mouth in ~9/12 crops, eating shows
+food or hand at the mouth in ~half (rest is chewing between bites); the view is tilted ~40°.
+Training = SynDD v2 + EatSense + Drive&Act, source×class balanced; best epoch 11, val macro-F1
+0.622. Unlabelled Drive&Act gaps (~40% of stream time) count as non-target time for FA/h.
+
+**Val (choices made here only).** Shared parameters frozen before test: enter EATING 0.7,
+DRINKING 0.5, min_on 0.8 s, ema_tau 0.3 s (the lowest-FA option among configs with ≤5 FA/h on
+both car sets). Val at that setting: SynDD drinking 18/20 @2.91 FA/h; Drive&Act drinking 6/10
+@0.64; Drive&Act eating 9/13 @0.68 (all 9 from vp14, vp15 0/4); SynDD eating 0.25 @9.3.
+
+**Test, scored once with the frozen parameters (`runs/mnv3_v4/test_*`):**
+
+| Test set | v4 DRINKING | v4 EATING | v3 for comparison |
+|---|---|---|---|
+| SynDD, 10 drivers | 16/20 @5.96 FA/h | 4/20 @34.9 FA/h | drinking 17/20 @3.35 |
+| DAD true IR | 2/2 @33.1 FA/h | — | drinking 2/2 @1.58 |
+| Drive&Act, 3 drivers | 2/10 @0 FA/h | 4/29 @0.48 FA/h | not trained on it |
+| EatSense official test | — | 5/44 @0 | eating 18/44 |
+| EBDD real food in car | — | 0/4 videos | eating 1/4 |
+
+- **The test set does not confirm validation.** Drive&Act eating fell from 9/13 (val) to 4/29;
+  drinking is worse than v3 on every car test set, and DAD IR false alarms rose from 1.6 to 33 FA/h.
+  Drive&Act val has only 2 drivers and one of them supplied every caught eating event, so the
+  val estimate was noisy. **v4 is rejected; `configs/inference.yaml` stays on `eating_v3.onnx`.**
+- Likely causes, not tested: the tilted passenger-side view is far from the mirror camera, a third
+  source dilutes the drinking signal, and eating labels cover chewing time with no visible food.
+- The SynDD/DAD/EatSense/EBDD test sets have now been scored for v2, v3 and v4. Further model
+  choices made by comparing test results would overfit them; the next comparison needs new test
+  data (own NIR recordings).
+
 ## Live replay and remaining evidence
 
 Laptop live replay used the v1 model before the temporal head. It measured 145 FPS,

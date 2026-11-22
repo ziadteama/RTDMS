@@ -1,0 +1,73 @@
+# Extract Drive&Act only using the official participant split 0.
+driveandact:
+  annotations_csv: 'D:\rtdms-data\raw\driveandact_kaggle\iccv_activities_3s\activities_3s\kinect_color\midlevel.chunks_90.csv'
+  videos_dir: 'D:\rtdms-data\raw\driveandact_kaggle\kinect_color\kinect_color'
+  split_dir: 'D:\rtdms-data\raw\driveandact_kaggle\iccv_activities_3s\activities_3s\kinect_color'
+  mapping:
+    EATING: [eating]
+    DRINKING: [drinking]
+    SKIP:
+      - preparing_food
+      - entering_car
+      - exiting_car
+      - standing_by_the_door
+      - moving_towards_door
+      - opening_door_outside
+      - closing_door_outside
+    NORMAL:
+      - closing_backpack
+      - closing_bottle
+      - closing_door_inside
+      - closing_laptop
+      - fastening_seat_belt
+      - fetching_an_object
+      - interacting_with_phone
+      - looking_back_left_shoulder
+      - looking_back_right_shoulder
+      - "looking_or_moving_around (e.g. searching)"
+      - opening_backpack
+      - opening_bottle
+      - opening_door_inside
+      - opening_laptop
+      - placing_an_object
+      - pressing_automation_button
+      - putting_laptop_into_backpack
+      - putting_on_jacket
+      - putting_on_sunglasses
+      - reading_magazine
+      - reading_newspaper
+      - sitting_still
+      - taking_laptop_from_backpack
+      - taking_off_jacket
+      - taking_off_sunglasses
+      - talking_on_phone
+      - unfastening_seat_belt
+      - using_multimedia_display
+      - working_on_laptop
+      - writing
+  drop_fallback_videos: true
+  merge_gap_s: 3.0
+  color_to_gray: nir_red
+  weights: [0.05, 0.25, 0.70]  # OpenCV B, G, R
+  face_roi:
+    backend: mediapipe
+    model_path: ../../face/models/face_landmarker.task
+    sample_frames: 40
+    k_side: 2.8
+    k_top: 0.6
+    tile_px: 320  # measured: 640 -> 29/30 videos calibrated, 320 -> 30/30
+    min_detections: 8
+    search_box: [0, 0, 1, 1]
+    max_spread: 0.5
+  roi:  # Static fallback, used when face calibration fails.
+    mode: static
+    box: [0, 0, 1, 1]
+    margin: 0
+    square: false
+out_root: 'D:\rtdms-data\eating\v4_dna'
+sample_fps_train: 5
+sample_fps_eval: 10
+edge_trim_s: 0
+eof_tolerance_s: 2.0
+jpeg_quality: 95
+workers: 6

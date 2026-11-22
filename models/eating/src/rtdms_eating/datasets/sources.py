@@ -1,9 +1,9 @@
-"""Read SynDD, DAD, EatSense and EBDD annotations and media inventories."""
+"""Read SynDD, DAD, EatSense, EBDD and Drive&Act annotations and media inventories."""
 
 import csv
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from itertools import groupby
 from math import isfinite
@@ -42,6 +42,8 @@ class Recording:
 
     @property
     def stem(self) -> str:
+        if self.source == "driveandact":
+            return f"{self.path.parent.name}_{self.path.stem.removesuffix('.kinect_color')}"
         if self.source == "eatsense":
             match = EATSENSE_VIDEO.fullmatch(self.path.name)
             if match:
@@ -428,6 +430,93 @@ def eatsense_segments(
             _eatsense_runs(path, video, native_fps, mapping, inventory.skipped, approach_window_s)
         )
     return inventory
+
+
+def _driveandact_rows(path: Path, required: set[str]) -> Iterator[tuple[str, dict[str, str]]]:
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if missing := required - set(reader.fieldnames or ()):
+            raise ValueError(f"{path}: missing columns {sorted(missing)}")
+        for row in reader:
+            yield f"{path}:{reader.line_num}", row
+
+
+def driveandact_segments(
+    annotations_csv: Path, videos_dir: Path, mapping: dict[str, str], fps: float = 15
+) -> Inventory:
+    """Combine the chunk rows of each annotation into a half-open video interval."""
+    required = {
+        "participant_id",
+        "file_id",
+        "annotation_id",
+        "frame_start",
+        "frame_end",
+        "activity",
+    }
+    participants: dict[str, str] = {}
+    runs: dict[tuple[str, str], tuple[str, int, int]] = {}
+    for location, row in _driveandact_rows(annotations_csv, required):
+        file_id, annotation_id = row["file_id"], row["annotation_id"]
+        driver = f"dna_vp{row['participant_id']}"
+        activity = row["activity"]
+        if activity not in mapping:
+            raise ValueError(f"{location}: Unknown Drive&Act activity {activity!r}")
+        if participants.setdefault(file_id, driver) != driver:
+            raise ValueError(f"{location}: conflicting participant for {file_id!r}")
+        try:
+            start, end = int(row["frame_start"]), int(row["frame_end"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{location}: invalid Drive&Act frame indices") from exc
+        if not 0 <= start <= end:
+            raise ValueError(f"{location}: invalid Drive&Act frame range {start}–{end}")
+        key = (file_id, annotation_id)
+        if key in runs:
+            previous_activity, first, last = runs[key]
+            if previous_activity != activity:
+                raise ValueError(f"{location}: conflicting activity for annotation {key!r}")
+            start, end = min(first, start), max(last, end)
+        runs[key] = (activity, start, end)
+
+    inventory = Inventory()
+    recordings = {}
+    for file_id, driver in sorted(participants.items()):
+        video = videos_dir / f"{file_id}.mp4"
+        if not video.is_file():
+            inventory.missing.add(f"{videos_dir}: missing Drive&Act video {file_id}")
+            continue
+        rec = Recording("driveandact", driver, video, "rgb", fps=_video_fps(video, fps))
+        recordings[file_id] = rec
+        inventory.recordings.append(rec)
+    for (file_id, annotation_id), (activity, start, end) in runs.items():
+        if rec := recordings.get(file_id):
+            inventory.segments.append(
+                Segment(
+                    rec.source,
+                    rec.driver_id,
+                    rec.path,
+                    start / rec.fps,
+                    (end + 1) / rec.fps,
+                    activity,
+                    mapping[activity],
+                    f"driveandact:{file_id}:{annotation_id}",
+                    rec.modality,
+                    kind="run",
+                )
+            )
+    return inventory
+
+
+def driveandact_split(split_dir: Path) -> dict[str, str]:
+    """Read the participant assignments from the official split 0 CSVs."""
+    assignments: dict[str, str] = {}
+    for split in ("train", "val", "test"):
+        path = split_dir / f"midlevel.chunks_90.split_0.{split}.csv"
+        for location, row in _driveandact_rows(path, {"participant_id"}):
+            driver = f"dna_vp{row['participant_id']}"
+            previous = assignments.setdefault(driver, split)
+            if previous != split:
+                raise ValueError(f"{location}: {driver} appears in both {previous} and {split}")
+    return assignments
 
 
 def eatsense_events(segments: list[Segment], merge_gap_s: float = 3.0) -> list[Segment]:

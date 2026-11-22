@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from rtdms_eating.datasets.prepare_data import FRAME_FIELDS, SEGMENT_FIELDS, read_csv, write_csv
 
 MANIFESTS = ("frames_train", "frames_val", "streams_val", "streams_test", "segments")
-SOURCES = ("syndd", "dad", "eatsense", "ebdd")
+SOURCES = ("syndd", "dad", "eatsense", "ebdd", "driveandact")
 
 
 def _rows(roots: list[Path], name: str, fields: list[str]) -> Iterator[dict]:
