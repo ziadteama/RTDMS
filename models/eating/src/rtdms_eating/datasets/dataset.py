@@ -61,6 +61,7 @@ class ManifestDataset(Dataset):
         mean: Channels = (0.485, 0.456, 0.406),
         std: Channels = (0.229, 0.224, 0.225),
         seed: int = 42,
+        exclude_drivers: frozenset[str] = frozenset(),
     ) -> None:
         self.out_root = Path(out_root)
         self.image_size, self.mean, self.std = image_size, mean, std
@@ -76,6 +77,11 @@ class ManifestDataset(Dataset):
             if not {"path", "label"}.issubset(reader.fieldnames or ()):
                 raise ValueError(f"{manifest}: expected path and label columns")
             for row in reader:
+                if train and exclude_drivers:
+                    if not row.get("driver"):
+                        raise ValueError(f"{manifest}:{reader.line_num}: missing driver")
+                    if row["driver"] in exclude_drivers:
+                        continue
                 label = LABEL_IDS.get(row["label"], -1)
                 if label < 0 and not include_unlabelled:
                     raise ValueError(

@@ -19,7 +19,7 @@ import torch
 import torchvision
 import yaml
 from torch import nn
-from torch.utils.data import DataLoader, RandomSampler, Sampler, WeightedRandomSampler
+from torch.utils.data import DataLoader, Dataset, RandomSampler, Sampler, WeightedRandomSampler
 
 from rtdms_eating import CLASSES
 from rtdms_eating.config import TrainConfig
@@ -52,7 +52,7 @@ def _worker_init(_: int) -> None:
 
 
 def frame_loader(
-    dataset: ManifestDataset,
+    dataset: Dataset,
     batch_size: int,
     workers: int,
     device: torch.device,
@@ -210,7 +210,12 @@ def _validate(
     return loss.item() / report["frames"], report
 
 
-def main(config: TrainConfig, resume: str | Path | None = None) -> Path:
+def main(
+    config: TrainConfig,
+    resume: str | Path | None = None,
+    *,
+    exclude_drivers: frozenset[str] = frozenset(),
+) -> Path:
     cfg = config
     out = cfg.out_dir
     state = None
@@ -222,6 +227,7 @@ def main(config: TrainConfig, resume: str | Path | None = None) -> Path:
         raise ValueError(f"{out} already has checkpoints. Resume or choose a new run name.")
     out.mkdir(parents=True, exist_ok=True)
     log = setup_logging(log_file=out / "train.log")
+    log.info("Excluded training drivers: %s", sorted(exclude_drivers))
     if cfg.deterministic:
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     device = select_device()
@@ -247,6 +253,7 @@ def main(config: TrainConfig, resume: str | Path | None = None) -> Path:
             std=cfg.std,
             image_size=cfg.image_size,
             seed=cfg.seed,
+            exclude_drivers=exclude_drivers,
         )
         for split in ("train", "val")
     )
@@ -291,6 +298,7 @@ def main(config: TrainConfig, resume: str | Path | None = None) -> Path:
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_factor)
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
     metadata = _metadata(cfg, device, train, val)
+    metadata["excluded_train_drivers"] = sorted(exclude_drivers)
     resolved = json.loads(json.dumps(asdict(cfg), default=str))
     history: list[dict] = []
     best_epoch, best_score, stale, first_epoch = 0, -1.0, 0, 1
@@ -302,6 +310,10 @@ def main(config: TrainConfig, resume: str | Path | None = None) -> Path:
             raise ValueError("Resume configuration differs from the checkpoint")
         if metadata["manifests"] != state["metadata"]["manifests"]:
             raise ValueError("Manifests have changed since the checkpoint")
+        if metadata["excluded_train_drivers"] != state["metadata"].get(
+            "excluded_train_drivers", []
+        ):
+            raise ValueError("Training driver exclusions differ from the checkpoint")
         if (out / "best.pt").exists() and Path(resume).name != "last.pt":
             raise ValueError("Resume from last.pt to continue the run's history")
         first_epoch = state["epoch"] + 1

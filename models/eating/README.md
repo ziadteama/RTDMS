@@ -141,6 +141,56 @@ After the validation gate passes, point `model_path` at the frame ONNX, set
 `temporal_model.enabled` to `true` and choose `temporal` or `mean` in
 `configs/inference.yaml`. Deploy both ONNX files with their JSON sidecars.
 
+## WP8c driver-fold GRU training
+
+Each training driver gets features and frame logits from a fold model trained with that
+driver held out. This avoids training the GRU on overly clean inputs from a frame model
+that already saw those crops. Fold models use the original validation split for early
+stopping. GRU validation, stream scoring and deployment use the full v2 frame model,
+`runs/mnv3_v2/best.pt`. OOF extraction is only for GRU training.
+
+Run from `models/eating` in the training environment. Fold IDs start at zero.
+
+```powershell
+$data = 'D:\rtdms-data\eating\v2'
+$folds = 'runs/folds_v2'
+$frame = 'runs/mnv3_v2/best.pt'
+$features = 'runs/features_v2'
+$gru = 'runs/gru_v2_oof'
+
+python scripts/make_folds.py --manifest "$data/frames_train.csv" --out $folds --k 3 --seed 42
+if ($LASTEXITCODE -ne 0) { throw 'Fold generation failed' }
+$foldArgs = @()
+foreach ($k in 0..2) {
+    $name = "mnv3_v2_fold_$k"
+    python scripts/train.py --config configs/train_v2.yaml --name $name --exclude-drivers-file "$folds/fold_$k.txt" --epochs 10
+    if ($LASTEXITCODE -ne 0) { throw "Training failed for fold $k" }
+    $foldArgs += @('--fold-checkpoint', "$k=runs/$name/best.pt")
+}
+python scripts/extract_features.py --oof $folds @foldArgs --manifest "$data/frames_train.csv" --out runs/features_v2_oof
+if ($LASTEXITCODE -ne 0) { throw 'OOF extraction failed' }
+
+# Reuse the existing full-model caches. Build any missing ones from the full checkpoint.
+foreach ($manifest in 'frames_val', 'streams_val', 'streams_test') {
+    if (!(Test-Path "$features/$manifest/metadata.json")) {
+        python scripts/extract_features.py --checkpoint $frame --out $features --manifest "$data/$manifest.csv"
+        if ($LASTEXITCODE -ne 0) { throw "Extraction failed for $manifest" }
+    }
+}
+python scripts/train_temporal.py --config configs/temporal_oof.yaml
+if ($LASTEXITCODE -ne 0) { throw 'OOF GRU training failed' }
+
+$grid = Read-Host 'Enter the sweep grid path or inline YAML used for the v2 baseline'
+foreach ($mode in 'temporal', 'mean') {
+    python scripts/temporal_probs.py --features "$features/streams_val" --checkpoint "$gru/best.pt" --fuse $mode --out "$gru/$mode/probs.csv"
+    if ($LASTEXITCODE -ne 0) { throw "Probability replay failed for $mode" }
+    python scripts/score_events.py --probs "$gru/$mode/probs.csv" --segments "$data/segments.csv" --split val --config configs/inference.yaml --sweep $grid --fa-budget 10 --out "$gru/$mode"
+    if ($LASTEXITCODE -ne 0) { throw "Event scoring failed for $mode" }
+}
+```
+
+Compare the sweep curves with the v2 frame-only baseline on the same validation streams.
+
 ## ONNX CPU deployment
 
 Run export and optional quantization from `models/eating/` in the training environment after

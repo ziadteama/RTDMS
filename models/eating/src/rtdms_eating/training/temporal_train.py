@@ -99,14 +99,17 @@ def train_temporal(
     config_path: Path, *, resume: Path | None = None, device: str | None = None
 ) -> Path:
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    root = (config_path.parent / config["features_root"]).resolve()
+    root = config_path.parent / config["features_root"]
+    train_root = config_path.parent / config.get("train_features_root", config["features_root"])
     out = (config_path.parent / config["out_dir"]).resolve()
     spec = WindowSpec(config["T"], config["step_s"])
     if min(config["epochs"], config["patience"], config["batch_size"]) < 1:
         raise ValueError("Expected positive epochs, patience and batch_size")
-    train_cache, val_cache = (FeatureCache(root / name) for name in ("frames_train", "frames_val"))
-    frame_sha = train_cache.metadata["frame_checkpoint_sha256"]
-    if val_cache.metadata["frame_checkpoint_sha256"] != frame_sha:
+    train_cache = FeatureCache(train_root / "frames_train")
+    val_cache = FeatureCache(root / "frames_val")
+    frame_sha = val_cache.metadata["frame_checkpoint_sha256"]
+    oof_folds = train_cache.metadata.get("oof_folds")
+    if not oof_folds and train_cache.metadata["frame_checkpoint_sha256"] != frame_sha:
         raise ValueError("Train and validation features came from different frame checkpoints")
     train = SequenceDataset(train_cache, spec, config["stride_s"], train=True)
     val = SequenceDataset(val_cache, spec, config["stride_s"])
@@ -129,6 +132,8 @@ def train_temporal(
         "feature_dim": FEATURE_DIM,
         "classes": list(CLASSES),
     }
+    if oof_folds:
+        metadata["oof_folds"] = oof_folds
     history = []
     best = -1.0
     best_epoch = 0
