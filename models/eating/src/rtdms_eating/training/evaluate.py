@@ -17,7 +17,8 @@ from rtdms_eating.training.metrics import classification_metrics, group_accuracy
 from rtdms_eating.training.train import frame_loader, select_device, write_json
 
 PROB_FIELDS = [f"p_{name}" for name in CLASSES]
-DUMP_FIELDS = [*FRAME_FIELDS, *PROB_FIELDS]
+DUMP_FRAME_FIELDS = [*FRAME_FIELDS, "root"]
+DUMP_FIELDS = [*DUMP_FRAME_FIELDS, *PROB_FIELDS]
 
 
 class _Predictor:
@@ -138,7 +139,7 @@ def dump_probs(
             for probs in predictor.batches(dataset):
                 for vector in probs:
                     frame = next(rows)
-                    row = {key: frame.get(key, "") for key in FRAME_FIELDS}
+                    row = {key: frame.get(key, "") for key in DUMP_FRAME_FIELDS}
                     row.update(zip(PROB_FIELDS, map(float, vector), strict=True))
                     writer.writerow(row)
         temp.replace(output)

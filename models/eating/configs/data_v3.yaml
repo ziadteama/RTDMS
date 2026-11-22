@@ -1,0 +1,50 @@
+# Extract EatSense only. Merge with the existing v2 manifests after preparation.
+eatsense:
+  labels_dir: 'D:\rtdms-data\raw\eatsense\x_labels\True3D'
+  videos_dir: 'D:\rtdms-data\raw\eatsense\x_videos'
+  test_labels_dir: 'D:\rtdms-data\raw\eatsense\x_testset\testset\True3D'
+  test_videos_dir: 'D:\rtdms-data\raw\eatsense\x_testset\testset\deepfaked'
+  mapping:
+    EATING: [eat it, move hand towards mouth]
+    DRINKING: [drink]
+    SKIP: [chewing]
+    NORMAL:
+      - other
+      - pick food from utensil with tool in one hand
+      - pick food from utensil with tools in both hands
+      - move hand away from mouth
+      - pick food from utensil with one hand
+      - pick food from utensil with both hands
+      - food in hand at table
+      - no action
+      - put the cup/glass back
+      - pick up a cup/glass
+      - put one tool back
+      - pick up tools with both hands
+  seed: 42
+  val_fraction: 0.2
+  merge_gap_s: 3.0
+  color_to_gray: nir_red
+  weights: [0.05, 0.25, 0.70]  # OpenCV B, G, R
+  face_roi:
+    backend: mediapipe
+    model_path: ../../face/models/face_landmarker.task
+    sample_frames: 40
+    k_side: 2.8
+    k_top: 0.6
+    tile_px: 640
+    min_detections: 8
+    search_box: [0, 0, 1, 1]
+    max_spread: 0.5
+  roi:  # Static fallback, used when face calibration fails.
+    mode: static
+    box: [0, 0, 1, 1]
+    margin: 0
+    square: false
+out_root: 'D:\rtdms-data\eating\v3'
+sample_fps_train: 5
+sample_fps_eval: 10
+edge_trim_s: 0  # Keep short hand-to-mouth and drinking runs.
+eof_tolerance_s: 2.0
+jpeg_quality: 95
+workers: 6

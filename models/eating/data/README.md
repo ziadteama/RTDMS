@@ -101,3 +101,44 @@ The default `mediapipe` backend uses the repository's FaceLandmarker model at
 `syndd.face_roi.backend: haar` and point `syndd.face_roi.cascade_path` to a local
 cascade XML. See the [ROI v2 architecture](../docs/ARCHITECTURE.md#face-calibrated-roi-v2)
 for the crop geometry, fallback rules and equivalent Pi command.
+
+
+## WP10a EatSense
+
+EatSense adds frontal RealSense RGB footage of seated meals with anonymized faces and
+per-frame True3D action labels. Use is academic only. Cite Raza, M. A., Chen, L., Nanbo, L.,
+and Fisher, R. B. (2023), *EatSense: Human centric, action recognition and localization
+dataset for understanding eating behaviors and quality of motion assessment*, Image and
+Vision Computing 137, 104762. [University of Edinburgh dataset](https://groups.inf.ed.ac.uk/vision/DATASETS/EATSENSE/) · [Paper](https://doi.org/10.1016/j.imavis.2023.104762)
+
+- Development uses the 135 videos from the main release. Validation selects whole recording
+  dates with a seeded search targeting 20% of videos and 20% of EATING frames. Dates are an
+  approximation for subjects because the supplied True3D CSVs lack person IDs. The six official
+  test videos stay in test, and a date collision with development raises an error.
+  `eatsense_split.json` records the group and video assignments plus the FPS used for timing.
+- Both `{Video}_anonymized.mp4` and `out_rgb_[{Video}]_anonymized.mp4` resolve by video ID.
+  Run bounds are half-open, from first frame / FPS to (last frame + 1) / FPS.
+  A blank Project uses the CSV filename. Duplicate frame rows that map to the same class
+  retain the first action, and conflicting mapped classes raise an error.
+  Preparation queries OpenCV `CAP_PROP_FPS` and falls back to 15 fps if unavailable.
+- The YAML lists every supported action. Hand-to-mouth and eat-it frames map to EATING,
+  drink maps to DRINKING, and food handling without a bite maps to NORMAL. Unknown actions
+  fail preparation. Chewing maps to `SKIP` because it is ambiguous with talking at frame
+  level. `SKIP` is omitted from labelled frame manifests and retained in whole streams.
+- The MediaPipe face calibrator sees ordinary luma and uses one whole-frame tile for the
+  640x480 input. The configurable static fallback covers the full frame by default.
+  Crop storage uses `color_to_gray: nir_red` with BGR weights [0.05, 0.25, 0.70].
+  This is a deterministic approximation to NIR appearance from RGB. Training also uses `ir_sim`.
+- The EatSense segments manifest contains exact label runs (`kind=run`) and activity events
+  (`kind=event`). For each activity, the scorer uses events merged across gaps up to
+  `merge_gap_s` (3 seconds by default). FA/h exposure subtracts only exact target-run time.
+  Chewing stays in the denominator. A prediction whose positive-duration ground-truth
+  overlap is exclusively `SKIP` contributes neither a true positive nor a false alarm.
+- The merge tool adds an absolute `root` column pointing at each crop's original extraction
+  root. Relative paths in old manifests resolve under their configured `out_root`. DAD comes
+  from v2 and stays test-only. The sampler assigns equal total weight to each observed
+  (source, class) cell by default. A `source_weights` multiplier scales every cell from that
+  source, and unlisted sources default to 1.
+
+See the [WP10a runbook](../README.md#wp10a-eatsense) for extraction, merging, training and
+per-source scoring commands.

@@ -1,10 +1,15 @@
-"""Read SynDD A1 annotations and DAD front IR clip inventories."""
+"""Read SynDD, DAD and EatSense annotations and media inventories."""
 
 import csv
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from itertools import groupby
+from math import isfinite
 from pathlib import Path
+from random import Random
+
+import cv2
 
 CLASSES = ("NORMAL", "EATING", "DRINKING")
 
@@ -20,6 +25,7 @@ class Segment:
     label: str
     segment_id: str
     modality: str
+    kind: str = "segment"
 
 
 @dataclass(frozen=True)
@@ -33,6 +39,10 @@ class Recording:
 
     @property
     def stem(self) -> str:
+        if self.source == "eatsense":
+            match = EATSENSE_VIDEO.fullmatch(self.path.name)
+            if match:
+                return match[1] or match[2]
         # Every DAD clip directory has the same view name.
         return self.path.parent.name if self.source == "dad" else self.path.stem
 
@@ -208,3 +218,175 @@ def dad_clips(root: Path, labels: dict[str, str], fps: float, view: str = "front
     if unknown:
         raise ValueError("Unknown DAD folders:\n" + "\n".join(unknown))
     return inventory
+
+
+EATSENSE_ID = r"\d{8}_\d{6}"
+EATSENSE_VIDEO = re.compile(
+    rf"(?:({EATSENSE_ID})|out_rgb_\[({EATSENSE_ID})\])_anonymized\.mp4", re.IGNORECASE
+)
+
+
+def _video_fps(video: Path, fallback: float) -> float:
+    cap = cv2.VideoCapture(str(video))
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        return fps if isfinite(fps) and fps > 0 else fallback
+    finally:
+        cap.release()
+
+
+def _eatsense_runs(
+    path: Path,
+    video: Path,
+    fps: float,
+    mapping: dict[str, str],
+    adjustments: Counter[str],
+) -> list[Segment]:
+    video_id = path.stem
+    frames: dict[int, tuple[str, str]] = {}
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if not {"Project", "Action", "Imgs"}.issubset(reader.fieldnames or ()):
+            raise ValueError(f"{path}: expected Project, Action and Imgs columns")
+        for row in reader:
+            action = (row["Action"] or "").strip()
+            if action not in mapping:
+                raise ValueError(f"{path}:{reader.line_num}: Unknown EatSense Action {action!r}")
+            try:
+                index = int(row["Imgs"] or "")
+            except ValueError as exc:
+                raise ValueError(f"{path}:{reader.line_num}: invalid Imgs") from exc
+            project = (row["Project"] or "").strip()
+            if index < 0 or (project and project != video_id):
+                raise ValueError(f"{path}:{reader.line_num}: invalid Imgs or Project")
+            label = mapping[action]
+            if index in frames:
+                if frames[index][1] != label:
+                    raise ValueError(
+                        f"{path}:{reader.line_num}: conflicting labels for frame {index}"
+                    )
+                adjustments["duplicate_eatsense_frame"] += 1
+                continue
+            frames[index] = (action, label)
+    if not frames:
+        raise ValueError(f"{path}: no annotated frames")
+
+    # A constant frame index minus row offset means there is no gap in the run.
+    runs = []
+    for (_, label), group in groupby(
+        enumerate(sorted(frames.items())), key=lambda item: (item[1][0] - item[0], item[1][1][1])
+    ):
+        batch = [frame for _, frame in group]
+        first, last = batch[0][0], batch[-1][0]
+        actions = dict.fromkeys(action for _, (action, _) in batch)
+        runs.append(
+            Segment(
+                "eatsense",
+                f"eatsense_{video_id[:8]}",
+                video,
+                first / fps,
+                (last + 1) / fps,
+                " | ".join(actions),
+                label,
+                f"eatsense:{video_id}:{first}",
+                "rgb",
+                kind="run",
+            )
+        )
+    return runs
+
+
+def eatsense_segments(
+    labels_dir: Path,
+    videos_dir: Path,
+    mapping: dict[str, str],
+    fps: float = 15,
+) -> Inventory:
+    """Read frame-level labels and collapse consecutive frames of each mapped class."""
+    inventory = Inventory()
+    labels = sorted(labels_dir.glob("*.csv"))
+    if not labels:
+        raise FileNotFoundError(f"EatSense: no True3D CSVs in {labels_dir}")
+    videos = {}
+    for path in sorted(videos_dir.rglob("*")):
+        if path.is_file() and (match := EATSENSE_VIDEO.fullmatch(path.name)):
+            video_id = match[1] or match[2]
+            if video_id in videos:
+                raise ValueError(f"EatSense: duplicate video {video_id} in {videos_dir}")
+            videos[video_id] = path
+    for path in labels:
+        video_id = path.stem
+        if not re.fullmatch(EATSENSE_ID, video_id):
+            raise ValueError(f"{path}: expected a dated EatSense video ID")
+        video = videos.get(video_id)
+        if video is None:
+            inventory.missing.add(f"{videos_dir}: missing EatSense video {video_id}")
+            # Validate labels even if the video has yet to be extracted.
+            _eatsense_runs(
+                path, videos_dir / f"{video_id}_anonymized.mp4", fps, mapping, inventory.skipped
+            )
+            continue
+        native_fps = _video_fps(video, fps)
+        inventory.recordings.append(
+            Recording("eatsense", f"eatsense_{video_id[:8]}", video, "rgb", fps=native_fps)
+        )
+        inventory.segments.extend(
+            _eatsense_runs(path, video, native_fps, mapping, inventory.skipped)
+        )
+    return inventory
+
+
+def eatsense_events(segments: list[Segment], merge_gap_s: float = 3.0) -> list[Segment]:
+    """Merge same-class events within each recording; retain raw runs separately."""
+    events: dict[tuple[Path, str], list[Segment]] = {}
+    for run in sorted(segments, key=lambda seg: seg.start_s):
+        if run.label not in ("EATING", "DRINKING"):
+            continue
+        group = events.setdefault((run.video_path, run.label), [])
+        if group and run.start_s - group[-1].end_s <= merge_gap_s + 1e-9:
+            group[-1] = replace(group[-1], end_s=max(group[-1].end_s, run.end_s))
+        else:
+            group.append(replace(run, segment_id=f"{run.segment_id}:event", kind="event"))
+    return [event for group in events.values() for event in group]
+
+
+def eatsense_split(
+    development: Inventory,
+    official_test: Inventory,
+    seed: int = 42,
+    val_fraction: float = 0.2,
+) -> dict[str, str]:
+    """Use recording dates as a proxy for subjects."""
+    counts = Counter(rec.driver_id for rec in development.recordings)
+    test = {rec.driver_id for rec in official_test.recordings}
+    if overlap := counts.keys() & test:
+        raise ValueError(f"EatSense date leakage into official test: {sorted(overlap)}")
+    if len(counts) < 2:
+        raise ValueError("EatSense requires at least two development dates for train and val")
+    fps = {rec.path: rec.fps for rec in development.recordings}
+    eating: Counter[str] = Counter()
+    for run in development.segments:
+        if run.label == "EATING":
+            eating[run.driver_id] += round((run.end_s - run.start_s) * fps[run.video_path])
+
+    n_videos, n_eating = counts.total(), eating.total()
+    rng = Random(seed)
+    dates = sorted(counts)
+    best = float("inf")
+    validation: set[str] = set()
+    # Try seeded date orders and score each prefix against both validation targets.
+    for _ in range(512):
+        rng.shuffle(dates)
+        videos = frames = 0
+        for index, date in enumerate(dates[:-1], start=1):
+            videos += counts[date]
+            frames += eating[date]
+            error = abs(videos / n_videos - val_fraction)
+            if n_eating:
+                error += abs(frames / n_eating - val_fraction)
+            if error < best:
+                best, validation = error, set(dates[:index])
+    return {
+        date: "test" if date in test else "val" if date in validation else "train"
+        for date in sorted(counts.keys() | test)
+    }

@@ -74,8 +74,10 @@ def haar_detector(path: Path | None = None) -> Detector:
 
 
 def search_tiles(frame_hw: tuple[int, int], search_box: Box, tile_px: int) -> list[PixelBox]:
-    """Cover the search area with square tiles at least 35% overlapped per axis."""
+    """Use a whole-frame tile when it fits, otherwise cover the search area with squares."""
     height, width = frame_hw
+    if max(height, width) <= tile_px and search_box == (0.0, 0.0, 1.0, 1.0):
+        return [(0, 0, width, height)]
     side = min(tile_px, height, width)
     max_step = max(1, side * 65 // 100)
     x0, y0, x1, y1 = search_box

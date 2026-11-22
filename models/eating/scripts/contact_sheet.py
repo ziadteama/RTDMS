@@ -12,6 +12,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from rtdms_eating.datasets.manifests import crop_path
 from rtdms_eating.datasets.prepare_data import load_data_config, read_csv
 from rtdms_eating.datasets.sources import CLASSES
 
@@ -34,7 +35,7 @@ def contact_sheets(root: Path, count: int, seed: int) -> list[Path]:
             dtype=np.uint8,
         )
         for i, row in enumerate(picked):
-            image = cv2.imread(str(root / row["path"]), cv2.IMREAD_GRAYSCALE)
+            image = cv2.imread(str(crop_path(row, root)), cv2.IMREAD_GRAYSCALE)
             if image is None or image.shape != (tile, tile):
                 raise ValueError(f"Missing or invalid crop: {row['path']}")
             y, x = (i // columns) * (tile + caption), (i % columns) * tile

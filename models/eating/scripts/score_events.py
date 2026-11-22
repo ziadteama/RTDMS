@@ -49,8 +49,11 @@ def _cell(value: object) -> str:
 
 
 def _markdown(report: dict[str, Any]) -> str:
+    scope = report["split"]
+    if report.get("source"):
+        scope += f", {report['source']}"
     lines = [
-        f"# Event scores ({report['split']})",
+        f"# Event scores ({scope})",
         "",
         f"Grace window {report['grace_s']:g} s. Stream time {report['stream_seconds']:.3f} s.",
     ]
@@ -104,6 +107,7 @@ def main() -> None:
     parser.add_argument("--probs", type=Path, required=True)
     parser.add_argument("--segments", type=Path, required=True)
     parser.add_argument("--split", choices=("train", "val", "test"), required=True)
+    parser.add_argument("--source", help="Score and sweep only streams from this source")
     parser.add_argument("--config", type=Path, default=ROOT / "configs" / "inference.yaml")
     parser.add_argument("--grace-s", type=float, default=2.0)
     parser.add_argument("--out", type=Path, required=True)
@@ -115,15 +119,16 @@ def main() -> None:
 
     try:
         params = load_inference_config(args.config).temporal
-        streams = load_probs(args.probs, args.split)
+        streams = load_probs(args.probs, args.split, source=args.source)
         if not streams:
-            raise ValueError(f"no probability rows for split {args.split!r}")
+            source = f" and source {args.source!r}" if args.source is not None else ""
+            raise ValueError(f"no probability rows for split {args.split!r}{source}")
         segments = load_segments(args.segments, args.split)
         predicted = {key: replay(stream, params) for key, stream in streams.items()}
         report = score(
             predicted, segments, streams, args.grace_s, enabled_activities=params.enabled_activities
         )
-        report.update(split=args.split, grace_s=args.grace_s)
+        report.update(split=args.split, grace_s=args.grace_s, source=args.source)
         rows = (
             sweep(streams, segments, _grid(args.sweep), base=params, grace_s=args.grace_s)
             if args.sweep is not None

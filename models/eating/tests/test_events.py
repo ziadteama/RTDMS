@@ -1,3 +1,6 @@
+import json
+import runpy
+import sys
 from pathlib import Path
 
 import pytest
@@ -136,3 +139,80 @@ def test_disabled_events_keep_ground_truth_and_denominators() -> None:
     assert report["classes"]["DRINKING"]["non_target_seconds"] == 3
     rows = sweep(streams, segments, {"min_on_s": [0]}, base=params)
     assert select_best(rows, "EATING") is None
+
+
+def test_skip_only_intervals_are_ignored_and_keep_exposure() -> None:
+    key = ("eatsense_20210518", "meal")
+    streams = {key: Stream("eatsense", [(0, NORMAL), (20, NORMAL)])}
+    segments = [
+        Segment(*key, 1, 2, "EATING", "eat it", "run"),
+        Segment(*key, 2, 4, "SKIP", "chewing", "run"),
+        Segment(*key, 4, 5, "EATING", "eat it", "run"),
+        Segment(*key, 1, 5, "EATING", "eat it", "event"),
+        Segment(*key, 10, 13, "SKIP", "chewing", "run"),
+        Segment(*key, 13, 15, "NORMAL", "other", "run"),
+    ]
+    ignored = Interval("EATING", 2, 4, 0.9)
+    only_ignored = score({key: ([ignored], 0)}, segments, streams, grace_s=0)
+    metrics = only_ignored["classes"]["EATING"]
+    assert (metrics["n_events"], metrics["caught"], metrics["predicted_intervals"]) == (1, 0, 0)
+    assert metrics["non_target_seconds"] == 18
+
+    intervals = [
+        ignored,
+        Interval("EATING", 4, 5, 0.9),
+        Interval("EATING", 10, 12, 0.9),
+        Interval("EATING", 12, 14, 0.9),
+    ]
+    metrics = score({key: (intervals, 0)}, segments, streams, grace_s=0)["classes"]["EATING"]
+    assert metrics["caught"] == metrics["true_positive_intervals"] == metrics["false_alarms"] == 1
+    assert metrics["precision"] == 0.5
+    assert metrics["fa_per_hour"] == 200
+    assert metrics["fa_breakdown"] == {"other": 1}
+
+
+def test_score_events_cli_filters_sources(tmp_path: Path, monkeypatch) -> None:
+    probs = tmp_path / "probs.csv"
+    probs.write_text(
+        "driver,video,source,split,t_s,p_NORMAL,p_EATING,p_DRINKING\n"
+        "e,meal,eatsense,val,0,0.9,0.05,0.05\n"
+        "e,meal,eatsense,val,10,0.9,0.05,0.05\n"
+        "s,clip,syndd,val,0,0.9,0.05,0.05\n"
+        "s,clip,syndd,val,50,0.9,0.05,0.05\n",
+        encoding="utf-8",
+    )
+    segments = tmp_path / "segments.csv"
+    segments.write_text(
+        "driver,split,video,segment_id,start_s,end_s,label,source_label,kind\n"
+        "e,val,meal,1,2,3,EATING,eat it,run\n"
+        "e,val,meal,2,2,3,EATING,eat it,event\n"
+        "e,val,meal,3,3,4,SKIP,chewing,run\n"
+        "s,val,clip,4,2,3,EATING,Class 4,\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "report"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "score_events.py"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(script),
+            "--probs",
+            str(probs),
+            "--segments",
+            str(segments),
+            "--split",
+            "val",
+            "--source",
+            "eatsense",
+            "--out",
+            str(out),
+        ],
+    )
+    runpy.run_path(str(script), run_name="__main__")
+    report = json.loads((out / "events.json").read_text(encoding="utf-8"))
+    assert report["source"] == "eatsense"
+    assert list(report["per_source"]) == ["eatsense"]
+    assert list(report["per_driver"]) == ["e"]
+    assert report["stream_seconds"] == 10
+    assert report["classes"]["EATING"]["n_events"] == 1

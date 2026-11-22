@@ -8,9 +8,8 @@ import numpy as np
 import torch
 
 from rtdms_eating import CLASSES
-from rtdms_eating.datasets.prepare_data import FRAME_FIELDS
 from rtdms_eating.models.temporal_model import TemporalHead
-from rtdms_eating.training.evaluate import DUMP_FIELDS, PROB_FIELDS
+from rtdms_eating.training.evaluate import DUMP_FIELDS, DUMP_FRAME_FIELDS, PROB_FIELDS
 from rtdms_eating.training.features import FeatureCache
 from rtdms_eating.training.train import select_device
 from rtdms_eating.windows import FEATURE_DIM, WindowSpec, softmax
@@ -81,7 +80,7 @@ def dump_temporal_probs(
         writer = csv.DictWriter(stream, fieldnames=DUMP_FIELDS)
         writer.writeheader()
         for frame, vector in zip(cache.rows, probs, strict=True):
-            row = {key: frame.get(key, "") for key in FRAME_FIELDS}
+            row = {key: frame.get(key, "") for key in DUMP_FRAME_FIELDS}
             if np.isfinite(vector).all():
                 row.update(zip(PROB_FIELDS, map(float, vector), strict=True))
             writer.writerow(row)

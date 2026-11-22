@@ -8,6 +8,8 @@ import math
 import os
 import random
 import subprocess
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +29,18 @@ from rtdms_eating.datasets.dataset import LABEL_IDS, ManifestDataset
 from rtdms_eating.logging_utils import setup_logging
 from rtdms_eating.models.mobilenet import build_model
 from rtdms_eating.training.metrics import classification_metrics
+
+
+def source_class_weights(
+    rows: Sequence[dict[str, str]],
+    multipliers: Mapping[str, float],
+) -> list[float]:
+    """Give each observed source/class cell the total weight of its source multiplier."""
+    cells = [(row.get("source"), row["label"]) for row in rows]
+    if any(not source for source, _ in cells):
+        raise ValueError("source_class_balanced requires a source on every training row")
+    counts = Counter(cells)
+    return [multipliers.get(source or "", 1.0) / counts[source, label] for source, label in cells]
 
 
 def now() -> str:
@@ -266,6 +280,13 @@ def main(
         sampler = WeightedRandomSampler(
             1 / counts[train.labels], len(train), replacement=True, generator=order_rng
         )
+    elif cfg.sampler == "source_class_balanced":
+        sampler = WeightedRandomSampler(
+            source_class_weights(train.rows, cfg.source_weights),
+            len(train),
+            replacement=True,
+            generator=order_rng,
+        )
     else:
         # Keep shuffle order independent of worker initialization on resume.
         sampler = RandomSampler(train, generator=order_rng)
@@ -304,7 +325,7 @@ def main(
     best_epoch, best_score, stale, first_epoch = 0, -1.0, 0, 1
     best: dict = {}
     if state is not None:
-        previous = state["config"]
+        previous = {"source_weights": {}, **state["config"]}
         mutable = {"epochs", "log_every", "pretrained", "early_stopping"}
         if any(resolved[key] != previous[key] for key in resolved.keys() - mutable):
             raise ValueError("Resume configuration differs from the checkpoint")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -113,6 +113,7 @@ class TrainConfig:
     out_dir: Path
     log_every: int
     augmentation: dict[str, float]
+    source_weights: dict[str, float] = field(default_factory=dict)
 
 
 class _Section:
@@ -428,6 +429,7 @@ def load_train_config(path: str | Path) -> TrainConfig:
         "data image_size mean std pretrained dropout batch_size num_workers epochs lr "
         "weight_decay warmup_epochs schedule label_smoothing sampler class_weights amp "
         "early_stopping seed deterministic out_dir log_every augmentation",
+        "source_weights",
     )
     data = root.section("data", "out_root manifests")
     out_root = data.path("out_root", path.parent)
@@ -439,10 +441,22 @@ def load_train_config(path: str | Path) -> TrainConfig:
     std = cast("Channels", root.vector("std", 3))
     if image_size != 224 or min(std) <= 0:
         raise ConfigError(f"{path}: expected 224x224 crops and positive normalization std")
-    sampler = root.choice("sampler", "none", "class_balanced")
+    sampler = root.choice("sampler", "none", "class_balanced", "source_class_balanced")
     weights = root.choice("class_weights", "none", "inverse_sqrt")
-    if sampler == "class_balanced" and weights != "none":
+    if sampler != "none" and weights != "none":
         raise ConfigError(f"{path}: class balancing requires class_weights: none")
+    multipliers = root.values.get("source_weights", {})
+    if not isinstance(multipliers, dict) or any(
+        not isinstance(source, str) or not source.strip() for source in multipliers
+    ):
+        raise ConfigError(f"{path}: source_weights must map source names to positive numbers")
+    source_weights = {
+        source: _number(value, f"source_weights.{source}") for source, value in multipliers.items()
+    }
+    if any(value <= 0 for value in source_weights.values()):
+        raise ConfigError(f"{path}: source_weights must be positive")
+    if source_weights and sampler != "source_class_balanced":
+        raise ConfigError(f"{path}: source_weights require sampler: source_class_balanced")
     return TrainConfig(
         data=TrainDataConfig(
             out_root, {key: manifests.path(key, out_root) for key in manifests.values}
@@ -461,6 +475,7 @@ def load_train_config(path: str | Path) -> TrainConfig:
         schedule=root.choice("schedule", "cosine"),
         label_smoothing=root.number("label_smoothing", maximum=1),
         sampler=sampler,
+        source_weights=source_weights,
         class_weights=weights,
         amp=root.boolean("amp"),
         early_stopping=EarlyStoppingConfig(

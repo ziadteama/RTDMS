@@ -105,6 +105,46 @@ full filter setting separately for each class, maximizing recall within `--fa-bu
 | WP7 Pi app | Pi 5 benchmark and soak pending |
 | WP8 face-calibrated ROI and temporal GRU | V2 frame model and out-of-fold GRU selected |
 | WP9a product configuration | Frozen for DRINKING. EATING disabled pending real eating data. GRU export and one-time test scoring pending. [Evidence](docs/EVIDENCE.md) |
+| WP10a EatSense and source-class sampling | Implemented. Real-data extraction, training and event validation pending. |
+
+## WP10a EatSense
+
+From `models/eating`, extract the archives after the downloads finish. Skip extraction for
+directories already populated. V3 prepares EatSense crops only, then merges their manifests
+with the existing v2 SynDD and DAD manifests. See [EatSense data notes](data/README.md#wp10a-eatsense).
+
+```powershell
+$python = 'C:\Users\youss\venvs\rtdms-train\Scripts\python.exe'
+$raw = 'D:\rtdms-data\raw\eatsense'
+$eating = 'D:\rtdms-data\eating'
+New-Item -ItemType Directory -Force -Path "$raw\x_labels", "$raw\x_videos", "$raw\x_testset" | Out-Null
+tar -xf "$raw\True2D3D.zip" -C "$raw\x_labels"
+tar -xf "$raw\deepfaked.zip" -C "$raw\x_videos"
+tar -xf "$raw\testset.zip" -C "$raw\x_testset"
+
+& $python -m pytest -q
+$video = Get-ChildItem "$raw\x_videos" -Recurse -Filter '*_anonymized.mp4' -File | Select-Object -First 1
+& $python -c 'import cv2, sys; cap = cv2.VideoCapture(sys.argv[1]); assert cap.isOpened(); fps = cap.get(cv2.CAP_PROP_FPS); assert fps > 0; print(sys.argv[1], fps); cap.release()' $video.FullName
+& $python scripts/prepare_data.py --config configs/data_v3.yaml --only all
+& $python scripts/merge_manifests.py --inputs "$eating\v2" "$eating\v3" --out-root "$eating\v3_merged"
+& $python scripts/train.py --config configs/train_v3.yaml --name mnv3_v3
+```
+
+Check `stats.json` for extraction failures and `eatsense_split.json` for the reported FPS and
+split assignments before training. For validation event scoring, dump the whole stream once
+and enable both activities in a local scoring config. Use each source's separate report to
+compare false alarms per hour.
+
+```powershell
+$merged = "$eating\v3_merged"
+$run = 'runs/mnv3_v3'
+& $python scripts/evaluate.py --checkpoint "$run/best.pt" --manifest "$merged/streams_val.csv" --dump-probs --out "$run/eval_streams_val"
+(Get-Content configs/inference.yaml -Raw).Replace('enabled_activities: [DRINKING]', 'enabled_activities: [EATING, DRINKING]') |
+    Set-Content -Encoding ascii "$run/inference_score.yaml"
+foreach ($source in 'eatsense', 'syndd') {
+    & $python scripts/score_events.py --probs "$run/eval_streams_val/probs.csv" --segments "$merged/segments.csv" --split val --source $source --config "$run/inference_score.yaml" --out "$run/events_val_$source"
+}
+```
 
 ## WP8b temporal validation
 

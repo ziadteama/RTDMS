@@ -36,6 +36,7 @@ class Segment:
     end: float
     label: str
     source_label: str
+    kind: str = "segment"
 
 
 @dataclass(frozen=True)
@@ -50,12 +51,19 @@ Streams = Mapping[StreamKey, Stream]
 Predictions = Mapping[StreamKey, tuple[list[Interval], float]]
 
 
-def load_probs(path: str | Path, split: str | None = None) -> dict[StreamKey, Stream]:
+def load_probs(
+    path: str | Path,
+    split: str | None = None,
+    *,
+    source: str | None = None,
+) -> dict[StreamKey, Stream]:
     frames: dict[StreamKey, list[tuple[float, Probabilities | None]]] = defaultdict(list)
     sources: dict[StreamKey, str] = {}
     with Path(path).open(encoding="utf-8-sig", newline="") as file:
         for row in csv.DictReader(file):
             if split is not None and row["split"] != split:
+                continue
+            if source is not None and row["source"] != source:
                 continue
             key = row["driver"], row["video"]
             if sources.setdefault(key, row["source"]) != row["source"]:
@@ -83,7 +91,15 @@ def load_segments(path: str | Path, split: str) -> list[Segment]:
             if not (isfinite(start) and isfinite(end) and start <= end):
                 raise ValueError(f"invalid segment bounds for {row['segment_id']}")
             segments.append(
-                Segment(row["driver"], row["video"], start, end, row["label"], row["source_label"])
+                Segment(
+                    row["driver"],
+                    row["video"],
+                    start,
+                    end,
+                    row["label"],
+                    row["source_label"],
+                    row.get("kind") or "segment",
+                )
             )
     return segments
 
@@ -130,11 +146,20 @@ def _attribution(interval: Interval, segments: Sequence[Segment]) -> str:
     ranges: dict[str, list[tuple[float, float]]] = defaultdict(list)
     for event in segments:
         left, right = max(event.start, interval.start), min(event.end, interval.end)
-        if left < right:
+        if left < right and event.label != "SKIP":
             ranges[event.source_label or "UNLABELLED"].append((left, right))
     return max(
         sorted(ranges), key=lambda label: _union_seconds(ranges[label]), default="UNLABELLED"
     )
+
+
+def _ignore_prediction(interval: Interval, segments: Sequence[Segment]) -> bool:
+    labels = {
+        event.label
+        for event in segments
+        if max(interval.start, event.start) < min(interval.end, event.end)
+    }
+    return labels == {"SKIP"}
 
 
 def _ratio(numerator: float, denominator: float) -> float | None:
@@ -169,17 +194,24 @@ def _summarize(
                 continue
             start, end = stream.frames[0][0], stream.frames[-1][0]
             annotations = segments.get(key, ())
-            targets = [event for event in annotations if event.label == label]
+            runs = [event for event in annotations if event.kind != "event"]
+            targets = [
+                event for event in annotations if event.kind != "run" and event.label == label
+            ]
+            ignore = any(event.label == "SKIP" for event in runs)
             intervals = [
                 interval
                 for interval in pred[key][0]
-                if interval.label == "NORMAL" or interval.label in enabled_activities
+                if interval.label in enabled_activities
+                and (not ignore or not _ignore_prediction(interval, runs))
             ]
             matching = [interval for interval in intervals if interval.label == label]
             other = [i for i in intervals if i.label in ACTIVITIES and i.label != label]
             n_events += len(targets)
             target_seconds += _union_seconds(
-                (max(start, event.start), min(end, event.end)) for event in targets
+                (max(start, event.start), min(end, event.end))
+                for event in runs
+                if event.label == label
             )
             if not enabled:
                 continue
@@ -196,7 +228,7 @@ def _summarize(
                 if any(_overlaps(interval, event, grace_s, grace_s) for event in targets):
                     true_positive += 1
                 else:
-                    breakdown[_attribution(interval, annotations)] += 1
+                    breakdown[_attribution(interval, runs)] += 1
 
         false_alarms = predicted - true_positive
         non_target = max(0.0, seconds - target_seconds)

@@ -1,7 +1,7 @@
 """Shared grayscale, driver crop and input tensor transforms."""
 
 from dataclasses import dataclass
-from math import ceil, floor
+from math import ceil, floor, isclose, isfinite
 from typing import TYPE_CHECKING, Literal
 
 import cv2
@@ -15,6 +15,7 @@ Image = NDArray[np.uint8]
 Tensor = NDArray[np.float32]
 PixelBox = tuple[int, int, int, int]
 Channels = tuple[float, float, float]
+NIR_WEIGHTS: Channels = (0.05, 0.25, 0.70)
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,25 @@ def to_gray(frame: Image) -> Image:
             return cv2.cvtColor(frame, cv2.COLOR_BGRA2GRAY)
         case _:
             raise ValueError("expected 1, 3 or 4 channels")
+
+
+def validate_nir_weights(weights: Channels) -> None:
+    if (
+        len(weights) != 3
+        or any(not isfinite(weight) or weight < 0 for weight in weights)
+        or not isclose(sum(weights), 1.0, abs_tol=1e-6)
+    ):
+        raise ValueError("expected three nonnegative BGR weights summing to 1")
+
+
+def rgb_to_nir_gray(bgr: Image, weights: Channels = NIR_WEIGHTS) -> Image:
+    """Convert OpenCV BGR (or BGRA) to red-weighted grayscale."""
+    validate_nir_weights(weights)
+    if bgr.ndim != 3 or bgr.shape[2] not in (3, 4):
+        return to_gray(bgr)
+    if bgr.dtype != np.uint8 or not bgr.size:
+        raise ValueError("expected a non-empty uint8 color frame")
+    return cv2.transform(bgr[..., :3], np.asarray([weights], dtype=np.float64))
 
 
 def _fit_axis(start: int, length: int, limit: int) -> tuple[int, int]:

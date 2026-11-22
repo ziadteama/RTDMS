@@ -13,18 +13,31 @@ from math import ceil, isfinite
 from multiprocessing import Pool
 from pathlib import Path
 from statistics import median
+from typing import cast
 
 import cv2
 
 from rtdms_eating.config import ConfigError, _read, _Section, load_face_roi_params
 from rtdms_eating.datasets.face_roi import FaceRoiParams, calibrate_face_roi, sample_video
-from rtdms_eating.datasets.preprocessing import RoiConfig, compute_roi, crop_and_resize, to_gray
+from rtdms_eating.datasets.preprocessing import (
+    NIR_WEIGHTS,
+    Channels,
+    RoiConfig,
+    compute_roi,
+    crop_and_resize,
+    rgb_to_nir_gray,
+    to_gray,
+    validate_nir_weights,
+)
 from rtdms_eating.datasets.sources import (
     CLASSES,
     Inventory,
     Recording,
     Segment,
     dad_clips,
+    eatsense_events,
+    eatsense_segments,
+    eatsense_split,
     syndd_segments,
 )
 
@@ -42,6 +55,8 @@ FRAME_FIELDS = [
     "modality",
 ]
 SEGMENT_FIELDS = [
+    "source",
+    "kind",
     "driver",
     "split",
     "video",
@@ -70,8 +85,20 @@ EPS = 1e-9
 DEFAULT_EOF_TOLERANCE_S = 2.0
 
 
+@dataclass(frozen=True, kw_only=True)
+class ExtractionConfig:
+    out_root: Path
+    sample_fps_train: float
+    sample_fps_eval: float
+    edge_trim_s: float
+    jpeg_quality: int
+    workers: int
+    eof_tolerance_s: float = DEFAULT_EOF_TOLERANCE_S
+    face_roi: FaceRoiParams | None = None
+
+
 @dataclass(frozen=True)
-class DataConfig:
+class DataConfig(ExtractionConfig):
     syndd_root: Path
     syndd_view: str
     syndd_roi: RoiConfig
@@ -83,14 +110,44 @@ class DataConfig:
     dad_labels: dict[str, str]
     dad_fps: float
     split_file: Path
-    out_root: Path
-    sample_fps_train: float
-    sample_fps_eval: float
-    edge_trim_s: float
-    jpeg_quality: int
-    workers: int
-    eof_tolerance_s: float = DEFAULT_EOF_TOLERANCE_S
-    face_roi: FaceRoiParams | None = None
+    syndd_nir_weights: Channels | None = None
+    dad_nir_weights: Channels | None = None
+
+
+@dataclass(frozen=True)
+class EatSenseConfig(ExtractionConfig):
+    labels_dir: Path
+    videos_dir: Path
+    test_labels_dir: Path
+    test_videos_dir: Path
+    mapping: dict[str, str]
+    roi: RoiConfig
+    nir_weights: Channels | None
+    seed: int
+    val_fraction: float
+    merge_gap_s: float
+
+
+def _nir_weights(section: _Section) -> Channels | None:
+    mode = (
+        section.choice("color_to_gray", "luma", "nir_red")
+        if "color_to_gray" in section.values
+        else "luma"
+    )
+    if mode == "luma":
+        if "weights" in section.values:
+            raise ConfigError(f"{section.field('weights')}: requires color_to_gray: nir_red")
+        return None
+    weights = (
+        cast("Channels", section.vector("weights", 3))
+        if "weights" in section.values
+        else NIR_WEIGHTS
+    )
+    try:
+        validate_nir_weights(weights)
+    except ValueError as exc:
+        raise ConfigError(f"{section.field('weights')}: {exc}") from exc
+    return weights
 
 
 def _labels(section: _Section, key_type: type) -> dict:
@@ -113,15 +170,81 @@ def _roi(section: _Section, mode: str) -> RoiConfig:
     return RoiConfig(mode, (x0, y0, x1, y1), roi.number("margin"), roi.boolean("square"))
 
 
-def load_data_config(path: Path) -> DataConfig:
+def load_data_config(path: Path) -> DataConfig | EatSenseConfig:
     path = path.resolve()
     root = _read(
         path,
-        "syndd dad split_file out_root sample_fps_train sample_fps_eval "
-        "edge_trim_s jpeg_quality workers",
-        "eof_tolerance_s",
+        "out_root sample_fps_train sample_fps_eval edge_trim_s jpeg_quality workers",
+        "syndd dad split_file eatsense eof_tolerance_s",
     )
-    syndd = root.section("syndd", "root view roi labels skip", "roi_mode face_roi")
+    out_root = root.path("out_root", path.parent)
+    quality = root.integer("jpeg_quality")
+    if quality > 100:
+        raise ConfigError("jpeg_quality must be in [1, 100]")
+    settings = {
+        "out_root": out_root,
+        "sample_fps_train": root.number("sample_fps_train", maximum=1000, positive=True),
+        "sample_fps_eval": root.number("sample_fps_eval", maximum=1000, positive=True),
+        "edge_trim_s": root.number("edge_trim_s"),
+        "jpeg_quality": quality,
+        "workers": root.integer("workers"),
+        "eof_tolerance_s": root.number("eof_tolerance_s")
+        if "eof_tolerance_s" in root.values
+        else DEFAULT_EOF_TOLERANCE_S,
+    }
+    legacy = {"syndd", "dad", "split_file"}
+    if "eatsense" in root.values:
+        if legacy & root.values.keys():
+            raise ConfigError("Use an EatSense-only extraction config and merge its manifests")
+        eat = root.section(
+            "eatsense",
+            "labels_dir videos_dir test_labels_dir test_videos_dir mapping face_roi seed val_fraction",
+            "color_to_gray weights roi merge_gap_s",
+        )
+        directories = {
+            key: eat.path(key, path.parent)
+            for key in ("labels_dir", "videos_dir", "test_labels_dir", "test_videos_dir")
+        }
+        _check_output_root(out_root, directories.values())
+        mapping = {}
+        classes = (*CLASSES, "SKIP")
+        labels = eat.section("mapping", " ".join(classes))
+        for label in classes:
+            actions = labels.values[label]
+            if not isinstance(actions, list) or any(
+                not isinstance(action, str) or not action.strip() for action in actions
+            ):
+                raise ConfigError(f"{labels.field(label)}: expected a list of action names")
+            for action in actions:
+                if action in mapping:
+                    raise ConfigError(f"EatSense Action appears more than once: {action!r}")
+                mapping[action] = label
+        fraction = eat.number("val_fraction", maximum=1, positive=True)
+        if fraction == 1:
+            raise ConfigError("eatsense.val_fraction must be below 1")
+        return EatSenseConfig(
+            **settings,
+            **directories,
+            mapping=mapping,
+            roi=_roi(eat, "static")
+            if "roi" in eat.values
+            else RoiConfig(
+                "static",
+                (0, 0, 1, 1),
+                margin=0,
+                square=False,
+            ),
+            nir_weights=_nir_weights(eat),
+            face_roi=load_face_roi_params(eat, "face_roi", path.parent),
+            seed=eat.integer("seed", minimum=0),
+            val_fraction=fraction,
+            merge_gap_s=eat.number("merge_gap_s") if "merge_gap_s" in eat.values else 3.0,
+        )
+    if missing := legacy - root.values.keys():
+        raise ConfigError(f"{path}: missing keys {', '.join(sorted(missing))}")
+    syndd = root.section(
+        "syndd", "root view roi labels skip", "roi_mode face_roi color_to_gray weights"
+    )
     roi_mode = (
         syndd.choice("roi_mode", "static", "face_calibrated")
         if "roi_mode" in syndd.values
@@ -129,47 +252,41 @@ def load_data_config(path: Path) -> DataConfig:
     )
     if (roi_mode == "face_calibrated") != ("face_roi" in syndd.values):
         raise ConfigError("syndd.face_roi is required exactly when roi_mode is face_calibrated")
-    dad = root.section("dad", "root view roi labels fps")
+    dad = root.section("dad", "root view roi labels fps", "color_to_gray weights")
     syndd_labels = _labels(syndd, int)
     skip = syndd.values["skip"]
     if not isinstance(skip, list) or any(type(code) is not int for code in skip):
         raise ConfigError("syndd.skip must list integer class codes")
     if syndd_labels.keys() & set(skip):
         raise ConfigError("syndd.labels and syndd.skip overlap")
-    quality = root.integer("jpeg_quality")
-    if quality > 100:
-        raise ConfigError("jpeg_quality must be in [1, 100]")
     syndd_root = syndd.path("root", path.parent)
     dad_root = dad.path("root", path.parent)
-    out_root = root.path("out_root", path.parent)
-    for source_root in (syndd_root, dad_root):
-        if out_root.is_relative_to(source_root) or source_root.is_relative_to(out_root):
-            raise ConfigError(f"out_root overlaps source directory {source_root}")
+    _check_output_root(out_root, (syndd_root, dad_root))
     return DataConfig(
-        syndd_root,
-        syndd.choice("view", "rear"),
-        _roi(syndd, "static"),
-        syndd_labels,
-        set(skip),
-        dad_root,
-        dad.choice("view", "front_IR"),
-        _roi(dad, "full"),
-        _labels(dad, str),
-        dad.number("fps", positive=True),
-        root.path("split_file", path.parent),
-        out_root,
-        root.number("sample_fps_train", maximum=1000, positive=True),
-        root.number("sample_fps_eval", maximum=1000, positive=True),
-        root.number("edge_trim_s"),
-        quality,
-        root.integer("workers"),
-        root.number("eof_tolerance_s")
-        if "eof_tolerance_s" in root.values
-        else DEFAULT_EOF_TOLERANCE_S,
-        load_face_roi_params(syndd, "face_roi", path.parent)
+        **settings,
+        syndd_root=syndd_root,
+        syndd_view=syndd.choice("view", "rear"),
+        syndd_roi=_roi(syndd, "static"),
+        syndd_labels=syndd_labels,
+        skip=set(skip),
+        dad_root=dad_root,
+        dad_view=dad.choice("view", "front_IR"),
+        dad_roi=_roi(dad, "full"),
+        dad_labels=_labels(dad, str),
+        dad_fps=dad.number("fps", positive=True),
+        split_file=root.path("split_file", path.parent),
+        face_roi=load_face_roi_params(syndd, "face_roi", path.parent)
         if roi_mode == "face_calibrated"
         else None,
+        syndd_nir_weights=_nir_weights(syndd),
+        dad_nir_weights=_nir_weights(dad),
     )
+
+
+def _check_output_root(out_root: Path, sources: Iterable[Path]) -> None:
+    for source_root in sources:
+        if out_root.is_relative_to(source_root) or source_root.is_relative_to(out_root):
+            raise ConfigError(f"out_root overlaps source directory {source_root}")
 
 
 def assign_splits(path: Path, drivers: Iterable[str]) -> dict[str, str]:
@@ -239,6 +356,7 @@ class VideoJob:
     jpeg_quality: int
     eof_tolerance_s: float = DEFAULT_EOF_TOLERANCE_S
     face_roi: FaceRoiParams | None = None
+    nir_weights: Channels | None = None
 
     def directory(self, kind: str) -> Path:
         return self.out_root / kind / self.split / self.recording.driver_id / self.recording.stem
@@ -275,7 +393,9 @@ def frame_requests(
         actual = index / native_fps
         segment = covering_segment(job.segments, actual)
         if kind == "streams" or (
-            segment and segment.start_s + trim <= actual < segment.end_s - trim
+            segment
+            and segment.label != "SKIP"
+            and segment.start_s + trim <= actual < segment.end_s - trim
         ):
             yield index, segment
 
@@ -310,6 +430,8 @@ def _extract(
             if not cap.isOpened():
                 raise OSError("cannot open video")
             fps = cap.get(cv2.CAP_PROP_FPS)
+            if not isfinite(fps) or fps <= 0:
+                fps = recording.fps
             frame_count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
             if not isfinite(frame_count) or frame_count < 1 or not isfinite(fps) or fps <= 0:
                 raise OSError("invalid video frame count or FPS")
@@ -334,7 +456,11 @@ def _extract(
                 _, frame = cap.retrieve()
             if frame is None or not frame.size:
                 raise OSError(f"unable to decode frame {index}")
-            gray = to_gray(frame)
+            gray = (
+                to_gray(frame)
+                if job.nir_weights is None
+                else rgb_to_nir_gray(frame, job.nir_weights)
+            )
             box = compute_roi(gray.shape, job.roi)
             crop = crop_and_resize(gray, box, 224, letterbox=job.roi.mode == "full")
             t_s = index / fps
@@ -370,6 +496,8 @@ def _fingerprint(job: VideoJob, kind: str) -> str:
         job.jpeg_quality,
         job.eof_tolerance_s,
     )
+    if job.nir_weights is not None:
+        values += (job.nir_weights,)
     return hashlib.sha256(repr(values).encode()).hexdigest()
 
 
@@ -465,6 +593,8 @@ def extract_video(job: VideoJob) -> VideoResult:
 def segment_rows(segments: Iterable[Segment], assignments: dict[str, str]) -> Iterator[dict]:
     for seg in segments:
         yield {
+            "source": seg.source,
+            "kind": seg.kind,
             "driver": seg.driver_id,
             "split": assignments[seg.driver_id],
             "video": str(seg.video_path),
@@ -507,7 +637,7 @@ class Counts:
 
 
 def write_stats(
-    cfg: DataConfig,
+    cfg: ExtractionConfig,
     assignments: dict[str, str],
     segments: list[Segment],
     manifests: dict[tuple[str, str], list[Path]],
@@ -520,6 +650,8 @@ def write_stats(
     calibration: list[dict] | None = None,
 ) -> Path:
     classes = (*CLASSES, "UNLABELLED")
+    if isinstance(cfg, EatSenseConfig):
+        classes = (*CLASSES, "SKIP", "UNLABELLED")
     per_split = {split: {label: Counts() for label in classes} for split in SPLITS}
     per_driver = {driver: {label: Counts() for label in classes} for driver in assignments}
     for seg in segments:
@@ -586,7 +718,7 @@ def write_stats(
         "",
         f"Run scope: {scope}",
         "",
-        "Frozen driver splits are disjoint. Unknown labels: 0.",
+        "Split groups are disjoint. Unknown labels: 0.",
         "",
         "## Counts by split and class",
         "",
@@ -679,20 +811,48 @@ def write_stats(
 
 
 def prepare(
-    cfg: DataConfig,
+    cfg: DataConfig | EatSenseConfig,
     logger: logging.Logger,
     only: str = "all",
     drivers: set[str] | None = None,
     limit_videos: int | None = None,
     dry_run: bool = False,
 ) -> Path:
-    inventories = (
-        syndd_segments(cfg.syndd_root, cfg.syndd_labels, cfg.skip, cfg.syndd_view),
-        dad_clips(cfg.dad_root, cfg.dad_labels, cfg.dad_fps, cfg.dad_view),
-    )
-    recordings = [rec for inv in inventories for rec in inv.recordings]
-    assignments = assign_splits(cfg.split_file, (rec.driver_id for rec in recordings))
-    logger.info("Frozen driver splits are disjoint; found zero unknown labels.")
+    cfg.out_root.mkdir(parents=True, exist_ok=True)
+    if isinstance(cfg, EatSenseConfig):
+        inventories = (
+            eatsense_segments(cfg.labels_dir, cfg.videos_dir, cfg.mapping),
+            eatsense_segments(cfg.test_labels_dir, cfg.test_videos_dir, cfg.mapping),
+        )
+        if missing := sorted(set().union(*(inv.missing for inv in inventories))):
+            raise FileNotFoundError("\n".join(missing))
+        assignments = eatsense_split(*inventories, seed=cfg.seed, val_fraction=cfg.val_fraction)
+        recordings = [rec for inv in inventories for rec in inv.recordings]
+        split_report = {
+            "seed": cfg.seed,
+            "val_fraction": cfg.val_fraction,
+            "date_groups": assignments,
+            "videos": {
+                rec.stem: {"split": assignments[rec.driver_id], "fps": rec.fps}
+                for rec in recordings
+            },
+        }
+        (cfg.out_root / "eatsense_split.json").write_text(
+            json.dumps(split_report, indent=2) + "\n", encoding="utf-8"
+        )
+        roi_settings = {"eatsense": (cfg.roi, cfg.face_roi, cfg.nir_weights)}
+    else:
+        inventories = (
+            syndd_segments(cfg.syndd_root, cfg.syndd_labels, cfg.skip, cfg.syndd_view),
+            dad_clips(cfg.dad_root, cfg.dad_labels, cfg.dad_fps, cfg.dad_view),
+        )
+        recordings = [rec for inv in inventories for rec in inv.recordings]
+        assignments = assign_splits(cfg.split_file, (rec.driver_id for rec in recordings))
+        roi_settings = {
+            "syndd": (cfg.syndd_roi, cfg.face_roi, cfg.syndd_nir_weights),
+            "dad": (cfg.dad_roi, None, cfg.dad_nir_weights),
+        }
+    logger.info("Split groups are disjoint; found zero unknown labels.")
     if drivers is not None:
         if unknown := drivers - assignments.keys():
             raise ValueError(
@@ -721,6 +881,7 @@ def prepare(
         split = assignments[rec.driver_id]
         kinds = tuple(kind for kind, target in outputs if split == target)
         if kinds:
+            roi, face_roi, nir_weights = roi_settings[rec.source]
             jobs.append(
                 VideoJob(
                     rec,
@@ -728,17 +889,17 @@ def prepare(
                     split,
                     kinds,
                     cfg.out_root,
-                    cfg.dad_roi if rec.source == "dad" else cfg.syndd_roi,
+                    roi,
                     cfg.sample_fps_train,
                     cfg.sample_fps_eval,
                     cfg.edge_trim_s,
                     cfg.jpeg_quality,
                     cfg.eof_tolerance_s,
-                    cfg.face_roi if rec.source == "syndd" else None,
+                    face_roi,
+                    nir_weights,
                 )
             )
 
-    cfg.out_root.mkdir(parents=True, exist_ok=True)
     hours = {"val": 0.0, "test": 0.0}
     failures = {}
     durations = {}
@@ -777,8 +938,13 @@ def prepare(
         write_csv(cfg.out_root / "roi_calibration.csv", ROI_FIELDS, calibrations)
     segments, warnings = _clip_segments(segments, durations)
     if not dry_run:
+        scoring_segments = segments
+        if isinstance(cfg, EatSenseConfig):
+            scoring_segments = segments + eatsense_events(segments, cfg.merge_gap_s)
         write_csv(
-            cfg.out_root / "segments.csv", SEGMENT_FIELDS, segment_rows(segments, assignments)
+            cfg.out_root / "segments.csv",
+            SEGMENT_FIELDS,
+            segment_rows(scoring_segments, assignments),
         )
     for (kind, split), part_paths in manifests.items():
         write_csv(

@@ -9,6 +9,7 @@ import torch
 from torch.utils.data import Dataset, get_worker_info
 
 from rtdms_eating import CLASSES
+from rtdms_eating.datasets.manifests import crop_path
 from rtdms_eating.datasets.preprocessing import Channels, normalize
 
 LABEL_IDS = {label: index for index, label in enumerate(CLASSES)}
@@ -97,7 +98,7 @@ class ManifestDataset(Dataset):
         return len(self.rows)
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, int]:
-        path = self.out_root / self.rows[index]["path"]
+        path = crop_path(self.rows[index], self.out_root)
         image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
         if image is None:
             raise OSError(f"Cannot read crop {path}")

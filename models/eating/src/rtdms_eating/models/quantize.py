@@ -18,6 +18,7 @@ from onnxruntime.quantization import (
 from onnxruntime.quantization.shape_inference import quant_pre_process
 
 from rtdms_eating import CLASSES
+from rtdms_eating.datasets.manifests import crop_path
 from rtdms_eating.datasets.preprocessing import normalize
 from rtdms_eating.inference.predictor import INPUT_NAME, OnnxPredictor
 from rtdms_eating.training.metrics import classification_metrics
@@ -37,7 +38,7 @@ def _read_crops(manifest: Path, root: Path, *, train: bool = False) -> list[Crop
                 raise ValueError(f"{manifest}:{reader.line_num}: calibration requires train rows")
             if row["label"] not in CLASSES or not row["path"]:
                 raise ValueError(f"{manifest}:{reader.line_num}: expected a labelled crop path")
-            rows.append((root / row["path"], row["label"]))
+            rows.append((crop_path(row, root), row["label"]))
     if not rows:
         raise ValueError(f"{manifest}: no labelled crops")
     return rows
