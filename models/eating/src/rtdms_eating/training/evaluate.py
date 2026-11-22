@@ -37,10 +37,10 @@ class _Predictor:
         self.model.load_state_dict(state["model"])
         self.model.to(self.device).eval()
 
-    def dataset(self, manifest: str | Path) -> ManifestDataset:
+    def dataset(self, manifest: str | Path, root: str | Path | None) -> ManifestDataset:
         return ManifestDataset(
             manifest,
-            self.cfg["data"]["out_root"],
+            root if root is not None else Path(manifest).parent,
             include_unlabelled=True,
             image_size=self.cfg["image_size"],
             mean=tuple(self.cfg["mean"]),
@@ -56,10 +56,16 @@ class _Predictor:
             yield probs
 
 
-def evaluate(checkpoint: str | Path, manifest: str | Path, out: str | Path | None = None) -> dict:
+def evaluate(
+    checkpoint: str | Path,
+    manifest: str | Path,
+    out: str | Path | None = None,
+    *,
+    root: str | Path | None = None,
+) -> dict:
     out = Path(out) if out is not None else Path(checkpoint).parent / f"eval_{Path(manifest).stem}"
     predictor = _Predictor(checkpoint, out)
-    dataset = predictor.dataset(manifest)
+    dataset = predictor.dataset(manifest, root)
     labelled = dataset.labels >= 0
     if not labelled.any():
         raise ValueError(f"{manifest}: no labelled frames to score")
@@ -120,6 +126,8 @@ def dump_probs(
     checkpoint: str | Path,
     manifests: str | Path | Sequence[str | Path],
     out: str | Path | None = None,
+    *,
+    root: str | Path | None = None,
 ) -> list[Path]:
     paths = [Path(manifests)] if isinstance(manifests, (str, Path)) else list(map(Path, manifests))
     if not paths or len({path.stem.casefold() for path in paths}) != len(paths):
@@ -129,7 +137,7 @@ def dump_probs(
     predictor = _Predictor(checkpoint, out)
     outputs = []
     for manifest in paths:
-        dataset = predictor.dataset(manifest)
+        dataset = predictor.dataset(manifest, root)
         output = out / ("probs.csv" if len(paths) == 1 else f"{manifest.stem}_probs.csv")
         temp = output.with_suffix(".tmp")
         rows = iter(dataset.rows)

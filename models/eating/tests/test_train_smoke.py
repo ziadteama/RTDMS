@@ -2,6 +2,7 @@ import csv
 import json
 from dataclasses import replace
 from pathlib import Path
+from shutil import copyfile
 
 import cv2
 import numpy as np
@@ -54,8 +55,15 @@ def test_train_resume_and_evaluation(tmp_path: Path, monkeypatch: pytest.MonkeyP
         (train_rows if split == "train" else val_rows).append(row)
     _write_manifest(train_path, train_rows)
     _write_manifest(val_path, val_rows)
-    streams = tmp_path / "streams_val.csv"
-    stream_rows = [*val_rows, val_rows[0] | {"label": "UNLABELLED", "t_s": "3.0"}]
+    external = tmp_path / "external"
+    (external / "streams").mkdir(parents=True)
+    streams = external / "streams_val.csv"
+    stream_rows = []
+    for row in val_rows:
+        crop = f"streams/{row['path']}"
+        copyfile(tmp_path / row["path"], external / crop)
+        stream_rows.append(row | {"path": crop})
+    stream_rows.append(stream_rows[0] | {"label": "UNLABELLED", "t_s": "3.0"})
     _write_manifest(streams, stream_rows)
     out = tmp_path / "run"
     cfg = replace(

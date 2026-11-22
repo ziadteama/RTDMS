@@ -28,9 +28,19 @@ def _manifest(root: Path, split: str, count: int, *, row_split: str | None = Non
 
 def test_static_quantization(tmp_path: Path, exported_model: Path) -> None:
     _manifest(tmp_path, "train", 18)
-    _manifest(tmp_path, "val", 6)
+    external = tmp_path / "external"
+    external.mkdir()
+    _manifest(external, "val", 6)
     out = tmp_path / "eating_int8.onnx"
-    report = quantize_model(exported_model, out, tmp_path, samples=16, limit=5, threads=1)
+    report = quantize_model(
+        exported_model,
+        out,
+        tmp_path,
+        manifest=external / "frames_val.csv",
+        samples=16,
+        limit=5,
+        threads=1,
+    )
     assert any(node.op_type == "QuantizeLinear" for node in onnx.load(out).graph.node)
     predictor = OnnxPredictor(out, threads=1)
     probs, _ = predictor.predict(np.zeros((3, 224, 224), dtype=np.float32))

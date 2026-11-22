@@ -19,6 +19,9 @@ def main() -> None:
     parser.add_argument(
         "--manifest", type=Path, help="Labelled evaluation CSV (default frames_val.csv)"
     )
+    parser.add_argument(
+        "--root", type=Path, help="Evaluation crop root (default: manifest directory)"
+    )
     parser.add_argument("--samples", type=int, default=300)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--threads", type=int, default=3)
@@ -30,6 +33,7 @@ def main() -> None:
         args.out,
         args.data_root,
         manifest=args.manifest,
+        root=args.root,
         samples=args.samples,
         seed=args.seed,
         method=CalibrationMethod[args.method],

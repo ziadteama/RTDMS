@@ -26,7 +26,8 @@ from rtdms_eating.training.metrics import classification_metrics
 Crop = tuple[Path, str]
 
 
-def _read_crops(manifest: Path, root: Path, *, train: bool = False) -> list[Crop]:
+def _read_crops(manifest: Path, root: Path | None = None, *, train: bool = False) -> list[Crop]:
+    root = root if root is not None else manifest.parent
     with manifest.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
         required = {"path", "label", "split"} if train else {"path", "label"}
@@ -89,6 +90,7 @@ def quantize_model(
     data_root: Path,
     *,
     manifest: Path | None = None,
+    root: Path | None = None,
     samples: int = 300,
     seed: int = 42,
     method: CalibrationMethod = CalibrationMethod.MinMax,
@@ -108,8 +110,8 @@ def quantize_model(
     evaluation = manifest if manifest is not None else data_root / "frames_val.csv"
     if evaluation.resolve() == train.resolve():
         raise ValueError("Evaluation must use a separate labelled manifest")
-    calibration = _stratified(_read_crops(train, data_root, train=True), samples, seed)
-    rows = _read_crops(evaluation, data_root)[:limit]
+    calibration = _stratified(_read_crops(train, train=True), samples, seed)
+    rows = _read_crops(evaluation, root)[:limit]
     calibration_info = {
         "format": "QDQ",
         "weight_type": "QInt8",
