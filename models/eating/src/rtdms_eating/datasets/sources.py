@@ -224,6 +224,8 @@ def dad_clips(root: Path, labels: dict[str, str], fps: float, view: str = "front
 
 
 EATSENSE_ID = r"\d{8}_\d{6}"
+EATSENSE_APPROACH = "move hand towards mouth"
+DEFAULT_APPROACH_WINDOW_S = 2.0
 EATSENSE_VIDEO = re.compile(
     rf"(?:({EATSENSE_ID})|out_rgb_\[({EATSENSE_ID})\])_anonymized\.mp4", re.IGNORECASE
 )
@@ -314,6 +316,7 @@ def _eatsense_runs(
     fps: float,
     mapping: dict[str, str],
     adjustments: Counter[str],
+    approach_window_s: float,
 ) -> list[Segment]:
     video_id = path.stem
     frames: dict[int, tuple[str, str]] = {}
@@ -366,7 +369,18 @@ def _eatsense_runs(
                 kind="run",
             )
         )
-    return runs
+    resolved = []
+    for index, run in enumerate(runs):
+        if run.label == "approach":
+            label = "SKIP"
+            if index + 1 < len(runs):
+                following = runs[index + 1]
+                action = following.source_label.partition(" | ")[0]
+                if following.start_s - run.end_s <= approach_window_s + 1e-9:
+                    label = {"eat it": "EATING", "drink": "DRINKING"}.get(action, "SKIP")
+            run = replace(run, label=label)
+        resolved.append(run)
+    return resolved
 
 
 def eatsense_segments(
@@ -374,6 +388,8 @@ def eatsense_segments(
     videos_dir: Path,
     mapping: dict[str, str],
     fps: float = 15,
+    *,
+    approach_window_s: float = DEFAULT_APPROACH_WINDOW_S,
 ) -> Inventory:
     """Read frame-level labels and collapse consecutive frames of each mapped class."""
     inventory = Inventory()
@@ -396,7 +412,12 @@ def eatsense_segments(
             inventory.missing.add(f"{videos_dir}: missing EatSense video {video_id}")
             # Validate labels even if the video has yet to be extracted.
             _eatsense_runs(
-                path, videos_dir / f"{video_id}_anonymized.mp4", fps, mapping, inventory.skipped
+                path,
+                videos_dir / f"{video_id}_anonymized.mp4",
+                fps,
+                mapping,
+                inventory.skipped,
+                approach_window_s,
             )
             continue
         native_fps = _video_fps(video, fps)
@@ -404,7 +425,7 @@ def eatsense_segments(
             Recording("eatsense", f"eatsense_{video_id[:8]}", video, "rgb", fps=native_fps)
         )
         inventory.segments.extend(
-            _eatsense_runs(path, video, native_fps, mapping, inventory.skipped)
+            _eatsense_runs(path, video, native_fps, mapping, inventory.skipped, approach_window_s)
         )
     return inventory
 

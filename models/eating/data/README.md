@@ -121,12 +121,17 @@ Vision Computing 137, 104762. [University of Edinburgh dataset](https://groups.i
   A blank Project uses the CSV filename. Duplicate frame rows that map to the same class
   retain the first action, and conflicting mapped classes raise an error.
   Preparation queries OpenCV `CAP_PROP_FPS` and falls back to 15 fps if unavailable.
-- The YAML lists every supported action. Hand-to-mouth and eat-it frames map to EATING,
-  drink maps to DRINKING, and food handling without a bite maps to NORMAL. Unknown actions
-  fail preparation. Chewing maps to `SKIP` because it is ambiguous with talking at frame
-  level. `SKIP` is omitted from labelled frame manifests and retained in whole streams.
-- The MediaPipe face calibrator sees ordinary luma and uses one whole-frame tile for the
-  640x480 input. The configurable static fallback covers the full frame by default.
+- The YAML maps `eat it` to EATING, `drink` to DRINKING and food handling without a bite
+  to NORMAL. `context_labels` marks `move hand towards mouth` as an approach. It inherits
+  the label of the immediately following run if that run is `eat it` or `drink` and starts
+  within `approach_window_s` of the approach's end (2 seconds by default). An intervening
+  labelled run or a longer gap makes the approach `SKIP`. Chewing also maps to `SKIP`
+  because it is ambiguous with talking at frame level. `SKIP` is omitted from labelled
+  frame manifests and retained in whole streams. Unknown actions fail preparation.
+- The MediaPipe face calibrator sees ordinary luma. The static fallback covers the full
+  frame by default. With `drop_fallback_videos: true`, v3 excludes fallback recordings
+  from extraction on all splits, including the official test set. The stats reports and
+  `roi_calibration.csv` list these recordings.
   Crop storage uses `color_to_gray: nir_red` with BGR weights [0.05, 0.25, 0.70].
   This is a deterministic approximation to NIR appearance from RGB. Training also uses `ir_sim`.
 - The EatSense segments manifest contains exact label runs (`kind=run`) and activity events

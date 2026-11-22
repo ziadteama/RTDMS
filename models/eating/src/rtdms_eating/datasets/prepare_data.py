@@ -31,6 +31,8 @@ from rtdms_eating.datasets.preprocessing import (
 )
 from rtdms_eating.datasets.sources import (
     CLASSES,
+    DEFAULT_APPROACH_WINDOW_S,
+    EATSENSE_APPROACH,
     EBDD_LABELS,
     Inventory,
     Recording,
@@ -79,6 +81,7 @@ ROI_FIELDS = [
     "face_h_px",
     "crop_side_px",
     "fallback_used",
+    "dropped",
 ]
 MANIFESTS = {
     "train": (("frames", "train"), ("frames", "val")),
@@ -86,6 +89,7 @@ MANIFESTS = {
 }
 EPS = 1e-9
 DEFAULT_EOF_TOLERANCE_S = 2.0
+FALLBACK_DROP_REASON = "dropped: face calibration fallback"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -129,6 +133,8 @@ class EatSenseConfig(ExtractionConfig):
     seed: int
     val_fraction: float
     merge_gap_s: float
+    approach_window_s: float = DEFAULT_APPROACH_WINDOW_S
+    drop_fallback_videos: bool = False
 
 
 @dataclass(frozen=True)
@@ -238,7 +244,8 @@ def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig:
         eat = root.section(
             "eatsense",
             "labels_dir videos_dir test_labels_dir test_videos_dir mapping face_roi seed val_fraction",
-            "color_to_gray weights roi merge_gap_s",
+            "color_to_gray weights roi merge_gap_s context_labels approach_window_s "
+            "drop_fallback_videos",
         )
         directories = {
             key: eat.path(key, path.parent)
@@ -258,6 +265,15 @@ def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig:
                 if action in mapping:
                     raise ConfigError(f"EatSense Action appears more than once: {action!r}")
                 mapping[action] = label
+        context_labels = eat.values.get("context_labels", {})
+        if context_labels not in ({}, {EATSENSE_APPROACH: "approach"}):
+            raise ConfigError(
+                f"{eat.field('context_labels')}: expected {EATSENSE_APPROACH!r}: approach"
+            )
+        if context_labels:
+            if EATSENSE_APPROACH in mapping:
+                raise ConfigError(f"EatSense Action appears more than once: {EATSENSE_APPROACH!r}")
+            mapping.update(context_labels)
         fraction = eat.number("val_fraction", maximum=1, positive=True)
         if fraction == 1:
             raise ConfigError("eatsense.val_fraction must be below 1")
@@ -278,6 +294,11 @@ def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig:
             seed=eat.integer("seed", minimum=0),
             val_fraction=fraction,
             merge_gap_s=eat.number("merge_gap_s") if "merge_gap_s" in eat.values else 3.0,
+            approach_window_s=eat.number("approach_window_s")
+            if "approach_window_s" in eat.values
+            else DEFAULT_APPROACH_WINDOW_S,
+            drop_fallback_videos="drop_fallback_videos" in eat.values
+            and eat.boolean("drop_fallback_videos"),
         )
     if missing := legacy - root.values.keys():
         raise ConfigError(f"{path}: missing keys {', '.join(sorted(missing))}")
@@ -396,6 +417,7 @@ class VideoJob:
     eof_tolerance_s: float = DEFAULT_EOF_TOLERANCE_S
     face_roi: FaceRoiParams | None = None
     nir_weights: Channels | None = None
+    drop_fallback_videos: bool = False
 
     def directory(self, kind: str) -> Path:
         return self.out_root / kind / self.split / self.recording.driver_id / self.recording.stem
@@ -560,6 +582,7 @@ def calibrate_video(job: VideoJob, params: FaceRoiParams) -> tuple[VideoJob, dic
         "face_h_px": result.median_face[3] if result.median_face is not None else None,
         "crop_side_px": side,
         "fallback_used": not result.ok,
+        "dropped": job.drop_fallback_videos and not result.ok,
     }
     return job, row
 
@@ -569,6 +592,8 @@ def extract_video(job: VideoJob) -> VideoResult:
     if job.face_roi is not None:
         cv2.setNumThreads(1)
         job, calibration = calibrate_video(job, job.face_roi)
+        if calibration["dropped"]:
+            return VideoResult({}, calibration=calibration)
     manifests = {}
     pending = []
     duration = 0.0
@@ -813,10 +838,12 @@ def write_stats(
         lines.extend(f"- {value}" for value in values)
     if calibration is not None:
         fallbacks = sum(row["fallback_used"] for row in calibration)
+        dropped = {row["video"]: FALLBACK_DROP_REASON for row in calibration if row["dropped"]}
         crop_sides = {}
         stats["roi_calibration"] = {
             "recordings": len(calibration),
             "static_fallbacks": fallbacks,
+            "dropped_videos": dropped,
             "crop_side_px": crop_sides,
         }
         lines += [
@@ -825,6 +852,7 @@ def write_stats(
             "",
             f"Static fallbacks: {fallbacks}/{len(calibration)}",
         ]
+        lines.extend(f"- {video}: {reason}" for video, reason in dropped.items())
         for fallback, label in ((False, "Calibrated"), (True, "Fallback")):
             sides = [
                 row["crop_side_px"]
@@ -860,8 +888,15 @@ def prepare(
     cfg.out_root.mkdir(parents=True, exist_ok=True)
     if isinstance(cfg, EatSenseConfig):
         inventories = (
-            eatsense_segments(cfg.labels_dir, cfg.videos_dir, cfg.mapping),
-            eatsense_segments(cfg.test_labels_dir, cfg.test_videos_dir, cfg.mapping),
+            eatsense_segments(
+                cfg.labels_dir, cfg.videos_dir, cfg.mapping, approach_window_s=cfg.approach_window_s
+            ),
+            eatsense_segments(
+                cfg.test_labels_dir,
+                cfg.test_videos_dir,
+                cfg.mapping,
+                approach_window_s=cfg.approach_window_s,
+            ),
         )
         if missing := sorted(set().union(*(inv.missing for inv in inventories))):
             raise FileNotFoundError("\n".join(missing))
@@ -956,6 +991,8 @@ def prepare(
                     cfg.eof_tolerance_s,
                     face_roi,
                     nir_weights,
+                    drop_fallback_videos=isinstance(cfg, EatSenseConfig)
+                    and cfg.drop_fallback_videos,
                 )
             )
 
@@ -964,6 +1001,7 @@ def prepare(
     durations = {}
     truncated_tails = {}
     calibrations = []
+    dropped_videos = set()
     with ExitStack() as stack:
         results = map(extract_video, jobs)
         if jobs and cfg.workers > 1:
@@ -973,6 +1011,10 @@ def prepare(
             video = job.recording.path
             if result.calibration is not None:
                 calibrations.append(result.calibration)
+                if result.calibration["dropped"]:
+                    dropped_videos.add(video)
+                    logger.warning("%s: %s", video, FALLBACK_DROP_REASON)
+                    continue
             for kind, manifest in result.manifests.items():
                 manifests[kind, job.split].append(manifest)
             if result.manifests:
@@ -995,7 +1037,9 @@ def prepare(
     report_roi = cfg.face_roi is not None and bool(outputs)
     if report_roi:
         write_csv(cfg.out_root / "roi_calibration.csv", ROI_FIELDS, calibrations)
-    segments, warnings = _clip_segments(segments, durations)
+    segments, warnings = _clip_segments(
+        [seg for seg in segments if seg.video_path not in dropped_videos], durations
+    )
     if not dry_run:
         scoring_segments = segments
         if isinstance(cfg, EatSenseConfig):

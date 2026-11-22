@@ -8,8 +8,8 @@ import cv2
 import numpy as np
 import pytest
 
-from rtdms_eating.datasets import sources
-from rtdms_eating.datasets.face_roi import search_tiles
+from rtdms_eating.datasets import prepare_data, sources
+from rtdms_eating.datasets.face_roi import FaceRoiResult, search_tiles
 from rtdms_eating.datasets.prepare_data import (
     VideoJob,
     frame_requests,
@@ -89,6 +89,7 @@ def test_eatsense_parse_runs_events_and_skip(tmp_path: Path, monkeypatch) -> Non
     runs = tuple(seg for seg in inv.segments if seg.video_path == video)
     assert [seg.label for seg in runs] == [
         "EATING",
+        "EATING",
         "SKIP",
         "EATING",
         "EATING",
@@ -96,8 +97,12 @@ def test_eatsense_parse_runs_events_and_skip(tmp_path: Path, monkeypatch) -> Non
         "DRINKING",
         "DRINKING",
     ]
-    assert [seg.start_s for seg in runs] == pytest.approx([i / 15 for i in (0, 2, 3, 7, 8, 10, 12)])
-    assert [seg.end_s for seg in runs] == pytest.approx([i / 15 for i in (2, 3, 4, 8, 10, 11, 13)])
+    assert [seg.start_s for seg in runs] == pytest.approx(
+        [i / 15 for i in (0, 1, 2, 3, 7, 8, 10, 12)]
+    )
+    assert [seg.end_s for seg in runs] == pytest.approx(
+        [i / 15 for i in (1, 2, 3, 4, 8, 10, 11, 13)]
+    )
     assert inv.segments[-1].end_s == 1 / 20
     events = sources.eatsense_events(list(runs), merge_gap_s=1 / 15)
     assert [(seg.label, round(seg.start_s * 15), round(seg.end_s * 15)) for seg in events] == [
@@ -120,16 +125,86 @@ def test_eatsense_parse_runs_events_and_skip(tmp_path: Path, monkeypatch) -> Non
         sources.eatsense_segments(labels, videos, cfg.mapping)
 
 
-def test_eatsense_prepare_date_split(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(sources, "_video_fps", lambda path, fallback: 15)
-    cfg = replace(
+@pytest.fixture
+def eatsense_config(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(sources, "_video_fps", lambda path, fallback: fallback)
+    return replace(
         load_data_config(CONFIG),
         labels_dir=tmp_path / "labels",
         videos_dir=tmp_path / "videos",
         test_labels_dir=tmp_path / "test_labels",
         test_videos_dir=tmp_path / "test_videos",
         out_root=tmp_path / "out",
+        workers=1,
     )
+
+
+@pytest.mark.parametrize(
+    ("following", "window", "expected"),
+    [
+        ([(17, "eat it")], 1.0, ["EATING"]),
+        ([(17, "drink")], 1.0, ["DRINKING"]),
+        ([(17, "drink")], 0.9, ["SKIP"]),
+        ([(2, "other"), (3, "eat it")], 2.0, ["SKIP"]),
+        ([(2, "chewing"), (3, "drink")], 2.0, ["SKIP"]),
+        ([(2, "move hand away from mouth"), (3, "eat it")], 2.0, ["SKIP"]),
+        ([(3, sources.EATSENSE_APPROACH), (4, "drink")], 2.0, ["SKIP", "DRINKING"]),
+        ([], 2.0, ["SKIP"]),
+    ],
+)
+def test_eatsense_approach_context(eatsense_config, following, window, expected) -> None:
+    cfg = eatsense_config
+    approach = sources.EATSENSE_APPROACH
+    _example(
+        cfg.labels_dir,
+        cfg.videos_dir,
+        "20210518_230219",
+        [(0, approach), (1, approach), *following],
+    )
+    runs = sources.eatsense_segments(
+        cfg.labels_dir, cfg.videos_dir, cfg.mapping, approach_window_s=window
+    ).segments
+    assert [run.label for run in runs if run.source_label == approach] == expected
+    if expected[-1] in ("EATING", "DRINKING"):
+        (event,) = sources.eatsense_events(runs)
+        assert event.label == expected[-1]
+        assert event.start_s == (3 / 15 if len(expected) == 2 else 0)
+
+
+def test_eatsense_drops_fallback_videos(eatsense_config, monkeypatch) -> None:
+    cfg = eatsense_config
+    videos = [
+        _example(cfg.labels_dir, cfg.videos_dir, f"202105{day:02d}_000000", [(0, "eat it")])
+        for day in (1, 2)
+    ]
+    videos.append(
+        _example(cfg.test_labels_dir, cfg.test_videos_dir, "20240118_000000", [(0, "drink")])
+    )
+
+    def no_frames(path, count):
+        yield from ()
+
+    def calibration_failed(frames, params):
+        return FaceRoiResult(None, 8, 0, None, None, False, "too_few_detections", (96, 128))
+
+    monkeypatch.setattr(prepare_data, "sample_video", no_frames)
+    monkeypatch.setattr(prepare_data, "calibrate_face_roi", calibration_failed)
+    stats_path = prepare(cfg, logging.getLogger(__name__))
+    expected = {str(video): "dropped: face calibration fallback" for video in videos}
+    stats = json.loads((cfg.out_root / "stats.json").read_text(encoding="utf-8"))
+    assert stats["roi_calibration"]["dropped_videos"] == expected
+    assert stats_path.read_text(encoding="utf-8").count("dropped: face calibration fallback") == 3
+    rows = list(read_csv(cfg.out_root / "roi_calibration.csv"))
+    assert {row["video"] for row in rows} == expected.keys()
+    assert all(row["dropped"] == row["fallback_used"] == "True" for row in rows)
+    for name in ("frames_train", "frames_val", "streams_val", "streams_test", "segments"):
+        assert not list(read_csv(cfg.out_root / f"{name}.csv"))
+    assert not (cfg.out_root / "frames").exists()
+    assert not (cfg.out_root / "streams").exists()
+
+
+def test_eatsense_prepare_date_split(eatsense_config) -> None:
+    cfg = eatsense_config
     for day in range(1, 6):
         for video in range(2):
             _example(

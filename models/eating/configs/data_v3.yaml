@@ -1,11 +1,11 @@
-# Extract EatSense only. Merge with the existing v2 manifests after preparation.
+﻿# Extract EatSense only. Merge with the existing v2 manifests after preparation.
 eatsense:
   labels_dir: 'D:\rtdms-data\raw\eatsense\x_labels\True3D'
   videos_dir: 'D:\rtdms-data\raw\eatsense\x_videos'
   test_labels_dir: 'D:\rtdms-data\raw\eatsense\x_testset\testset\True3D'
   test_videos_dir: 'D:\rtdms-data\raw\eatsense\x_testset\testset\deepfaked'
   mapping:
-    EATING: [eat it, move hand towards mouth]
+    EATING: [eat it]
     DRINKING: [drink]
     SKIP: [chewing]
     NORMAL:
@@ -21,6 +21,11 @@ eatsense:
       - pick up a cup/glass
       - put one tool back
       - pick up tools with both hands
+  context_labels: {"move hand towards mouth": approach}
+  # Use the next labelled run if it is eat it or drink and starts within this gap.
+  # Otherwise the approach is SKIP.
+  approach_window_s: 2.0
+  drop_fallback_videos: true  # Applies to development and official test extraction.
   seed: 42
   val_fraction: 0.2
   merge_gap_s: 3.0
@@ -32,7 +37,7 @@ eatsense:
     sample_frames: 40
     k_side: 2.8
     k_top: 0.6
-    tile_px: 640
+    tile_px: 192  # measured: 640 -> 0/6 videos calibrated, 192 -> 5/6 (EatSense faces are small)
     min_detections: 8
     search_box: [0, 0, 1, 1]
     max_spread: 0.5
