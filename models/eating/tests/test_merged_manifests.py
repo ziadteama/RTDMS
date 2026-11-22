@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_merge_and_load_crops(tmp_path: Path) -> None:
     script = runpy.run_path(str(ROOT / "scripts" / "merge_manifests.py"))
-    old, new, merged = (tmp_path / name for name in ("v2", "v3", "v3_merged"))
-    entries = ((old, "syndd", 24), (new, "eatsense", 220))
+    old, new, ebdd, merged = (tmp_path / name for name in ("v2", "v3", "v3_ebdd", "v3_merged"))
+    entries = ((old, "syndd", 24), (new, "eatsense", 220), (ebdd, "ebdd", 120))
     for root, source, pixel in entries:
         root.mkdir()
         assert cv2.imwrite(str(root / "crop.png"), np.full((224, 224), pixel, dtype=np.uint8))
@@ -27,10 +27,10 @@ def test_merge_and_load_crops(tmp_path: Path) -> None:
             if name == "segments" and root == old:
                 fields = [field for field in fields if field not in ("source", "kind")]
             write_csv(root / f"{name}.csv", fields, [{key: row.get(key, "") for key in fields}])
-    script["merge_manifests"]([old, new], merged)
+    script["merge_manifests"]([old, new, ebdd], merged)
     dataset = ManifestDataset(merged / "frames_train.csv", merged)
     legacy = ManifestDataset(old / "frames_train.csv", old)
-    assert len(dataset) == 2
+    assert len(dataset) == 3
     for i, (root, source, pixel) in enumerate(entries):
         image, label = dataset[i]
         assert dataset.rows[i]["source"] == source
@@ -38,7 +38,11 @@ def test_merge_and_load_crops(tmp_path: Path) -> None:
         assert image[0].mean().item() == pytest.approx((pixel / 255 - 0.485) / 0.229)
         assert label == 1
     assert legacy[0][0].equal(dataset[0][0])
-    assert [row["source"] for row in read_csv(merged / "segments.csv")] == ["syndd", "eatsense"]
+    assert [row["source"] for row in read_csv(merged / "segments.csv")] == [
+        "syndd",
+        "eatsense",
+        "ebdd",
+    ]
 
 
 def test_source_class_balanced_weights() -> None:

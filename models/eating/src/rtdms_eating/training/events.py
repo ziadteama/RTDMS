@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from itertools import product
 from math import isfinite
 from pathlib import Path
+from statistics import mean
 from typing import Any
 
 import numpy as np
@@ -81,11 +82,13 @@ def load_probs(
     }
 
 
-def load_segments(path: str | Path, split: str) -> list[Segment]:
+def load_segments(path: str | Path, split: str, *, source: str | None = None) -> list[Segment]:
     segments = []
     with Path(path).open(encoding="utf-8-sig", newline="") as file:
         for row in csv.DictReader(file):
             if row["split"] != split:
+                continue
+            if source is not None and row["source"] != source:
                 continue
             start, end = float(row["start_s"]), float(row["end_s"])
             if not (isfinite(start) and isfinite(end) and start <= end):
@@ -104,8 +107,10 @@ def load_segments(path: str | Path, split: str) -> list[Segment]:
     return segments
 
 
-def replay(stream: Stream, params: FilterParams) -> tuple[list[Interval], float]:
-    """Close each state at the next transition or the last sample timestamp."""
+def replay(
+    stream: Stream, params: FilterParams, *, end_s: float | None = None
+) -> tuple[list[Interval], float]:
+    """Close the final state at the supplied video end or last sample timestamp."""
     filt = TemporalFilter(params)
     intervals: list[Interval] = []
     uncertain = 0.0
@@ -122,6 +127,10 @@ def replay(stream: Stream, params: FilterParams) -> tuple[list[Interval], float]
         else:
             peak = max(peak, output.confidence)
         last = t
+    if end_s is not None:
+        if end_s < last:
+            raise ValueError("video end precedes the last probability timestamp")
+        last = end_s
     if state in CLASSES:
         intervals.append(Interval(state, start, last, peak))
     elif state == "UNCERTAIN":
@@ -280,6 +289,116 @@ def score(
     return result
 
 
+def _summarize_ebdd(videos: Sequence[tuple[Segment, int, float]], enabled: bool) -> dict[str, Any]:
+    eating = [
+        (count, seconds / (seg.end - seg.start))
+        for seg, count, seconds in videos
+        if seg.label == "EATING"
+    ]
+    negative_seconds = sum(seg.end - seg.start for seg, _, _ in videos if seg.label == "NORMAL")
+    false_alarms = sum(count for seg, count, _ in videos if seg.label == "NORMAL")
+    caught = sum(count > 0 for count, _ in eating)
+    return {
+        "status": "enabled" if enabled else "disabled",
+        "videos": len(videos),
+        "eating_videos": len(eating),
+        "caught": caught if enabled else None,
+        "recall": _ratio(caught, len(eating)) if enabled else None,
+        "mean_eating_fraction": mean(fraction for _, fraction in eating)
+        if enabled and eating
+        else None,
+        "false_alarms": false_alarms if enabled else None,
+        "non_eating_seconds": negative_seconds,
+        "fa_per_hour": _ratio(3600 * false_alarms, negative_seconds) if enabled else None,
+    }
+
+
+def score_ebdd(
+    streams: Streams, segments: Sequence[Segment], params: FilterParams
+) -> dict[str, Any]:
+    """Score one label per EBDD video, with whole-video exposure time."""
+    indexed = _index(segments)
+    if not streams or streams.keys() != indexed.keys():
+        missing = sorted(indexed.keys() - streams.keys())
+        extra = sorted(streams.keys() - indexed.keys())
+        raise ValueError(
+            f"EBDD streams must match labelled videos (missing={missing}, extra={extra})"
+        )
+    enabled = "EATING" in params.enabled_activities
+    videos = []
+    for key, stream in streams.items():
+        annotations = indexed[key]
+        if len(annotations) != 1:
+            raise ValueError(f"{key}: expected one EBDD whole-video segment")
+        (seg,) = annotations
+        if (
+            seg.kind != "segment"
+            or seg.label not in ("EATING", "NORMAL")
+            or seg.start != 0
+            or not isfinite(seg.end)
+            or seg.end <= 0
+        ):
+            raise ValueError(f"{key}: invalid EBDD whole-video segment")
+        if stream.source != "ebdd" or not stream.frames:
+            raise ValueError(f"{key}: expected a nonempty EBDD stream")
+        intervals, _ = replay(stream, params, end_s=seg.end)
+        eating = [i for i in intervals if i.label == "EATING"]
+        videos.append((seg, len(eating), sum(i.end - i.start for i in eating)))
+
+    report = _summarize_ebdd(videos, enabled)
+    for name, attr in (("per_driver", "driver"), ("per_label", "source_label")):
+        groups = defaultdict(list)
+        for video in videos:
+            groups[getattr(video[0], attr)].append(video)
+        report[name] = {
+            group: _summarize_ebdd(rows, enabled) for group, rows in sorted(groups.items())
+        }
+    return report
+
+
+def _validate_grid(grid: Mapping[str, Sequence[float]], defaults: Mapping[str, float]) -> None:
+    if not grid or grid.keys() - defaults.keys():
+        raise ValueError(f"grid must use keys from {', '.join(defaults)}")
+    for key, values in grid.items():
+        if (
+            not isinstance(values, (list, tuple))
+            or not values
+            or any(type(value) not in (float, int) or not isfinite(value) for value in values)
+        ):
+            raise ValueError(f"{key}: expected a nonempty list of finite numbers")
+
+
+def sweep_ebdd(
+    streams: Streams,
+    segments: Sequence[Segment],
+    grid: Mapping[str, Sequence[float]],
+    *,
+    base: FilterParams,
+    split: str,
+) -> list[dict[str, Any]]:
+    if split != "val":
+        raise ValueError("EBDD sweeps are allowed only on the val split")
+    defaults = {"enter_EATING": base.enter["EATING"], "min_on_s": base.min_on_s}
+    _validate_grid(grid, defaults)
+    rows = []
+    for enter, min_on in product(*(grid.get(key, [value]) for key, value in defaults.items())):
+        params = replace(base, enter={**base.enter, "EATING": enter}, min_on_s=min_on)
+        metrics = score_ebdd(streams, segments, params)
+        rows.append(
+            {
+                "enter_EATING": enter,
+                "min_on_s": min_on,
+                "EATING_recall": metrics["recall"],
+                "EATING_fa_per_hour": metrics["fa_per_hour"],
+                "caught": metrics["caught"],
+                "eating_videos": metrics["eating_videos"],
+                "mean_eating_fraction": metrics["mean_eating_fraction"],
+                "false_alarms": metrics["false_alarms"],
+            }
+        )
+    return rows
+
+
 def sweep(
     probs: Streams,
     segments: Sequence[Segment],
@@ -298,15 +417,7 @@ def sweep(
         "min_on_s": base.min_on_s,
         "ema_tau_s": base.ema_tau_s,
     }
-    if not grid or grid.keys() - defaults.keys():
-        raise ValueError(f"grid must use keys from {', '.join(defaults)}")
-    for key, values in grid.items():
-        if (
-            not isinstance(values, (list, tuple))
-            or not values
-            or any(type(value) not in (float, int) or not isfinite(value) for value in values)
-        ):
-            raise ValueError(f"{key}: expected a nonempty list of finite numbers")
+    _validate_grid(grid, defaults)
     indexed = _index(segments)
     rows = []
     for eating, drinking, min_on, tau in product(

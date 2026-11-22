@@ -1,0 +1,34 @@
+ebdd:
+  root: 'D:\rtdms-data\raw\ebdd\x\EBDD_Video_Database'
+  labels:
+    ATTENTIVE: NORMAL
+    CELL_PHONE: NORMAL
+    PHONE: NORMAL
+    EATING: EATING
+    TEXT: NORMAL
+    UNATTENTIVE: NORMAL
+  seed: 42
+  use_for_train: false
+  color_to_gray: nir_red
+  face_roi:
+    backend: mediapipe
+    model_path: ../../face/models/face_landmarker.task
+    sample_frames: 40
+    k_side: 2.8
+    k_top: 0.6
+    tile_px: 640
+    min_detections: 8
+    search_box: [0, 0, 1, 1]
+    max_spread: 0.5
+  roi:
+    mode: static
+    box: [0, 0, 1, 1]
+    margin: 0
+    square: false
+out_root: 'D:\rtdms-data\eating\v3_ebdd'
+sample_fps_train: 5
+sample_fps_eval: 10
+edge_trim_s: 0
+eof_tolerance_s: 2.0
+jpeg_quality: 95
+workers: 6

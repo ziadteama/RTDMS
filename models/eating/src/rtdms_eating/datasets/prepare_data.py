@@ -31,6 +31,7 @@ from rtdms_eating.datasets.preprocessing import (
 )
 from rtdms_eating.datasets.sources import (
     CLASSES,
+    EBDD_LABELS,
     Inventory,
     Recording,
     Segment,
@@ -38,6 +39,8 @@ from rtdms_eating.datasets.sources import (
     eatsense_events,
     eatsense_segments,
     eatsense_split,
+    ebdd_recordings,
+    ebdd_split,
     syndd_segments,
 )
 
@@ -128,6 +131,16 @@ class EatSenseConfig(ExtractionConfig):
     merge_gap_s: float
 
 
+@dataclass(frozen=True)
+class EbddConfig(ExtractionConfig):
+    root: Path
+    labels: dict[str, str]
+    roi: RoiConfig
+    nir_weights: Channels | None
+    seed: int
+    use_for_train: bool
+
+
 def _nir_weights(section: _Section) -> Channels | None:
     mode = (
         section.choice("color_to_gray", "luma", "nir_red")
@@ -170,12 +183,12 @@ def _roi(section: _Section, mode: str) -> RoiConfig:
     return RoiConfig(mode, (x0, y0, x1, y1), roi.number("margin"), roi.boolean("square"))
 
 
-def load_data_config(path: Path) -> DataConfig | EatSenseConfig:
+def load_data_config(path: Path) -> DataConfig | EatSenseConfig | EbddConfig:
     path = path.resolve()
     root = _read(
         path,
         "out_root sample_fps_train sample_fps_eval edge_trim_s jpeg_quality workers",
-        "syndd dad split_file eatsense eof_tolerance_s",
+        "syndd dad split_file eatsense ebdd eof_tolerance_s",
     )
     out_root = root.path("out_root", path.parent)
     quality = root.integer("jpeg_quality")
@@ -193,6 +206,32 @@ def load_data_config(path: Path) -> DataConfig | EatSenseConfig:
         else DEFAULT_EOF_TOLERANCE_S,
     }
     legacy = {"syndd", "dad", "split_file"}
+    if "ebdd" in root.values:
+        if (legacy | {"eatsense"}) & root.values.keys():
+            raise ConfigError("Use an EBDD-only extraction config and merge its manifests")
+        ebdd = root.section(
+            "ebdd", "root labels roi face_roi seed", "color_to_gray weights use_for_train"
+        )
+        input_root = ebdd.path("root", path.parent)
+        _check_output_root(out_root, (input_root,))
+        labels = _labels(ebdd, str)
+        expected = {label: "EATING" if label == "EATING" else "NORMAL" for label in EBDD_LABELS}
+        if labels != expected:
+            raise ConfigError(
+                "ebdd.labels must map EATING to EATING and all other EBDD labels to NORMAL"
+            )
+        return EbddConfig(
+            **settings,
+            root=input_root,
+            labels=labels,
+            roi=_roi(ebdd, "static"),
+            face_roi=load_face_roi_params(ebdd, "face_roi", path.parent),
+            nir_weights=_nir_weights(ebdd),
+            seed=ebdd.integer("seed", minimum=0),
+            use_for_train=ebdd.boolean("use_for_train")
+            if "use_for_train" in ebdd.values
+            else False,
+        )
     if "eatsense" in root.values:
         if legacy & root.values.keys():
             raise ConfigError("Use an EatSense-only extraction config and merge its manifests")
@@ -811,7 +850,7 @@ def write_stats(
 
 
 def prepare(
-    cfg: DataConfig | EatSenseConfig,
+    cfg: DataConfig | EatSenseConfig | EbddConfig,
     logger: logging.Logger,
     only: str = "all",
     drivers: set[str] | None = None,
@@ -841,6 +880,12 @@ def prepare(
             json.dumps(split_report, indent=2) + "\n", encoding="utf-8"
         )
         roi_settings = {"eatsense": (cfg.roi, cfg.face_roi, cfg.nir_weights)}
+    elif isinstance(cfg, EbddConfig):
+        inventory = ebdd_recordings(cfg.root, cfg.labels)
+        inventories = (inventory,)
+        recordings = inventory.recordings
+        assignments = ebdd_split((rec.driver_id for rec in recordings), seed=cfg.seed)
+        roi_settings = {"ebdd": (cfg.roi, cfg.face_roi, cfg.nir_weights)}
     else:
         inventories = (
             syndd_segments(cfg.syndd_root, cfg.syndd_labels, cfg.skip, cfg.syndd_view),
@@ -876,10 +921,24 @@ def prepare(
         else (MANIFESTS["train"] + MANIFESTS["eval"] if only == "all" else MANIFESTS[only])
     )
     manifests: dict[tuple[str, str], list[Path]] = {output: [] for output in outputs}
+    if isinstance(cfg, EbddConfig) and outputs:
+        # Refresh empty frame manifests too, so eval-only runs cannot expose stale training rows.
+        manifests.setdefault(("frames", "val"), [])
+        if not cfg.use_for_train:
+            manifests.setdefault(("frames", "train"), [])
     jobs = []
     for rec in recordings:
         split = assignments[rec.driver_id]
-        kinds = tuple(kind for kind, target in outputs if split == target)
+        kinds = tuple(
+            kind
+            for kind, target in outputs
+            if split == target
+            and (
+                not isinstance(cfg, EbddConfig)
+                or kind == "streams"
+                or (split == "train" and cfg.use_for_train)
+            )
+        )
         if kinds:
             roi, face_roi, nir_weights = roi_settings[rec.source]
             jobs.append(

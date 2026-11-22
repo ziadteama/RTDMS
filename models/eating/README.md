@@ -106,6 +106,7 @@ full filter setting separately for each class, maximizing recall within `--fa-bu
 | WP8 face-calibrated ROI and temporal GRU | V2 frame model and out-of-fold GRU selected |
 | WP9a product configuration | Frozen for DRINKING. EATING disabled pending real eating data. GRU export and one-time test scoring pending. [Evidence](docs/EVIDENCE.md) |
 | WP10a EatSense and source-class sampling | Implemented. Real-data extraction, training and event validation pending. |
+| WP10b EBDD real-food evaluation | Importer and whole-video scorer implemented. Extraction and model evaluation pending. |
 
 ## WP10a EatSense
 
@@ -144,6 +145,56 @@ $run = 'runs/mnv3_v3'
 foreach ($source in 'eatsense', 'syndd') {
     & $python scripts/score_events.py --probs "$run/eval_streams_val/probs.csv" --segments "$merged/segments.csv" --split val --source $source --config "$run/inference_score.yaml" --out "$run/events_val_$source"
 }
+```
+
+## WP10b EBDD real-food evaluation
+
+Run from `models/eating` in the training environment. EBDD has one label per video.
+The test drivers are AKKAS, EHSAN, RIPON and TASHRIF. Seed 42 picks two validation
+drivers from the other nine, leaving seven for optional training.
+
+```powershell
+$python = 'C:\Users\youss\venvs\rtdms-train\Scripts\python.exe'
+$eating = 'D:\rtdms-data\eating'
+$ebdd = "$eating\v3_ebdd"
+$frame = 'runs/mnv3_v2/best.pt'
+$run = 'runs/ebdd_v2'
+& $python -m pytest -q tests/test_ebdd.py tests/test_events.py tests/test_merged_manifests.py
+& $python scripts/prepare_data.py --config configs/data_ebdd.yaml --only all
+& $python scripts/evaluate.py --checkpoint $frame --manifest "$ebdd/streams_val.csv" --dump-probs --out "$run/val_probs"
+$grid = '{enter_EATING: [0.5, 0.6, 0.7], min_on_s: [0.2, 0.4, 0.6]}'
+& $python scripts/score_ebdd.py --probs "$run/val_probs/probs.csv" --segments "$ebdd/segments.csv" --split val --config configs/inference.yaml --force-enable EATING --sweep $grid --fa-budget 5 --out "$run/val"
+```
+
+Check `stats.json` for extraction failures and `roi_calibration.csv` for full-frame
+fallbacks. Validation and test streams contain every video from their drivers at 10 fps.
+The example dumps frame-model probabilities and replays the configured temporal filter.
+`--force-enable EATING` adds EATING to the config's enabled activities for diagnosis.
+
+The scorer reports videos caught, the mean fraction of each eating video spent in the
+EATING state, and false alarms per hour of non-eating video. It writes `ebdd_events.json`
+and `ebdd_events.md`. Validation selection maximizes whole-video recall within the FA/h
+budget and breaks ties with lower FA/h. Use `best_params.json` and `sweep.csv` to freeze
+the settings before scoring test. If a row meets the budget, copy the scoring config
+under `configs/` and set its `temporal.enter.EATING`, `temporal.min_on_s`, and
+`temporal.enabled_activities` to the selected values and activities.
+
+```powershell
+$fixedConfig = 'configs/inference_ebdd_selected.yaml'
+& $python scripts/evaluate.py --checkpoint $frame --manifest "$ebdd/streams_test.csv" --dump-probs --out "$run/test_probs"
+& $python scripts/score_ebdd.py --probs "$run/test_probs/probs.csv" --segments "$ebdd/segments.csv" --split test --config $fixedConfig --out "$run/test"
+```
+
+For optional training, set `ebdd.use_for_train: true` in `configs/data_ebdd.yaml` and
+rerun preparation. This extracts training-driver frames at 5 fps. Treat whole-video
+EATING labels as weak supervision because most frames may contain no food at the mouth.
+The default produces empty EBDD frame manifests, and EBDD validation stays stream-only.
+
+```powershell
+& $python scripts/merge_manifests.py --inputs "$eating/v2" "$eating/v3" $ebdd --out-root "$eating/v3_merged_ebdd"
+(Get-Content configs/train_v3.yaml -Raw).Replace('v3_merged', 'v3_merged_ebdd') |
+    Set-Content -Encoding ascii configs/train_v3_ebdd_local.yaml
+& $python scripts/train.py --config configs/train_v3_ebdd_local.yaml --name mnv3_v3_ebdd
 ```
 
 ## WP8b temporal validation

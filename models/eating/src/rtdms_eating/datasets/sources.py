@@ -1,8 +1,9 @@
-"""Read SynDD, DAD and EatSense annotations and media inventories."""
+"""Read SynDD, DAD, EatSense and EBDD annotations and media inventories."""
 
 import csv
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from itertools import groupby
 from math import isfinite
@@ -12,6 +13,8 @@ from random import Random
 import cv2
 
 CLASSES = ("NORMAL", "EATING", "DRINKING")
+EBDD_TEST_DRIVERS = frozenset({"AKKAS", "EHSAN", "RIPON", "TASHRIF"})
+EBDD_LABELS = ("ATTENTIVE", "CELL_PHONE", "PHONE", "EATING", "TEXT", "UNATTENTIVE")
 
 
 @dataclass(frozen=True)
@@ -224,6 +227,76 @@ EATSENSE_ID = r"\d{8}_\d{6}"
 EATSENSE_VIDEO = re.compile(
     rf"(?:({EATSENSE_ID})|out_rgb_\[({EATSENSE_ID})\])_anonymized\.mp4", re.IGNORECASE
 )
+
+
+def parse_ebdd_filename(path: Path) -> tuple[str, str]:
+    driver, _, label = path.stem.upper().partition("_")
+    if not driver or label not in EBDD_LABELS:
+        raise ValueError(f"{path}: unknown EBDD label suffix or missing driver")
+    return driver, label
+
+
+def ebdd_recordings(root: Path, labels: dict[str, str] | None = None) -> Inventory:
+    """Read a single whole-video annotation per recording from its filename."""
+    if labels is None:
+        labels = {label: "EATING" if label == "EATING" else "NORMAL" for label in EBDD_LABELS}
+    videos = sorted(
+        path for path in root.rglob("*") if path.suffix.lower() == ".mp4" and path.is_file()
+    )
+    if not videos:
+        raise FileNotFoundError(f"EBDD: no MP4s in {root}")
+    inventory = Inventory()
+    seen = set()
+    for video in videos:
+        driver, source_label = parse_ebdd_filename(video)
+        if (driver, source_label) in seen:
+            raise ValueError(f"{video}: duplicate EBDD driver and label")
+        seen.add((driver, source_label))
+        cap = cv2.VideoCapture(str(video))
+        try:
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+            if not cap.isOpened() or not (
+                isfinite(fps) and fps > 0 and isfinite(count) and count >= 1
+            ):
+                raise OSError(f"{video}: cannot read EBDD video duration")
+        finally:
+            cap.release()
+        modality = "rgb_nir_style"
+        inventory.recordings.append(Recording("ebdd", driver, video, modality, fps=fps))
+        inventory.segments.append(
+            Segment(
+                "ebdd",
+                driver,
+                video,
+                0.0,
+                int(count) / fps,
+                source_label,
+                labels[source_label],
+                f"ebdd:{driver}:{source_label}",
+                modality,
+            )
+        )
+    return inventory
+
+
+def ebdd_split(drivers: Iterable[str], seed: int = 42) -> dict[str, str]:
+    """Preserve the historical test drivers and sample validation from the rest."""
+    drivers = set(drivers)
+    if missing := EBDD_TEST_DRIVERS - drivers:
+        raise ValueError(f"EBDD: missing held-out test drivers {sorted(missing)}")
+    development = sorted(drivers - EBDD_TEST_DRIVERS)
+    if len(development) < 3:
+        raise ValueError("EBDD requires at least three non-test drivers")
+    validation = set(Random(seed).sample(development, 2))
+    return {
+        driver: "test"
+        if driver in EBDD_TEST_DRIVERS
+        else "val"
+        if driver in validation
+        else "train"
+        for driver in sorted(drivers)
+    }
 
 
 def _video_fps(video: Path, fallback: float) -> float:
