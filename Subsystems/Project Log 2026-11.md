@@ -253,6 +253,15 @@ Lessons:
   (AAA: about 4.3× crash risk at 4–5 h).
 
 Lessons:
+- **Match process names with a bracket pattern when killing.** `pgrep -f '<script> --clean'`
+  matched its own shell, and the kill ended that shell too (the same trap as the earlier `pkill`).
+  Use `pgrep -f '[e]1_hrv.py --clean'`.
+- **Switching Claude accounts mid-session cuts connector access.** The Claude Docs report (made
+  under the first account) became read- and write-locked (`OAuth token does not meet scope
+  requirement`), and file delivery returned 403. Keep a local source (HTML) for anything you hand
+  over, and rebuild locally.
+- **Park ceiling tests the user won't act on.** The clean-ECG HRV runs at h10/h15 were stopped
+  once the user ruled out a chest strap; h5 alone answered the question.
 - **Get an independent code audit before trusting numbers.** Codex found a time leak in the
   sequence arm and thresholds set from test labels while the runs were going.
 - **Codex's sandbox needs an AppArmor profile for `bwrap` on Ubuntu 24.04.** Without it every

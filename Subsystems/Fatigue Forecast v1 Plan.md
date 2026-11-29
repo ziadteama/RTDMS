@@ -18,8 +18,8 @@ updated: 2026-11-29
 ↑ [[Home]] | evidence: [[HR Forecast Experiment 2026-11-29]] · [[Physiology Decision Log]] |
 roles today: [[Physiology New Approach]] | camera: [[Face Subsystem]]
 
-**Status: proposed.** It still needs the verified results of the HR forecast experiment and the
-team's agreement. Sources: a read-only Codex design consultation (29 Nov, `gpt-6.2-sol`, high
+**Status: proposed, parked until the supervisor agrees.** The evidence is verified: HR and HRV
+can't forecast alone and add nothing to time on MPD-DF. Sources: a read-only Codex design consultation (29 Nov, `gpt-6.2-sol`, high
 effort), two Sonnet research agents, and discussion with the user.
 
 ## Goal
@@ -82,9 +82,18 @@ the readiness numbers (sleep hours, hours awake).
 | 5 | **HR reaction after an alert or prompt** | Randomised prompts vs sham prompts; predicts recovery beyond the pre-prompt state |
 | 6 | **Respiration** | First agrees with a respiration belt during driving, then adds forecast value |
 
-**Early hint from the 29 Nov run (secondary, pooled across drivers, 5 min ahead, boosted
-trees):** HR + time 0.792 vs time 0.741, paired 95 % CI −0.044 to +0.147. Not proven, but worth
-following up.
+**Verified evidence (29 Nov, [[HR Forecast Experiment 2026-11-29]]):**
+
+- On MPD-DF, HR and HRV add nothing to time within drivers.
+- Across drivers (pooled, secondary), boosted-tree HR + time beats boosted-tree time:
+  - h5: +0.05, with the CI including 0;
+  - h10: +0.05, with the CI including 0;
+  - h15: +0.085, with the CI above 0.
+- The h15 gain disappears against the logistic clock model (0.622), and recall at 5 % FAR
+  doesn't improve.
+
+So HR's best remaining chance is ranking drivers (ideas 1–2 above), and it has to be tested on our
+own multi-drive data.
 
 ## Evaluation that an examiner should accept
 
@@ -122,7 +131,7 @@ ability to stop at any time.
 
 ## Build order
 
-1. Verified verdict from [[HR Forecast Experiment 2026-11-29]].
+1. ~~Verified verdict~~ done 29 Nov: both pass rules fail. Then supervisor agreement (30 Nov).
 2. A pre-drive check-in in Sahi (2 questions); readiness numbers to the Pi over the existing link.
    This needs a contract CR.
 3. Hazard model v1 trained on MPD-DF with clock + time of day. Readiness and camera terms are

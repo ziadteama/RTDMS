@@ -145,6 +145,8 @@ out of this note. The preliminary figures in the supervisor report are labelled 
 
 - **Final, verified:** `~/Documents/RTDMS - Can Heart Rate Predict Driver Fatigue (final).pdf`,
   5 pages, A4, built locally from HTML with headless Chrome.
+  - Source in the vault: `Subsystems/attachments/HR Forecast supervisor report 2026-11-30.html`.
+  - Rebuild with `google-chrome --headless=new --no-pdf-header-footer --print-to-pdf=<out> file://<html>`.
 - **Earlier draft, preliminary numbers:** the Claude Doc
   <https://claude.ai/artifact/5ZWe3CXZd7W2Ubci7K3yY2> and its 6-page PDF. It belongs to the
   user's other Claude account and could not be edited after the account switch. Its numbers
