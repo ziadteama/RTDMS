@@ -103,6 +103,52 @@ Pending. See the pass rules above. What follows in each case:
 - **Fail:** the forecast model is built on time on task, time of day, pre-drive readiness and
   camera blink/PERCLOS trends, with HR as a minor input.
 
+## Can we fill the gaps, rebuild ECG, or improve the Garmin app? (research, 29 Nov)
+
+Two Sonnet research agents. Sources are those they cited; several items are marked "snippet
+only" because some pages could not be fetched.
+
+**Gap-filling the beats.** It doesn't add information.
+- Imputers rebuild missing beats from the neighbouring beats plus a prior. Beat-to-beat
+  variation is exactly what can't be recovered, and imputation biases RMSSD and pNN50 low.
+- Time-domain HRV survives about 35 % scattered loss (Davis-Wilson et al., snippet). Our bursty
+  gaps are the hard case.
+- No validated AI imputer exists for wrist RR.
+- Correct practice is what `garmin_hrv.py` already does: successive differences only between
+  real neighbouring beats, plus a coverage gate.
+- **Ceiling test:** tonight's clean-ECG HRV arm is the best any perfect gap-filler could reach.
+
+**HR → ECG.** Not possible.
+- CardioGAN, P2E-WGAN and similar models need the raw PPG waveform, about 128 Hz
+  (arXiv 2010.00104).
+- Many RR series map to the same 1 Hz smoothed HR, so any generated ECG is invented.
+
+**The wider field.**
+- No 2022–2026 study shows a wrist signal adding to time on task when it is controlled for and
+  evaluated subject-wise.
+- No public dataset combines a wrist wearable, drowsiness labels and driving.
+- **PPG-DaLiA** (UCI, CC BY 4.0): wrist BVP at 64 Hz plus chest ECG, 15 subjects. The best bench
+  to measure our HRV error under bursty ~50 % beat loss.
+
+**Garmin app limits.**
+- **Mostly the device's cap.** The optical sensor emits beat intervals only when its own
+  signal-quality check passes. Garmin's developer forum has an acknowledged, unfixed bug about
+  `heartBeatIntervals` gaps on Forerunner, Fenix and Venu models. Our app already uses the right
+  API (`heartBeatIntervals`, `:period 1`, 25 Hz accelerometer), and `:period` changes batching only.
+- **Not available:** last night's measured sleep (no API; `UserProfile` sleep times are
+  configured, not measured), HRV status, and raw PPG. Raw PPG would need the enterprise Garmin
+  Health SDK, which is licensed and unlikely for us.
+- **Available:** `SensorHistory` stress / Body Battery (with `has` checks; forum bugs reported)
+  and `ActivityMonitor` `respirationRate` / `stressScore`.
+- **Enhancements, in order:**
+  1. **Polar H10 straight to the Pi**: BLE 0x180D, about USD 90–100. Near-complete RR.
+  2. Per-second coverage logging: idle vs driving vs strap.
+  3. Try `ActivityRecording` and `:period 4`.
+  4. Stress, Body Battery and respiration in the packet once a minute.
+  5. A "seconds without RR" counter in the packet.
+
+  Buy the strap only if the clean-ECG HRV arm beats time-only.
+
 ## Room for improvement (discussed with the user, 29 Nov)
 
 The room is in **new signals**, not more HR modelling:
