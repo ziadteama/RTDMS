@@ -236,3 +236,77 @@ On clean ECG the AUROC ≥ 0.65 and ≥ 70% above-chance numerical criteria hold
 beating time-only by ≥ 0.05 fails. The paired difference CI includes zero. §6's actual
 Garmin-degraded validation and operating-precision gates remain unmet; this shadow export
 does not authorize deployment as an alert input or change runtime wiring.
+
+## §10 Forecasting on Garmin-like input (2026-11-29)
+
+This section asks whether heart rate can forecast drowsiness 5, 10 or 15 min ahead from input
+shaped like the Garmin app's.
+
+**Answer: no.** Both pre-registered pass rules fail. Vault write-up:
+`Subsystems/HR Forecast Experiment 2026-11-29.md`. Full table: `results/forecast/TABLE.md`.
+
+**Input.** ECG R-peaks are turned into beat HR, smoothed over N beats (N = 5 and N = 10), sampled
+at 1 Hz and rounded to integer bpm (`tools/forecast/garmin_like.py`). RR batches are dropped in
+bursts, about 50 %. Features go through the Pi's `HrStream` and `garmin_hrv` (0.8 coverage gate).
+Clean ECG is an upper bound only. Contact and motion are assumed worn and still.
+
+**Target.** Rows where the driver is awake now (label 0) are positive if label ≥ 2 starts within
+h minutes. Horizon censoring is symmetric. The first 5 baseline minutes are never scored.
+
+**Scoring.** Leave one subject out. Mean within-subject AUROC. Paired subject bootstrap of
+model − time-only, 5,000 draws, seed 42. Recall at 5 % FAR, with the threshold taken from other
+subjects' out-of-fold negatives. Median lead time. Labels shuffled within subject as the control.
+
+**Pass rules.**
+- *HR alone:* HR-only > time-only with CI > 0.
+- *Adds value:* HR + time > time-only with CI > 0.
+
+| Arm (N5, Garmin-like) | h = 5 | h = 10 | h = 15 |
+|---|---|---|---|
+| logreg HR | 0.574 | 0.497 | 0.451 |
+| logreg time | 0.825 | 0.812 | 0.808 |
+| logreg HR + time (Δ, 95 % CI) | 0.824 (−0.001, −0.042..+0.065) | 0.786 (−0.026, −0.073..+0.044) | 0.789 (−0.019, −0.044..+0.018) |
+| HGB HR + time vs HGB time (Δ, CI) | +0.031 (−0.022..+0.095) | +0.028 (−0.027..+0.094) | −0.028 (−0.107..+0.052) |
+
+- **E2, HR detrended for time inside each training fold:** the residual alone scores 0.48–0.52.
+  Residual + time vs time is −0.001 to −0.007, with the CI below 0.
+- **E3, 1D CNN and GRU** (≤ 50k parameters; last 15 min of 1 Hz HR; rows before minute 15
+  dropped; E1 folds; 1 seed; CPU): alone 0.41–0.52. Best with time: `cnn_time` at h5, Δ −0.047
+  (−0.116..+0.027).
+- **E1-HRV:** 260–291 of about 20,000 rows pass the coverage gate (about 1.5 %). HRV alone
+  scores 0.51, and HRV + time is about the same as time. On clean ECG at h5 (18,935 usable rows),
+  HRV alone is 0.51–0.54, and HRV + time is 0.77–0.79 against 0.81–0.83 for time. The clean
+  h10/h15 runs were parked by the user.
+- **Secondary, pooled across drivers (not a pass rule):**
+  - HGB HR + time vs HGB time: +0.052 at h5 and +0.050 at h10, both with CIs that include 0.
+  - At h15 it is +0.085 (CI +0.022..+0.144). But HGB time is only 0.54 there, while logreg time
+    pooled is 0.622, so against the best clock model the gain is about 0.
+  - Recall @ 5 % FAR does not improve, and no multiplicity correction was applied.
+- **Shuffled controls:** 0.44–0.54. N = 10 and clean ECG lead to the same conclusions.
+
+**Limitations.**
+- "Awake now" uses the true label (an oracle).
+- E1's complete-case filter drops about 15 % of rows (the HR-slope warm-up).
+- Simulator data, with one drive per subject.
+
+**Reproduce** (from `models/physiology/`, `PYTHONPATH=src`, `~/.venvs/mpddf/bin/python`):
+
+```bash
+python tools/mpddf_pilot.py --data /home/teama/data/mpddf --subjects 1-50 --out /home/teama/data/mpddf_windows.csv
+python tools/forecast/garmin_like.py --data /home/teama/data/mpddf --out-dir /home/teama/data
+python tools/forecast/e1_forecast.py --npz /home/teama/data/mpddf_garmin_5.npz --tag n5   # --clean; garmin_10 --tag n10
+python tools/forecast/e2_detrend.py  --npz /home/teama/data/mpddf_garmin_5.npz --tag n5
+python tools/forecast/e3_sequence.py --npz /home/teama/data/mpddf_garmin_5.npz --tag n5 --seeds 1
+python tools/forecast/e1_hrv.py      --npz /home/teama/data/mpddf_garmin_5.npz --tag n5   # --clean
+python tools/forecast/secondary_pooled.py --npz /home/teama/data/mpddf_garmin_5.npz --tag n5
+python -m pytest tools/forecast   # 36 passed
+```
+
+**Verified.**
+- The §9 gate was reproduced exactly.
+- `e1_n5_h10`, `e2_n5_h5` and all of `e1_n10_h*` reproduced byte for byte.
+- `src/` is unchanged.
+
+**Not verified.**
+- An E3 seed reproduction.
+- The Docker `verify` (no Docker on the dev machine).
