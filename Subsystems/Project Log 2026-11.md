@@ -224,6 +224,30 @@ Lessons:
   the Pi has no `configs/profiles/`.
 - **`deploy.sh` is not Windows-safe** (Windows `find` in Git Bash): one tar over ssh, md5 check.
 
+## 29 Nov: HR repo review and the forecast experiment
+
+- **10 public HR/HRV repos reviewed** by four Sonnet agents against our Garmin input. None has code
+  to adopt. Ideas taken: persistence + cooldown for the vital-sign check, a median baseline, and
+  Welltory RR (CC0) as test data. Confirmed that Connect IQ exposes no raw PPG. See
+  [[Physiology Repo Review 2026-11-29]].
+- **Goal restated by the user:** forecast fatigue before it happens. HR alone was never tested
+  for forecasting, so we ran the "last fair test" with pass rules fixed in advance:
+  [[HR Forecast Experiment 2026-11-29]].
+- **Execution:** Opus plans and verifies; one Sonnet orchestrator; Codex writes the code
+  (`gpt-reserve`, and `gpt-6.2-sol` only for the harness, to save quota); agy is a read-only
+  reviewer.
+- **Found in `emergency.py`:** one HR sample can shorten the SOS wait, and "no pulse while worn"
+  is missing. Listed in [[Open Items and Next Steps]].
+
+Lessons:
+- **Codex's sandbox needs an AppArmor profile for `bwrap` on Ubuntu 24.04.** Without it every
+  command fails (`RTM_NEWADDR: Operation not permitted`). Run the preflight before any campaign
+  ([[Dev Environment and Test Devices]]).
+- **Check output paths early:** a relative default wrote results to a doubled path, and a
+  watchdog watching the right folder missed them.
+- **Use within-driver AUROC with care in a monotonous simulator drive:** fatigue rises with time,
+  so the clock scores a median of 1.0. Also report the pooled across-driver view.
+
 ## Open product and technical questions
 
 See [[Open Items and Next Steps]].

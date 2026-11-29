@@ -62,6 +62,19 @@ All code merged and the Pi runtime deployed (23 Nov). What is left needs hands o
 | Concurrent CPU with the camera models (physiology path measured alone: 0.35 % of one core) | needs camera |
 | Enable `sync_system_clock` on the Pi (needs CAP_SYS_TIME or a sudo rule; the Pi's UTC is already right, only its time zone is HST) | optional |
 
+## Fatigue forecasting (29 Nov) — [[HR Forecast Experiment 2026-11-29]]
+
+| Item | State |
+|---|---|
+| Can HR forecast fatigue? Forecasting, detrended and sequence models on Garmin-like MPD-DF | **running**, branch `physio/hr-forecast` |
+| `emergency.py`: one HR sample can shorten the SOS wait; needs persistence and a cooldown ([[Physiology Repo Review 2026-11-29]]) | not started, `fusion/` |
+| `emergency.py`: "no pulse while worn" (D24) is not implemented | not started, `fusion/` |
+| One-page data-collection protocol: 10–20 drivers, camera + watch + phone, KSS every 5 min | not started; unblocks camera, steering and personal-model features |
+| Garmin readiness API check (sleep / Body Battery / stress via Connect IQ) | not started, half a day |
+| Forecast model v1 on time on task + time of day + readiness; camera and steering features as sessions arrive | after the verdict |
+| Decide: may wrist motion become a fatigue feature (steering activity)? D24 says quality only | needs the team |
+| Optional: NeuroKit2 test-only cross-check of RMSSD/SDNN/pNN50; Welltory RR (CC0) as test data | optional |
+
 ## Next (after the 23 Nov morning test)
 
 | Item | State |

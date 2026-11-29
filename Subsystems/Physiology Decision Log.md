@@ -17,6 +17,11 @@ code_path: models/physiology
 ↑ [[Home]] | [[Physiology Subsystem]] | [[Models Index]] · numbers: `models/physiology/docs/MPDDF.md`
 · reviews: [[Codex Review 1 - Personalisation]] · [[Codex Review 2 - Whole Case]]
 
+> [!info] Follow-up 2026-11-29
+> The "last fair test" (forecasting ahead, HR with the time trend removed, sequence models, all
+> on Garmin-like input): [[HR Forecast Experiment 2026-11-29]]. Repo survey:
+> [[Physiology Repo Review 2026-11-29]].
+
 > [!success] Decided 2026-11-23
 > Heart rate is no longer a fatigue detector. See [[Physiology New Approach]] for the
 > new roles (vital signs, quality gate, shadow score, wrist alerts) and the watch–Pi–phone sync plan.
