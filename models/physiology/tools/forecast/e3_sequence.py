@@ -17,8 +17,8 @@ from sklearn.preprocessing import StandardScaler
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent.parent / "src"), str(HERE.parent)]
 from features import build_rows, load_streams  # noqa: E402
-from harness import (forecast_labels, loso_predict, mean_auroc, paired_bootstrap,
-                     per_subject_auroc, recall_at_far, lead_time, shuffled_control,
+from harness import (forecast_labels, mean_auroc, paired_bootstrap, per_subject_auroc,
+                     recall_at_far, row_thresholds, lead_time, shuffled_control,
                      write_result)  # noqa: E402
 from seq_models import make_model, predict, train_model  # noqa: E402
 
@@ -64,18 +64,16 @@ def _logistic():
         class_weight="balanced", max_iter=1000, random_state=0))
 
 
-def _baseline(df: pd.DataFrame) -> dict[int, float]:
-    try:
-        probability = loso_predict(df, _logistic, ["time_hours"])
-    except ValueError as error:
-        # The shared harness deliberately rejects a nearly perfect feature as a
-        # leakage guard; synthetic smoke data can make elapsed time exactly so.
-        if "nearly perfectly ranks" not in str(error):
-            raise
-        probability = np.full(len(df), np.nan)
-        for train, test in split_folds(df.subject.to_numpy(), True):
-            model = _logistic().fit(df.iloc[train][["time_hours"]], df.iloc[train].y)
-            probability[test] = model.predict_proba(df.iloc[test][["time_hours"]])[:, 1]
+def _baseline(df: pd.DataFrame, folds) -> dict[int, float]:
+    """Fit the time-only comparator on precisely the model folds."""
+    probability = np.full(len(df), np.nan)
+    for train, test in folds:
+        labels = df.iloc[train].y.to_numpy()
+        if len(np.unique(labels)) < 2:
+            probability[test] = float(labels.mean())
+            continue
+        model = _logistic().fit(df.iloc[train][["time_hours"]], labels)
+        probability[test] = model.predict_proba(df.iloc[test][["time_hours"]])[:, 1]
     return per_subject_auroc(df, probability)
 
 
@@ -104,13 +102,13 @@ def fit_cv(df, x, times, kind, with_time, folds, seed, max_epochs, labels=None):
 def metrics_for(df, probabilities, baseline, h_min):
     scores = per_subject_auroc(df, probabilities)
     point = recall_at_far(df, probabilities)
+    thresholds = row_thresholds(df, probabilities)
     result = {"mean_auroc": mean_auroc(df, probabilities),
               "median_auroc": float(np.median(list(scores.values()))) if scores else float("nan"),
               "per_subject_auroc": scores, "n_rows": len(df),
               "n_positive": int(df.y.sum()), "n_subjects_both_classes": len(scores),
-              "recall_at_far": point, "lead_time": lead_time(df, probabilities, point["threshold"], h_min),
-              "bootstrap": paired_bootstrap(scores, baseline),
-              "shuffled_control": {"mean_auroc": mean_auroc(df, probabilities)} }
+              "recall_at_far": point, "lead_time": lead_time(df, probabilities, thresholds, h_min),
+              "bootstrap": paired_bootstrap(scores, baseline) }
     return result
 
 
@@ -121,7 +119,7 @@ def run_arm(df, streams, kind, with_time, folds, seeds, max_epochs, h_min):
         prob, used, params = fit_cv(df, x, times, kind, with_time, folds, seed, max_epochs)
         per_seed.append(mean_auroc(df, prob)); all_prob.append(prob); epochs.extend(used)
     probability = np.nanmean(np.asarray(all_prob), axis=0)
-    baseline = _baseline(df)
+    baseline = _baseline(df, folds)
     result = metrics_for(df, probability, baseline, h_min)
     shuffled = _shuffled_labels(df, 0)
     shuffled_prob, _, _ = fit_cv(df, x, times, kind, with_time, folds, 0, max_epochs,
@@ -146,6 +144,7 @@ def main(argv=None):
     seeds = list(range(args.seeds)); models = [m.strip() for m in args.models.split(",") if m.strip()]
     for horizon in [int(v) for v in args.horizons.split(",")]:
         rows = forecast_labels(build_rows(streams, step_s=10), horizon)
+        rows = rows.loc[rows.t_s >= 900].reset_index(drop=True)
         if rows.empty: raise ValueError(f"no forecast rows for horizon {horizon}")
         folds = split_folds(rows.subject.to_numpy(), args.loso)
         arms = {}

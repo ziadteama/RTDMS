@@ -20,7 +20,7 @@ sys.path[:0] = [str(_HERE.parent.parent / "src"), str(_HERE.parent), str(_HERE)]
 
 from e1_forecast import HR_COLUMNS, TIME_COLUMNS, _hgb, _logreg, _rows  # noqa: E402
 from e2_detrend import FoldLocalDetrendedLogReg  # noqa: E402
-from harness import lead_time, loso_predict, recall_at_far, write_result  # noqa: E402
+from harness import lead_time, loso_predict, recall_at_far, row_thresholds, write_result  # noqa: E402
 
 DRAWS, SEED = 5000, 42
 
@@ -63,10 +63,11 @@ def run(npz: Path, tag: str, horizon: int, clean: bool, out_dir: Path) -> None:
         prob = loso_predict(frame, make_model, cols)
         ok = np.isfinite(prob)
         point = recall_at_far(frame, prob)
+        thresholds = row_thresholds(frame, prob)
         results[name] = {
             "pooled_auroc": float(roc_auc_score(frame.y[ok], prob[ok])),
             "recall_at_5pct_far": point,
-            "lead_time": lead_time(frame, prob, point["threshold"], horizon),
+            "lead_time": lead_time(frame, prob, thresholds, horizon),
         }
         parts[name] = [(g.y.to_numpy(), prob[g.index.to_numpy()])
                        for _, g in frame.groupby("subject")]

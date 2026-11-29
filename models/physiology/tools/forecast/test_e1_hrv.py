@@ -53,6 +53,19 @@ def test_future_beats_do_not_change_past_rows():
                                second.loc[past, HRV_COLUMNS].to_numpy(), equal_nan=True)
 
 
+def test_packet_boundary_hides_beat_from_prior_second():
+    original = _streams(subjects=1, seconds=700)[1]
+    altered = {key: value.copy() for key, value in original.items()}
+    altered["rr_t"] = np.r_[altered["rr_t"], 400.5]
+    altered["rr_ms"] = np.r_[altered["rr_ms"], 1200]
+    altered["rr_keep"] = np.r_[altered["rr_keep"], True]
+    first = hrv_rows({1: original}, step_s=1)
+    second = hrv_rows({1: altered}, step_s=1)
+    past = first.t_s <= 400
+    np.testing.assert_allclose(first.loc[past, HRV_COLUMNS].to_numpy(),
+                               second.loc[past, HRV_COLUMNS].to_numpy(), equal_nan=True)
+
+
 def test_trend_needs_six_accepted_values():
     rows = hrv_rows(_streams(subjects=1, seconds=650), step_s=10)
     assert rows.loc[rows.t_s < 360, "rmssd_trend_10m"].isna().all()

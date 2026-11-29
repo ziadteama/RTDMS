@@ -18,6 +18,7 @@ from harness import (
     mean_auroc,
     paired_bootstrap,
     recall_at_far,
+    row_thresholds,
     run_arm,
     shuffled_control,
     write_result,
@@ -186,13 +187,46 @@ def test_recall_and_lead_time():
     })
     prob = np.r_[np.linspace(0, 0.95, 20), 0.92, 0.91, 0.98, 0.4]
     operating_point = recall_at_far(frame, prob)
-    assert operating_point == pytest.approx({"threshold": 0.9025, "actual_far": 0.05, "recall": 0.75})
-    assert lead_time(frame, prob, operating_point["threshold"], 5) == {
-        "n_events": 3, "n_detected": 2, "median_lead_s": 55.0,
+    assert operating_point["threshold"] == pytest.approx(0.9025)
+    assert operating_point["recall"] == pytest.approx(2 / 3)
+    assert np.isnan(operating_point["actual_far"])
+    assert operating_point["threshold_rule"] == (
+        "per held-out subject, from other subjects' out-of-fold negatives"
+    )
+    thresholds = row_thresholds(frame, prob)
+    assert lead_time(frame, prob, thresholds, 5) == {
+        "n_events": 2, "n_detected": 1, "median_lead_s": 70.0,
     }
     undetected = lead_time(frame, prob, 1.0, 5)
     assert undetected["n_events"] == 3 and undetected["n_detected"] == 0
     assert np.isnan(undetected["median_lead_s"])
+
+
+def test_subject_threshold_does_not_use_own_labels():
+    frame = pd.DataFrame({
+        "subject": [1, 1, 2, 2, 3, 3],
+        "y": [0, 1, 0, 1, 0, 1],
+    })
+    prob = np.array([0.1, 0.8, 0.2, 0.7, 0.3, 0.6])
+    before = row_thresholds(frame, prob)
+    flipped = frame.copy()
+    flipped.loc[flipped.subject == 2, "y"] ^= 1
+    after = row_thresholds(flipped, prob)
+    np.testing.assert_array_equal(before[frame.subject == 2], after[frame.subject == 2])
+
+
+def test_recall_and_lead_time_use_known_row_thresholds():
+    frame = pd.DataFrame({
+        "subject": [1, 1, 2, 2, 2], "t_s": [0, 40, 0, 50, 80],
+        "onset_s": [np.nan, 100, np.nan, 100, 100], "y": [0, 1, 0, 1, 1],
+    })
+    prob = np.array([0.1, 0.6, 0.2, 0.7, 0.4])
+    thresholds = np.full(len(frame), 0.5)
+    result = recall_at_far(frame, prob)
+    assert result["recall"] == pytest.approx(1.0)
+    assert lead_time(frame, prob, thresholds, 5) == {
+        "n_events": 2, "n_detected": 2, "median_lead_s": 55.0,
+    }
 
 
 def test_run_arm_records_summary_and_seeds(signal_frame):

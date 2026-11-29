@@ -23,12 +23,13 @@ from metrics import (  # noqa: E402
     paired_bootstrap,
     per_subject_auroc,
     recall_at_far,
+    row_thresholds,
 )
 from mpddf_pilot import loso  # noqa: E402
 
 __all__ = [
     "forecast_labels", "loso_predict", "assert_no_leak", "per_subject_auroc", "mean_auroc",
-    "paired_bootstrap", "recall_at_far", "lead_time", "shuffled_control", "run_arm",
+    "paired_bootstrap", "recall_at_far", "row_thresholds", "lead_time", "shuffled_control", "run_arm",
     "write_result",
 ]
 
@@ -94,6 +95,7 @@ def run_arm(
     scores = per_subject_auroc(df, prob)
     values = list(scores.values())
     operating_point = recall_at_far(df, prob)
+    thresholds = row_thresholds(df, prob)
     result = {
         "mean_auroc": float(np.mean(values)) if values else float("nan"),
         "median_auroc": float(np.median(values)) if values else float("nan"),
@@ -102,7 +104,7 @@ def run_arm(
         "n_positive": int((df.y == 1).sum()),
         "n_subjects_both_classes": len(scores),
         "recall_at_far": operating_point,
-        "lead_time": lead_time(df, prob, operating_point["threshold"], h_min),
+        "lead_time": lead_time(df, prob, thresholds, h_min),
         "shuffled_control": shuffled_control(df, make_model, cols, seed=seed),
         "metadata": {"seeds": {"shuffled_control": seed}},
     }

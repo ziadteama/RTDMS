@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 
 import numpy as np
+import pandas as pd
 
-from e3_sequence import inner_split, main, sequence_windows, split_folds
+from e3_sequence import _baseline, forecast_labels, inner_split, main, sequence_windows, split_folds
 from seq_models import make_model
 
 
@@ -49,6 +50,28 @@ def test_grouped_and_inner_splits_are_disjoint():
         train_local, val_local = inner_split(subjects[train], int(subjects[test][0]), 0)
         assert not set(subjects[train][train_local]) & set(subjects[train][val_local])
         assert not set(subjects[train][val_local]) & set(subjects[test])
+
+
+def test_sequence_rows_require_a_full_15_minute_window():
+    frame = pd.DataFrame({
+        "subject": [1, 1, 2, 2], "t_s": [899, 900, 899, 900],
+        "now_awake": [True] * 4, "onset_s": [2000.0] * 4,
+        "unknown_s": [3000.0] * 4,
+    })
+    rows = forecast_labels(frame, 5)
+    rows = rows.loc[rows.t_s >= 900].reset_index(drop=True)
+    assert rows.t_s.tolist() == [900, 900]
+
+
+def test_time_baseline_accepts_the_same_group_folds_as_models():
+    frame = pd.DataFrame({
+        "subject": np.repeat([1, 2, 3], 4), "time_hours": np.tile(np.arange(4), 3),
+        "y": [0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1],
+    })
+    folds = split_folds(frame.subject.to_numpy(), False)
+    assert set(np.concatenate([test for _, test in folds])) == set(range(len(frame)))
+    scores = _baseline(frame, folds)
+    assert set(scores) <= {1, 2, 3}
 
 
 def test_tiny_end_to_end(tmp_path):

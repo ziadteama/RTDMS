@@ -63,27 +63,53 @@ def paired_bootstrap(
     }
 
 
-def recall_at_far(df: pd.DataFrame, prob: np.ndarray, far: float = 0.05) -> dict:
-    """Set the pooled negative quantile and count all ties as alarms."""
+def row_thresholds(df: pd.DataFrame, prob: np.ndarray, far: float = 0.05) -> np.ndarray:
+    """Return each subject's threshold, learned from other subjects' negatives."""
     prob = np.asarray(prob, dtype=float)
-    finite = np.isfinite(prob)
-    negative = prob[finite & (df.y.to_numpy() == 0)]
-    positive = prob[finite & (df.y.to_numpy() == 1)]
-    threshold = float(np.quantile(negative, 1 - far)) if negative.size else float("nan")
+    if len(prob) != len(df):
+        raise ValueError("probability length must match dataframe")
+    subjects = df.subject.to_numpy()
+    labels = df.y.to_numpy()
+    finite_negative = np.isfinite(prob) & (labels == 0)
+    thresholds = np.full(len(df), np.nan, dtype=float)
+    for subject in np.unique(subjects):
+        negatives = finite_negative & (subjects != subject)
+        if negatives.any():
+            threshold = np.quantile(prob[negatives], 1 - far)
+            thresholds[subjects == subject] = threshold
+    return thresholds
+
+
+def recall_at_far(df: pd.DataFrame, prob: np.ndarray, far: float = 0.05) -> dict:
+    """Measure alarms using thresholds learned from other subjects' negatives."""
+    prob = np.asarray(prob, dtype=float)
+    thresholds = row_thresholds(df, prob, far)
+    usable = np.isfinite(prob) & np.isfinite(thresholds)
+    positive = usable & (df.y.to_numpy() == 1)
+    negative = usable & (df.y.to_numpy() == 0)
+    subject_thresholds = thresholds[np.isfinite(thresholds)]
     return {
-        "threshold": threshold,
-        "recall": float(np.mean(positive >= threshold)) if positive.size and negative.size
-        else float("nan"),
-        "actual_far": float(np.mean(negative >= threshold)) if negative.size else float("nan"),
+        "threshold": float(np.median(subject_thresholds)) if subject_thresholds.size else float("nan"),
+        "recall": float(np.mean(prob[positive] >= thresholds[positive])) if positive.any() else float("nan"),
+        "actual_far": float(np.mean(prob[negative] >= thresholds[negative])) if negative.any() else float("nan"),
+        "threshold_rule": "per held-out subject, from other subjects' out-of-fold negatives",
     }
 
 
-def lead_time(df: pd.DataFrame, prob: np.ndarray, threshold: float, h_min: int) -> dict:
+def lead_time(df: pd.DataFrame, prob: np.ndarray, threshold, h_min: int) -> dict:
     """Summarize first alarms per event in a frame already labeled for h_min."""
-    scored = df[["subject", "t_s", "onset_s", "y"]].assign(prob=np.asarray(prob, dtype=float))
+    probabilities = np.asarray(prob, dtype=float)
+    thresholds = np.asarray(threshold, dtype=float)
+    if thresholds.ndim == 0:
+        thresholds = np.full(len(df), float(thresholds))
+    if len(probabilities) != len(df) or len(thresholds) != len(df):
+        raise ValueError("probability and threshold lengths must match dataframe")
+    scored = df[["subject", "t_s", "onset_s", "y"]].assign(
+        prob=probabilities, threshold=thresholds)
+    scored = scored.loc[np.isfinite(scored.prob) & np.isfinite(scored.threshold)]
     positive = scored.loc[scored.y == 1]
     event_index = positive.groupby(["subject", "onset_s"]).size().index
-    alarms = positive.loc[positive.prob >= threshold]
+    alarms = positive.loc[positive.prob >= positive.threshold]
     first_alarms = alarms.groupby(["subject", "onset_s"]).t_s.min().reindex(event_index)
     leads = first_alarms.index.get_level_values("onset_s") - first_alarms
     detected = int(leads.count())
