@@ -21,7 +21,6 @@ from dms_physiology.model import LogisticModel
 
 FEATURES = ["hr_delta_bpm", "hr_trend_bpm_per_10min"]
 VERSION = "hr_shadow_mpddf_v1"
-DEFAULT_INPUT = Path("/home/teamacs/RTDMS/models/physiology/data/mpddf_windows.csv")
 DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "models" / f"{VERSION}.json"
 THRESHOLD = 0.7
 
@@ -166,7 +165,7 @@ def print_summary(data: pd.DataFrame, validation: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--windows", type=Path, default=DEFAULT_INPUT)
+    parser.add_argument("--windows", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
     data = prepare(pd.read_csv(args.windows))
