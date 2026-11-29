@@ -123,15 +123,16 @@ suggested.
 
 | Time | Event |
 |---|---|
-| ~18:00 | MAIN plan approved; Sonnet orchestrator started in worktree `.claude/worktrees/physio-hr-forecast` |
-| ~18:15 | Codex blocked by the bwrap sandbox; the user installed the AppArmor profile; Codex verified |
-| ~18:30 | W1 gate passed (§9 reproduced exactly); commit `248b75b`: Garmin-like streams, `--windows` required |
-| ~18:55 | W2 harness committed `e1958fa`, written by `gpt-6.2-sol` |
-| 19:16 | First runs: E1, E2 and clean-ECG one after another; E3 with 3 seeds alongside |
-| ~19:50 | Doubled output path found and fixed; `np.exp` overflow replaced with `expit` |
-| ~20:00 | HRV arm (W6) and the secondary pooled analysis added |
-| ~20:05 | Codex audit: 4 issues. W7 fixes for 1–3 |
-| 20:15 | **Re-runs on the fixed code**: all of E1, E2, E1-HRV and secondary in one job; E3 with 1 seed in another |
+| 18:51 | Orchestrator: MPD-DF downloaded (md5 verified), windows rebuilt, W1 gate passed (§9 reproduced exactly). Codex was blocked by the bwrap sandbox at this point |
+| ~18:58 | The user installed the AppArmor profile for `bwrap`; Codex verified in `workspace-write` |
+| 19:02 | `248b75b`: Garmin-like HR/RR streams; `mpddf_score --windows` required |
+| 19:11 | `e1958fa`: forecasting harness, written by `gpt-6.2-sol` |
+| 19:16 | `f6bc970` E1/E2 and `3b30f42` E3 committed; first runs started |
+| ~19:50 | Doubled output path found |
+| ~20:06 | Codex read-only audit and design consultation: 4 issues |
+| 20:10 | `ee09592`: E1-HRV arm, secondary pooled analysis, output-dir fix, stable sigmoid (`expit`) |
+| 20:14 | `c50dee2`: audit fixes (E3 time leak and shared folds, thresholds from training subjects, RR boundary) |
+| 20:15 | **Re-runs on the fixed code**: E1, E2, E1-HRV and secondary in one job; E3 with 1 seed in another |
 | ~22:30 (est.) | Verified table, then this section and the supervisor report are updated |
 
 **First runs vs re-runs.** The re-runs fix the E3 time leak and the shared folds, set
