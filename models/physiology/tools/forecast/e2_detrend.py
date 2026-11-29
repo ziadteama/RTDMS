@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--npz", type=Path, required=True)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--horizons", default="5,10,15")
-    parser.add_argument("--out-dir", type=Path, default=Path("models/physiology/results/forecast"))
+    parser.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parents[2] / "results" / "forecast")
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--max-subjects", type=int)
     args = parser.parse_args(argv)

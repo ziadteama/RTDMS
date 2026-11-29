@@ -137,7 +137,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--npz", required=True); parser.add_argument("--tag", required=True)
     parser.add_argument("--horizons", default="5,10,15"); parser.add_argument("--models", default="cnn,gru")
-    parser.add_argument("--out-dir", default="models/physiology/results/forecast"); parser.add_argument("--loso", action="store_true")
+    parser.add_argument("--out-dir", default=str(Path(__file__).resolve().parents[2] / "results" / "forecast")); parser.add_argument("--loso", action="store_true")
     parser.add_argument("--seeds", type=int, default=3); parser.add_argument("--max-subjects", type=int)
     parser.add_argument("--max-epochs", type=int, default=30); parser.add_argument("--time-variants", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args(argv); started = time.perf_counter()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 
 import numpy as np
+from scipy.special import expit
 
 
 def _torch():
@@ -95,7 +96,7 @@ def train_model(model, x, times, y, train_idx, val_idx, seed: int, max_epochs: i
             logits = model(torch.as_tensor(x[val_idx], dtype=torch.float32),
                            torch.as_tensor(times[val_idx], dtype=torch.float32)).numpy()
         score = (roc_auc_score(y[val_idx], logits) if len(np.unique(y[val_idx])) == 2
-                 else -float(np.mean((1 / (1 + np.exp(-logits))) - y[val_idx]) ** 2))
+                 else -float(np.mean(expit(logits) - y[val_idx]) ** 2))
         epochs = epoch + 1
         if score > best_score + 1e-5:
             best_score, stale = score, 0
@@ -115,4 +116,4 @@ def predict(model, x, times):
     with torch.no_grad():
         logits = model(torch.as_tensor(x, dtype=torch.float32),
                        torch.as_tensor(times, dtype=torch.float32)).numpy()
-    return 1.0 / (1.0 + np.exp(-logits))
+    return expit(logits)
