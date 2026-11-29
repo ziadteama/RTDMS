@@ -22,6 +22,21 @@ The first of the three DMS models to be implemented. Turns wearable beat interva
 quality-gated heart rate, pulse-rate variability, and an optional fatigue probability for
 [[3.1 System Architecture|decision fusion]].
 
+> [!info] Where HR stands (29 Nov 2026)
+> - **HR is not a fatigue detector** (23 Nov): [[Physiology Decision Log]]. Its live roles are
+>   the SOS vital-sign check, a quality gate, and a shadow score: [[Physiology New Approach]].
+> - **Can HR or HRV *forecast* fatigue? No** (verified 29 Nov): [[HR Forecast Experiment 2026-11-29]].
+>   - Forecasting 5–15 min ahead, HR alone scores 0.45–0.57 vs time 0.81–0.83, and HR + time ≈ time.
+>   - Detrended HR and CNN/GRU fail too.
+>   - HRV is computable in only ~1.5 % of wrist windows, and doesn't help even with perfect ECG.
+>   - Code-side detail: `models/physiology/docs/MPDDF.md` §10.
+>   A survey of 10 public repos: [[Physiology Repo Review 2026-11-29]].
+> - **The forecast model is now built around drive time, time of day, sleep and camera trends.**
+>   HR and HRV are off-by-default switches: [[Fatigue Forecast v1 Plan]] (proposed, parked until
+>   the supervisor agrees).
+> - **The Garmin is a proof-of-concept sensor, not the product.** Only generic wearable inputs
+>   are used.
+
 **Live path in Project 2:** Garmin FR265 RR stream → Pi `RrHrv` (see
 [[Physiology Fusion Approach]]). **MAX30102 / ESP** remains the report BOM path and the original
 replay implementation below.

@@ -16,7 +16,7 @@ code_path: models/physiology
 
 # Physiology New Approach
 
-↑ [[Home]] | [[Physiology Subsystem]] | why: [[Physiology Decision Log]] | replaces the role in
+↑ [[Home]] | [[Physiology Subsystem]] | why: [[Physiology Decision Log]] | next: [[HR Forecast Experiment 2026-11-29]] · [[Fatigue Forecast v1 Plan]] | replaces the role in
 [[Physiology Fusion Approach]] | process: [[Orchestration Playbook]]
 
 Decided with the user on 2026-11-23. **The Garmin FR265 stops being a fatigue detector.** It
@@ -101,6 +101,12 @@ artifact and the hand-stepped coroutine leave the runtime path (`pi/src/rtdms_pi
 - Location is used only inside the SOS, which the driver can cancel, as for a crash.
 
 ## Hardware change (D27)
+
+> [!note] Clarified 29 Nov
+> The user's position: the Garmin is a **proof-of-concept sensor** for the prototype, not part of
+> the product. Designs must use only generic wearable inputs: 1 Hz HR, RR when available, and
+> wrist motion. No Garmin-only data (Body Battery, stress score, sleep score, Garmin Connect,
+> Health API). See [[Fatigue Forecast v1 Plan]].
 
 The Garmin replaces the MAX30102 bracelet and the vibration motor in the BOM. The driver must wear
 a Garmin with our Connect IQ app open.

@@ -33,6 +33,9 @@ Project 2 (the build phase this repo is for).
     - [[Physiology Decision Log]] — Nov 2026: is the HR/HRV fatigue model usable? MPD-DF results, Codex reviews, next steps
     - [[Physiology New Approach]] — **current plan (23 Nov)**: HR from the Garmin, vital signs + shadow score, watch–Pi–phone sync
     - [[Physiology Fusion Approach]] — superseded: Garmin confirm role + training tiers for fusion
+    - [[Physiology Repo Review 2026-11-29]] — 10 public HR/HRV repos checked against our Garmin path: nothing to adopt, 3 ideas, 1 dataset
+    - [[Fatigue Forecast v1 Plan]] — **proposed**: hazard model warning 5/10/15 min ahead from clock + time of day + sleep check-in + camera trends; HR/HRV off-by-default switches; vendor-neutral
+    - [[HR Forecast Experiment 2026-11-29]] — **can Garmin HR forecast fatigue 5–15 min ahead?** Pass rules fixed in advance; forecasting, detrended and sequence models
   - [[Face Subsystem]] — EAR/PERCLOS/gaze/head-pose · `models/face/` · **implemented (core)** · live on the Pi via LiteRT, 2026-10-10 ([[Face Subsystem#Running on the Pi|status]])
   - [[Phone Subsystem]] — phone/eating distraction · `models/phone/` · **ONNX wired**
 - [[Mobile App End-User Scope]] — Sahi is an end-user product (not admin): audience, needs, audit, target tabs, open product questions · **decided**

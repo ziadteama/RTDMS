@@ -101,4 +101,14 @@ Set up on 22 Nov when the Pi was cabled straight into the dev machine's `eno1`:
 - Metro in `CI=1` mode has no live reload; restart it after changing `.env.local`.
 - Screenshots of the phone can capture personal notifications: turn on Do Not Disturb and never commit device screenshots unchecked.
 - Codex has a usage quota (it ran out on 22 Nov, back at 23:01); agy was the only implementer meanwhile.
+- **Codex sandbox on Ubuntu 24.04 needs an AppArmor profile for `bwrap`.** Ubuntu sets
+  `kernel.apparmor_restrict_unprivileged_userns = 1`, so Codex's `workspace-write` sandbox fails
+  every command with `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`. Fixed on
+  29 Nov with `/etc/apparmor.d/bwrap` (`profile bwrap /usr/bin/bwrap flags=(unconfined) { userns, }`,
+  loaded by `sudo apparmor_parser -r`; it reloads at every boot). Preflight before any delegate
+  campaign: `bwrap --unshare-net --ro-bind / / true && echo ok`. Undo:
+  `sudo apparmor_parser -R /etc/apparmor.d/bwrap && sudo rm /etc/apparmor.d/bwrap`. Do not
+  "fix" it with `--sandbox danger-full-access` instead.
+- **agy cannot write headless** without `--dangerously-skip-permissions` (not approved), and
+  `agy --remote-agent` does not support `-p` yet, so agy is a read-only reviewer here.
 - A passing **dry-run** smoke test does not prove the real transport starts (see the `npm start` bug in [[Project Log 2026-11]]).

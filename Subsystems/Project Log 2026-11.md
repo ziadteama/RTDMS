@@ -224,6 +224,54 @@ Lessons:
   the Pi has no `configs/profiles/`.
 - **`deploy.sh` is not Windows-safe** (Windows `find` in Git Bash): one tar over ssh, md5 check.
 
+## 29 Nov: HR repo review and the forecast experiment
+
+- **10 public HR/HRV repos reviewed** by four Sonnet agents against our Garmin input. None has code
+  to adopt. Ideas taken: persistence + cooldown for the vital-sign check, a median baseline, and
+  Welltory RR (CC0) as test data. Confirmed that Connect IQ exposes no raw PPG. See
+  [[Physiology Repo Review 2026-11-29]].
+- **Goal restated by the user:** forecast fatigue before it happens. HR alone was never tested
+  for forecasting, so we ran the "last fair test" with pass rules fixed in advance:
+  [[HR Forecast Experiment 2026-11-29]].
+- **Execution:** Opus plans and verifies; one Sonnet orchestrator; Codex writes the code
+  (`gpt-reserve`, and `gpt-6.2-sol` only for the harness, to save quota); agy is a read-only
+  reviewer.
+- **Found in `emergency.py`:** one HR sample can shorten the SOS wait, and "no pulse while worn"
+  is missing. Listed in [[Open Items and Next Steps]].
+
+- **Verdict (22:20, verified):** both pass rules fail. HR forecasting is coin-flip, HR + time ≈ time,
+  and HRV is unusable from the wrist sensor and useless even with perfect ECG. The final supervisor
+  PDF was built locally. The chest strap is parked.
+- **Codex design consultation** (read-only): proposed the forecast v1 hazard model, a ranked list of
+  where HR and HRV could still help, an evaluation the clock can't win by construction, a
+  data-collection protocol, and 4 issues in the experiment code. See [[Fatigue Forecast v1 Plan]]
+  and [[HR Forecast Experiment 2026-11-29]].
+- **Decision (user): the Garmin is a proof-of-concept sensor, not the product.** No Garmin-only
+  inputs. Readiness comes from a check-in in Sahi, with Health Connect as an optional auto-fill.
+- **Research:** imputing RR gaps doesn't add information. HR → ECG is impossible from 1 Hz HR.
+  The FR265's RR gaps are mostly a device limit. Prior sleep is the strongest pre-drive predictor
+  (AAA: about 4.3× crash risk at 4–5 h).
+
+Lessons:
+- **Match process names with a bracket pattern when killing.** `pgrep -f '<script> --clean'`
+  matched its own shell, and the kill ended that shell too (the same trap as the earlier `pkill`).
+  Use `pgrep -f '[e]1_hrv.py --clean'`.
+- **Switching Claude accounts mid-session cuts connector access.** The Claude Docs report (made
+  under the first account) became read- and write-locked (`OAuth token does not meet scope
+  requirement`), and file delivery returned 403. Keep a local source (HTML) for anything you hand
+  over, and rebuild locally.
+- **Park ceiling tests the user won't act on.** The clean-ECG HRV runs at h10/h15 were stopped
+  once the user ruled out a chest strap; h5 alone answered the question.
+- **Get an independent code audit before trusting numbers.** Codex found a time leak in the
+  sequence arm and thresholds set from test labels while the runs were going.
+- **Codex's sandbox needs an AppArmor profile for `bwrap` on Ubuntu 24.04.** Without it every
+  command fails (`RTM_NEWADDR: Operation not permitted`). Run the preflight before any campaign
+  ([[Dev Environment and Test Devices]]).
+- **Check output paths early:** a relative default wrote results to a doubled path, and a
+  watchdog watching the right folder missed them.
+- **Use within-driver AUROC with care in a monotonous simulator drive:** fatigue rises with time,
+  so the clock scores a median of 1.0. Also report the pooled across-driver view.
+
 ## Open product and technical questions
 
 See [[Open Items and Next Steps]].
