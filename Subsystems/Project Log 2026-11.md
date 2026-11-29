@@ -239,7 +239,19 @@ Lessons:
 - **Found in `emergency.py`:** one HR sample can shorten the SOS wait, and "no pulse while worn"
   is missing. Listed in [[Open Items and Next Steps]].
 
+- **Codex design consultation** (read-only): proposed the forecast v1 hazard model, a ranked list of
+  where HR and HRV could still help, an evaluation the clock can't win by construction, a
+  data-collection protocol, and 4 issues in the experiment code. See [[Fatigue Forecast v1 Plan]]
+  and [[HR Forecast Experiment 2026-11-29]].
+- **Decision (user): the Garmin is a proof-of-concept sensor, not the product.** No Garmin-only
+  inputs. Readiness comes from a check-in in Sahi, with Health Connect as an optional auto-fill.
+- **Research:** imputing RR gaps doesn't add information. HR → ECG is impossible from 1 Hz HR.
+  The FR265's RR gaps are mostly a device limit. Prior sleep is the strongest pre-drive predictor
+  (AAA: about 4.3× crash risk at 4–5 h).
+
 Lessons:
+- **Get an independent code audit before trusting numbers.** Codex found a time leak in the
+  sequence arm and thresholds set from test labels while the runs were going.
 - **Codex's sandbox needs an AppArmor profile for `bwrap` on Ubuntu 24.04.** Without it every
   command fails (`RTM_NEWADDR: Operation not permitted`). Run the preflight before any campaign
   ([[Dev Environment and Test Devices]]).

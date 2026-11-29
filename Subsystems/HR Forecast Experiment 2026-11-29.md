@@ -89,6 +89,36 @@ Problems on the way (details in [[Dev Environment and Test Devices]]):
   `models/physiology/models/physiology/results/forecast/`; fixed in the scripts.
 - **`np.exp` overflow** in the sequence-model sigmoid; replaced with `scipy.special.expit`.
 
+## Code audit by Codex (read-only, 29 Nov)
+
+Found while the arms were running. Items 1–3 are being fixed and re-run (package W7) before the
+final table:
+
+1. **E3 could read the clock.** Its padding mask revealed elapsed time before minute 15
+   (`e3_sequence.py:26`), and its default 10-fold split differed from the time-only comparator's
+   folds. Fix: full 15-min windows only, the same folds as E1, and a re-run at h = 5/10/15 with
+   1 seed plus the shuffled control. The old E3 JSONs are superseded.
+2. **Warning thresholds used test labels.** The recall @ 5 % FAR threshold came from the held-out
+   negatives (`metrics.py:66`), and lead time credited the earliest crossing without replaying
+   alert episodes. Fix: thresholds from training-fold out-of-fold predictions. AUROC is unaffected.
+3. **RR look-ahead of up to 1 s.** Beats grouped by `floor(time)` were available at the start of
+   that second (`hrv_features.py:23`). Fix: stamp each batch at its closing boundary.
+4. **Optimistic eligibility, not fixed.** "Awake now" uses the true label, and E1's complete-case
+   filter drops early and HR-poor windows (`harness.py:38`, `e1_forecast.py:49`). Documented as a
+   limitation, with the rows removed reported per arm. The synthetic feed also assumes perfect
+   contact and no wrist motion.
+
+Issues 1 and 2 inflate results, so fixing them cannot make HR look worse than the early numbers
+suggested.
+
+**Arms added during the run (labelled as such):**
+
+- E1-HRV: RR-based RMSSD, SDNN and pNN50 plus 10-min trends, through the Pi's `garmin_hrv` with
+  the 0.8 coverage gate. HRV-only, HRV + time and HR + HRV + time. Includes a clean-ECG RR upper
+  bound, which is the ceiling any gap-filler could reach. Added because the user asked whether
+  HRV helps.
+- Secondary pooled across-driver view (see Rules).
+
 ## Results
 
 > [!warning] Pending verification
@@ -148,6 +178,25 @@ only" because some pages could not be fetched.
   5. A "seconds without RR" counter in the packet.
 
   Buy the strap only if the clean-ECG HRV arm beats time-only.
+
+## Readiness inputs without Garmin lock-in (research + user decision, 29 Nov)
+
+- **The user's decision:** the Garmin is a proof-of-concept sensor, not the product, so no Garmin-only
+  data goes into the design. The full rule is in [[Fatigue Forecast v1 Plan]].
+- **Sleep and crash risk:** the AAA Foundation study (Tefft 2016, 7,234 drivers) found that
+  4–5 h of sleep in the prior 24 h means about 4.3× the crash risk of 7 h or more. Under 4 h
+  gives about 15× the odds of crash responsibility (a separate SLEEP-journal study). Both figures
+  come from press and search summaries; check them against the papers before citing.
+- **The watch can't read measured sleep.** Connect IQ has no sleep-duration API. A sleep-score
+  complication exists only from API 6.0.2, and its FR265 support is unverified. This is Garmin-only
+  anyway.
+- **Android Health Connect is vendor-neutral.** Garmin writes sleep sessions to it, with stages
+  from about Garmin Connect 5.14.1. Resting HR and HRV are unconfirmed, and Body Battery is never
+  written. `react-native-health-connect` has an Expo config plugin, with our Kotlin module as the
+  fallback. Use it only as an optional auto-fill.
+- **Primary readiness input:** a 2-question check-in in Sahi before the drive (hours slept, wake
+  time). It works with any wearable or none, and the data stays on the phone.
+- **Garmin Health API:** business-only, and a student is unlikely to be approved. Skip.
 
 ## Room for improvement (discussed with the user, 29 Nov)
 
