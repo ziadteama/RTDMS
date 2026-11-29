@@ -66,16 +66,16 @@ All code merged and the Pi runtime deployed (23 Nov). What is left needs hands o
 
 | Item | State |
 |---|---|
-| Can HR forecast fatigue? Forecasting, detrended and sequence models on Garmin-like MPD-DF | **running**, branch `physio/hr-forecast` |
+| Can HR forecast fatigue? Forecasting, detrended and sequence models on Garmin-like MPD-DF | **done, both pass rules fail** ([[HR Forecast Experiment 2026-11-29]]); branch `physio/hr-forecast` not yet pushed or PR'd |
 | `emergency.py`: one HR sample can shorten the SOS wait; needs persistence and a cooldown ([[Physiology Repo Review 2026-11-29]]) | not started, `fusion/` |
 | `emergency.py`: "no pulse while worn" (D24) is not implemented | not started, `fusion/` |
 | One-page data-collection protocol: 20 drivers × 4–6 drives, rested and sleep-restricted sessions in the simulator, chest ECG reference, blinded onset labels plus KSS every 5 min (Codex draft in [[Fatigue Forecast v1 Plan]]) | not started; unblocks camera, readiness, personal-baseline and steering features |
 | Pre-drive check-in in Sahi (hours slept, wake time) → readiness to the Pi; optional Health Connect auto-fill. Vendor-neutral: the Garmin is only a PoC sensor | not started; needs a contract CR |
 | Forecast model v1: a discrete-time landmark hazard model, see [[Fatigue Forecast v1 Plan]]. HR and HRV are off-by-default switches | proposed; after the verdict |
-| HR forecast audit fixes: E3 time leak, test-label thresholds, RR look-ahead (W7) | running |
+| HR forecast audit fixes: E3 time leak, test-label thresholds, RR look-ahead (W7) | done (`c50dee2`) |
 | Decide: may wrist motion become a fatigue feature (steering activity)? D24 says quality only | needs the team |
-| Supervisor meeting (Dr. Emad, 30 Nov): agree on the forecast direction. Report with a PDF linked in [[HR Forecast Experiment 2026-11-29]] | prepared; numbers updated after the verified run |
-| Polar H10 chest strap straight to the Pi: buy only if the clean-ECG HRV arm beats time-only | waiting on the result |
+| Supervisor meeting (Dr. Emad, 30 Nov): agree on the forecast direction | **final PDF ready** (`~/Documents/…(final).pdf`) |
+| Polar H10 chest strap straight to the Pi | **parked** by the user; clean-ECG HRV doesn't beat time-only anyway |
 | PPG-DaLiA (CC BY 4.0): measure our RMSSD error under bursty ~50 % beat loss | optional, report material |
 | Optional: NeuroKit2 test-only cross-check of RMSSD/SDNN/pNN50; Welltory RR (CC0) as test data | optional |
 

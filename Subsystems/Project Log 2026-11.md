@@ -239,6 +239,9 @@ Lessons:
 - **Found in `emergency.py`:** one HR sample can shorten the SOS wait, and "no pulse while worn"
   is missing. Listed in [[Open Items and Next Steps]].
 
+- **Verdict (22:20, verified):** both pass rules fail. HR forecasting is coin-flip, HR + time ≈ time,
+  and HRV is unusable from the wrist sensor and useless even with perfect ECG. The final supervisor
+  PDF was built locally. The chest strap is parked.
 - **Codex design consultation** (read-only): proposed the forecast v1 hazard model, a ranked list of
   where HR and HRV could still help, an evaluation the clock can't win by construction, a
   data-collection protocol, and 4 issues in the experiment code. See [[Fatigue Forecast v1 Plan]]

@@ -8,7 +8,7 @@ tags:
 aliases:
   - HR forecast test
   - last fair test
-status: running (re-runs on fixed code)
+status: done
 updated: 2026-11-29
 code_path: models/physiology/tools/forecast
 ---
@@ -133,31 +133,79 @@ suggested.
 | 20:10 | `ee09592`: E1-HRV arm, secondary pooled analysis, output-dir fix, stable sigmoid (`expit`) |
 | 20:14 | `c50dee2`: audit fixes (E3 time leak and shared folds, thresholds from training subjects, RR boundary) |
 | 20:15 | **Re-runs on the fixed code**: E1, E2, E1-HRV and secondary in one job; E3 with 1 seed in another |
-| ~22:30 (est.) | Verified table, then this section and the supervisor report are updated |
+| ~22:00 | Last secondary run done; orchestrator final report and `32a5a18` (summaries + `TABLE.md`) |
+| 22:20 | MAIN verification (36 tests, N10 E1 byte-identical); final PDF built |
 
 **First runs vs re-runs.** The re-runs fix the E3 time leak and the shared folds, set
 thresholds from training data only, and stamp RR at the end of each second. They also add the
 HRV arm (Garmin-like and clean-ECG) and the pooled view. Numbers from the first runs are kept
 out of this note. The preliminary figures in the supervisor report are labelled as such.
 
-**Supervisor report** (for the meeting with Dr. Emad, 30 Nov): the Claude Doc
-<https://claude.ai/artifact/5ZWe3CXZd7W2Ubci7K3yY2>, exported as a 6-page A4 PDF to
-`~/Documents/RTDMS - Can Heart Rate Predict Driver Fatigue.pdf`. Its numbers are preliminary
-and are replaced once this note's Results are verified.
+**Supervisor report** (for the meeting with Dr. Emad, 30 Nov):
 
-## Results
+- **Final, verified:** `~/Documents/RTDMS - Can Heart Rate Predict Driver Fatigue (final).pdf`,
+  5 pages, A4, built locally from HTML with headless Chrome.
+- **Earlier draft, preliminary numbers:** the Claude Doc
+  <https://claude.ai/artifact/5ZWe3CXZd7W2Ubci7K3yY2> and its 6-page PDF. It belongs to the
+  user's other Claude account and could not be edited after the account switch. Its numbers
+  match the verified E1 values, but it lacks the HRV and pooled results.
 
-> [!warning] Pending verification
-> Filled in after the orchestrator's re-run and MAIN's check. Unverified numbers are not
-> recorded here.
+## Results (verified 29 Nov, 22:20)
 
-## Decision
+Full table: `models/physiology/results/forecast/TABLE.md` on branch `physio/hr-forecast` (commit
+`32a5a18`). Within-subject mean AUROC, leave-one-subject-out, Garmin-like input, N = 5 smoothing
+unless stated otherwise. N = 10 and clean ECG give the same conclusions.
 
-Pending. See the pass rules above. What follows in each case:
+| Arm | 5 min | 10 min | 15 min |
+|---|---|---|---|
+| HR only (logistic) | 0.574 | 0.497 | 0.451 |
+| Time only (logistic) | 0.825 | 0.812 | 0.808 |
+| HR + time (logistic) | 0.824 (−0.001, CI −0.042..+0.065) | 0.786 (−0.026) | 0.789 (−0.019) |
+| HR + time (boosted trees) vs time (boosted trees) | 0.860 vs 0.829 (+0.031, CI −0.022..+0.095) | 0.782 vs 0.755 (+0.028, CI incl. 0) | 0.692 vs 0.721 (−0.028) |
+| E2: HR residual (time trend removed) | 0.48–0.52 | | |
+| E2: residual + time vs time | −0.001 to −0.007 (CI below 0) | | |
+| E3: CNN/GRU on HR (leak fixed, 1 seed) | alone 0.41–0.52; best with time `cnn_time` h5 −0.047 (CI −0.116..+0.027) | | |
+| E1-HRV, Garmin-like | only 260–291 of ~20,000 windows (~1.5 %) pass the 0.8 coverage gate; HRV alone 0.51; HRV + time ≈ time | | |
+| E1-HRV, clean ECG (h5 only; h10/h15 parked by the user) | HRV alone 0.51–0.54; HRV + time 0.77–0.79 vs time 0.81–0.83 | | |
+| Shuffled-label controls | 0.44–0.54 on every arm | | |
 
-- **Pass:** HR becomes a shadow input to the forecast model.
-- **Fail:** the forecast model is built on time on task, time of day, pre-drive readiness and
-  camera blink/PERCLOS trends, with HR as a minor input.
+**Secondary (pooled across drivers, not a pass rule):**
+- HR-only pooled AUROC is 0.40–0.57.
+- Boosted-tree HR + time vs boosted-tree time:
+  - h5: +0.052 (CI −0.044..+0.147)
+  - h10: +0.050 (CI −0.028..+0.130)
+  - h15: +0.085 (CI +0.022..+0.144 at N5; +0.019..+0.148 at N10)
+- The h15 gain only appears because the boosted-tree time model is weak there (0.54). The
+  logistic time model scores 0.622 pooled, which leaves HR + time with about +0.00.
+- Recall at 5 % FAR doesn't improve (h15: 0.287 → 0.249), and no multiplicity correction was
+  applied. Treat it as a lead, not a result.
+
+**Verification:**
+- The orchestrator reproduced the W1 gate exactly, got byte-identical JSONs for `e1_n5_h10` and
+  `e2_n5_h5`, and found an empty diff for `src/`, `pi/`, `fusion/`, `app/` and `contracts/`.
+- MAIN re-ran the forecast test suite (**36 passed**) and fully re-ran `e1_forecast.py` at N = 10.
+  All three horizon JSONs were **byte-identical**.
+- Not verified: an E3 seed reproduction (single run), and the runtime Docker `verify` (Docker is
+  not installed on this machine; `src/` is unchanged).
+
+## Decision (29 Nov)
+
+**Both pass rules fail.**
+
+- HR can't forecast fatigue alone (HR-only is far below time-only, CI entirely below 0).
+- HR doesn't add value to time (every HR + time CI includes 0 or is below it).
+- The same holds for the detrended HR and sequence models.
+- HRV is almost never computable from the wrist sensor, and doesn't help even with perfect ECG
+  beats.
+
+As planned, the forecast model leads with time on task, time of day, readiness from the sleep
+check-in, and camera trends. HR and HRV are off-by-default switches. See
+[[Fatigue Forecast v1 Plan]].
+
+- **Chest strap (Polar H10): parked** by the user ("we are never getting one"). The h5 clean-ECG
+  HRV result already shows perfect beats wouldn't help.
+- **Open lead for our own data:** the h15 pooled hint, personal multi-drive baselines, and
+  pre-drive resting HR.
 
 ## Can we fill the gaps, rebuild ECG, or improve the Garmin app? (research, 29 Nov)
 
