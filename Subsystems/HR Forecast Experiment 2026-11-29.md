@@ -8,7 +8,7 @@ tags:
 aliases:
   - HR forecast test
   - last fair test
-status: running
+status: running (re-runs on fixed code)
 updated: 2026-11-29
 code_path: models/physiology/tools/forecast
 ---
@@ -118,6 +118,31 @@ suggested.
   bound, which is the ceiling any gap-filler could reach. Added because the user asked whether
   HRV helps.
 - Secondary pooled across-driver view (see Rules).
+
+## Run log (29 Nov)
+
+| Time | Event |
+|---|---|
+| ~18:00 | MAIN plan approved; Sonnet orchestrator started in worktree `.claude/worktrees/physio-hr-forecast` |
+| ~18:15 | Codex blocked by the bwrap sandbox; the user installed the AppArmor profile; Codex verified |
+| ~18:30 | W1 gate passed (§9 reproduced exactly); commit `248b75b`: Garmin-like streams, `--windows` required |
+| ~18:55 | W2 harness committed `e1958fa`, written by `gpt-6.2-sol` |
+| 19:16 | First runs: E1, E2 and clean-ECG one after another; E3 with 3 seeds alongside |
+| ~19:50 | Doubled output path found and fixed; `np.exp` overflow replaced with `expit` |
+| ~20:00 | HRV arm (W6) and the secondary pooled analysis added |
+| ~20:05 | Codex audit: 4 issues. W7 fixes for 1–3 |
+| 20:15 | **Re-runs on the fixed code**: all of E1, E2, E1-HRV and secondary in one job; E3 with 1 seed in another |
+| ~22:30 (est.) | Verified table, then this section and the supervisor report are updated |
+
+**First runs vs re-runs.** The re-runs fix the E3 time leak and the shared folds, set
+thresholds from training data only, and stamp RR at the end of each second. They also add the
+HRV arm (Garmin-like and clean-ECG) and the pooled view. Numbers from the first runs are kept
+out of this note. The preliminary figures in the supervisor report are labelled as such.
+
+**Supervisor report** (for the meeting with Dr. Emad, 30 Nov): the Claude Doc
+<https://claude.ai/artifact/5ZWe3CXZd7W2Ubci7K3yY2>, exported as a 6-page A4 PDF to
+`~/Documents/RTDMS - Can Heart Rate Predict Driver Fatigue.pdf`. Its numbers are preliminary
+and are replaced once this note's Results are verified.
 
 ## Results
 

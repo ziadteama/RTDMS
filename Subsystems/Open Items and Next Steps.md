@@ -74,6 +74,9 @@ All code merged and the Pi runtime deployed (23 Nov). What is left needs hands o
 | Forecast model v1: a discrete-time landmark hazard model, see [[Fatigue Forecast v1 Plan]]. HR and HRV are off-by-default switches | proposed; after the verdict |
 | HR forecast audit fixes: E3 time leak, test-label thresholds, RR look-ahead (W7) | running |
 | Decide: may wrist motion become a fatigue feature (steering activity)? D24 says quality only | needs the team |
+| Supervisor meeting (Dr. Emad, 30 Nov): agree on the forecast direction. Report with a PDF linked in [[HR Forecast Experiment 2026-11-29]] | prepared; numbers updated after the verified run |
+| Polar H10 chest strap straight to the Pi: buy only if the clean-ECG HRV arm beats time-only | waiting on the result |
+| PPG-DaLiA (CC BY 4.0): measure our RMSSD error under bursty ~50 % beat loss | optional, report material |
 | Optional: NeuroKit2 test-only cross-check of RMSSD/SDNN/pNN50; Welltory RR (CC0) as test data | optional |
 
 ## Next (after the 23 Nov morning test)
