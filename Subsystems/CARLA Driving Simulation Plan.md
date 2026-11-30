@@ -10,7 +10,7 @@ aliases:
   - CARLA sim
   - driver-in-the-loop sim
   - pull-over sim
-status: in-progress
+status: implemented (real-hardware test pending)
 updated: 2026-11-30
 code_path: sim
 ---
@@ -28,6 +28,83 @@ becomes an extra signal that confirms what the camera sees.
 Real cars already do this. The industry calls the top level a *minimal-risk manoeuvre*, and
 Mercedes, BMW and Tesla all ship emergency stop assists. Here it closes the loop from "we
 detect" to "the vehicle acts", which a static demo cannot show.
+
+---
+
+## Status (built 2026-11-30, overnight)
+
+**All six phases are built** in `sim/` (how to run: `sim/README.md`). Branches, all local,
+nothing pushed:
+
+| Branch | Contains |
+|---|---|
+| `fusion/vehicle-signal` (from `main`) | Phase 4 fusion + Pi change: `decide(vehicle=...)`, `POST /vehicle` on the Pi runtime |
+| `sim/carla-sim` (from `main`, merges the branch above) | the whole `sim/` package, docs, results |
+
+Merge `fusion/vehicle-signal` first, then `sim/carla-sim`.
+
+| Phase | State | Evidence |
+|---|---|---|
+| 0 Drive with the pad | done; **not yet driven with a real PlayStation pad** | 30 fps at 1280×720; input-shaping tests |
+| 1 Bridge to the Pi | done | fake Pi runs the real fusion code; real `rtdms_pi` runtime ↔ sim bridge checked over local HTTP |
+| 2 Car reacts, pull-over, takeover | done | 12/12 CARLA scenarios pass; every emergency stops in the rightmost lane, no collisions |
+| 3 Driving-behaviour metrics | done | alert vs weaving separate clearly (reversal ratio 1.05 vs 3.6–5.9) |
+| 4 Vehicle signal into fusion | done | weaving alone → REPEATED; with drowsy eyes → CONTINUOUS; baseline driving raises nothing |
+| 5 Scenarios, latency, results | done | `sim/results/scenario_results.md`; link latency median ~50 ms, p95 ~110 ms |
+| 6 Extras | done: traffic, weather/night, GPS of the stop, crash banner, break-reminder banner, CARLA recorder | traffic run: right lane blocked 11.9 s, car yields and finds gaps |
+
+**Not done, needs people and hardware:** driving with the real Pi, camera, watch and pad; the
+volunteer sessions (protocol in `sim/README.md`); calibrating the vehicle thresholds on them.
+
+### Results (headless runner, scripted driver at 100 km/h)
+
+| Scenario | Alerts | Car | Emergency → stopped |
+|---|---|---|---|
+| unresponsive (no watch) | repeated 11.5 s, max 18 s, emergency 38 s | holds lane 18 s, pulls over 38 s | **23.6 s**, rightmost lane, +0.44 m |
+| unresponsive (watch worn) | emergency 28 s | pulls over 28 s | **19.1 s** |
+| unresponsive in traffic | same | waits for gaps (right lane blocked 11.9 s) | **30.1 s** |
+| night, heavy rain | same | same | 23.6 s |
+| recover | max 18 s | holds lane, driver takes over | — |
+| weaving (camera says alert) | repeated at 209 s (9 s after weaving starts) | 80 km/h + lane-keep assist, no crash | — |
+| weaving + drowsy eyes | repeated 209 s → continuous 230 s | 60 km/h + lane-keep assist | — |
+| baseline (alert driving, 300 s) | none | — | — |
+
+Full table: `sim/results/scenario_results.md`.
+
+### Decisions made while building (Claude, user asleep; review)
+
+1. **Lane-keep assist at REPEATED and CONTINUOUS.** Promoted from optional: without it a driver
+   whose eyes shut drifts unsteered for the 8 s before WAITING, and at 100 km/h on a bend that
+   left the lane in the runs. Hands on the stick always win.
+2. **The car keeps control once it has it.** An offline DMS never *starts* an action, but in
+   WAITING / pull-over / stopped only a takeover hands the wheel back; a dropped link does not.
+   If the DMS is offline, a deliberate steer alone counts as takeover (eyes cannot be checked).
+3. **After a takeover**, the same alert episode cannot take control again; a new one (the
+   escalation to emergency) can.
+4. **Pull-over in traffic:** waits for a clear right lane (20 m behind, 25 m ahead); after 3 s
+   blocked it slows to 25 km/h so traffic passes; after 25 s it stops in its lane, hazards on.
+   Already slower than 2 m/s when the emergency fires (a jam): stops in place.
+5. **Vehicle thresholds (fusion, stubs):** weaving = SDLP ≥ 2.5× baseline and ≥ 0.35 m, or
+   reversals ≥ 3× baseline and ≥ 20/min → REPEATED alone, CONTINUOUS with drowsy eyes; lane
+   departures ≥ 2/min → SHORT_BEEP alone, REPEATED when looking away. MAX stays the emergency.
+6. **Driving window = the driver's own driving.** While the car steers, the 60 s window pauses
+   and the verdict holds. Otherwise a weaving alert switches on lane-keep assist, the assisted
+   seconds push the evidence out, the alert drops and the driver drifts again (seen in CARLA).
+7. **Vehicle reports go stale after 3 s** on the Pi (same principle as the camera's stale input).
+8. CARLA runs **synchronous at 30 Hz** (not 20), paced to real time.
+
+### Findings for the team
+
+- **Fusion gap (existing behaviour, not changed):** the closure count needs a visible face. A
+  driver whose eyes shut and who slumps out of the camera view *before* the 8 s trigger raises no
+  alarm at all (`sim/tests/test_fake_pi.py::test_known_gap_face_lost_before_the_closure_trigger_never_escalates`).
+  After WAITING has started a lost face is handled. Worth a fusion decision.
+- The face pipeline's microsleep (>1.5 s closure) is what makes REPEATED fire 1.5 s after the
+  eyes shut; WAITING needs 8 s. That 6.5 s gap is why lane-keep assist matters.
+- Town04 has real `Shoulder` lanes (decision 2 kept the rightmost lane anyway) and on/off-ramp
+  junctions where CARLA snaps to ramp connectors; the lane tracker handles it.
+- CARLA's Tesla steers only 70–80 % of the commanded angle at highway speed (steering curve);
+  the car's own driving compensates.
 
 ---
 

@@ -4,7 +4,7 @@ tags:
   - backlog
   - status
 status: current
-updated: 2026-11-23
+updated: 2026-11-30
 ---
 
 # Open Items and Next Steps
@@ -29,6 +29,19 @@ Handoff for the next agent: [[Handoff 2026-11-23 Demo]].
 | Eye-closure alert at 1.5 s vs report 2-3 s | decide code or report wording |
 | App clean-ups: Diagnostics "Texting" row, "(EAR)" label, demo-mode texting phase | optional |
 | `deploy.sh` fails silently from Git Bash on Windows | fix or document |
+
+## CARLA simulator — detail in [[CARLA Driving Simulation Plan]]
+
+Built 2026-11-30 overnight (all 6 phases, 12/12 headless scenarios pass). Branches
+`fusion/vehicle-signal` then `sim/carla-sim`, local only.
+
+| Item | State |
+|---|---|
+| Review and merge `fusion/vehicle-signal` (fusion `vehicle` input, Pi `POST /vehicle`), then `sim/carla-sim` | not pushed; Pi Docker suite not run (no Docker on the laptop) |
+| Drive with a real PlayStation pad; tune deadzone / expo | open |
+| First run against the real Pi (`--pi <ip>`), camera + buzzer + watch | open |
+| Volunteer sessions (protocol in `sim/README.md`), then calibrate the vehicle thresholds | open |
+| Fusion gap: eyes shut, then face lost **before** the 8 s trigger → no alarm at all | finding, needs a fusion decision |
 
 ## Hardware work (needs the Pi, the phone or a car)
 
