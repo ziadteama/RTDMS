@@ -70,11 +70,13 @@ class Runtime:
         from .detector_gate import apply_settings
 
         face, phone, physio = apply_settings(settings, face, phone, physio)
+        vehicle = dict(s.vehicle) if s.vehicle is not None else None
         episode = 0
         if self.safety is None:
-            decision = decide(face=face, phone=phone, physiology=physio)
+            decision = decide(face=face, phone=phone, physiology=physio, vehicle=vehicle)
         else:
-            raw = decide(face=face, phone=phone, physiology=physio, **self.safety.inputs(s))
+            raw = decide(face=face, phone=phone, physiology=physio, vehicle=vehicle,
+                         **self.safety.inputs(s))
             out = self.safety.finish(raw, s)
             decision, episode = out.decision, out.episode
         self.state.set_decision(decision, episode)

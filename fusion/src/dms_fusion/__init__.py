@@ -30,10 +30,12 @@ def decide(
     physiology: dict[str, object] | None = None,
     emergency: EmergencyStatus | None = None,
     break_due: bool = False,
+    vehicle: dict[str, object] | None = None,
 ) -> FusionDecision:
     """Map model reports → alert pattern. Thresholds are stubs until calibrated."""
     reasons: list[str] = []
     pattern = AlertPattern.NONE
+    weaving, departures = vehicle_signals(vehicle)
 
     if phone:
         # The IR pipeline (models/distraction hybrid) already debounces: `call` / `texting` are
@@ -50,14 +52,24 @@ def decide(
             pattern = AlertPattern.CONTINUOUS
             reasons.append("phone sustained")
 
-    if face:
-        state = str(face.get("state") or "")
-        if state == "drowsy":
-            pattern = max_pattern(pattern, AlertPattern.REPEATED)
-            reasons.append("face drowsy")
-        elif state == "distracted" and pattern is AlertPattern.NONE:
-            pattern = AlertPattern.SHORT_BEEP
-            reasons.append("face distracted")
+    state = str(face.get("state") or "") if face else ""
+    if state == "drowsy":
+        pattern = max_pattern(pattern, AlertPattern.REPEATED)
+        reasons.append("face drowsy")
+    elif state == "distracted" and pattern is AlertPattern.NONE:
+        pattern = AlertPattern.SHORT_BEEP
+        reasons.append("face distracted")
+
+    # Driving behaviour (lane position, steering) from the vehicle: may alert on its own (user
+    # decision, Subsystems/CARLA Driving Simulation Plan.md) and escalates when the camera agrees.
+    if weaving:
+        level = AlertPattern.CONTINUOUS if state == "drowsy" else AlertPattern.REPEATED
+        pattern = max_pattern(pattern, level)
+        reasons.append("vehicle weaving")
+    if departures:
+        level = AlertPattern.REPEATED if state == "distracted" else AlertPattern.SHORT_BEEP
+        pattern = max_pattern(pattern, level)
+        reasons.append("lane departures")
 
     # `physiology` is accepted but does not change alerts. Heart-rate fatigue scores were no
     # better than elapsed drive time on MPD-DF (Subsystems/Physiology Decision Log.md), so a
@@ -77,6 +89,43 @@ def decide(
             flag = "unresponsive"
 
     return FusionDecision(pattern=pattern, reasons=reasons, emergency=flag)
+
+
+@dataclass(frozen=True, slots=True)
+class VehicleThresholds:
+    """Stub thresholds (simulator-derived, not yet calibrated on real drives)."""
+
+    weave_sdlp_ratio: float = 2.5  # lane-position SD vs the driver's own baseline
+    weave_sdlp_m: float = 0.35  # and in absolute terms, so a very steady baseline cannot trip it
+    weave_reversal_ratio: float = 3.0  # steering reversals vs baseline
+    weave_reversals_per_min: float = 20.0
+    departures_per_min: float = 2.0  # wheel over a lane line, intentional lane changes excluded
+
+
+VEHICLE = VehicleThresholds()
+
+
+def _num(v: object) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def vehicle_signals(vehicle: dict[str, object] | None) -> tuple[bool, bool]:
+    """(weaving, lane departures) from a vehicle report. Anything but quality "good" — still
+    learning the baseline, too little data, or the car steering itself — says nothing."""
+    if not vehicle or vehicle.get("quality") != "good":
+        return False, False
+    t = VEHICLE
+    sdlp, sdlp_r = _num(vehicle.get("sdlp_m")), _num(vehicle.get("sdlp_ratio"))
+    rev, rev_r = _num(vehicle.get("reversals_per_min")), _num(vehicle.get("reversal_ratio"))
+    dep = _num(vehicle.get("line_crossings_per_min"))
+    weaving = (
+        sdlp is not None and sdlp_r is not None
+        and sdlp >= t.weave_sdlp_m and sdlp_r >= t.weave_sdlp_ratio
+    ) or (
+        rev is not None and rev_r is not None
+        and rev >= t.weave_reversals_per_min and rev_r >= t.weave_reversal_ratio
+    )
+    return weaving, dep is not None and dep >= t.departures_per_min
 
 
 _ORDER = [

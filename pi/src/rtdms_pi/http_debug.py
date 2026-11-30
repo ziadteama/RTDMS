@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import socket
 import threading
 from collections.abc import Callable, Mapping
@@ -22,6 +23,29 @@ from .payloads import (
 )
 from .sources import PhysioSource
 from .state import RuntimeState
+
+
+VEHICLE_QUALITIES = ("good", "calibrating", "insufficient", "assisted")
+VEHICLE_NUMBERS = (
+    "sdlp_m", "sdlp_ratio", "reversals_per_min", "reversal_ratio", "line_crossings_per_min",
+    "min_tlc_s", "speed_sd_kmh",
+)
+
+
+def vehicle_report(body: object) -> dict[str, object]:
+    """Validate a POST /vehicle body: quality from a fixed set, finite numbers or null."""
+    if not isinstance(body, dict) or body.get("quality") not in VEHICLE_QUALITIES:
+        raise ValueError("quality required")
+    out: dict[str, object] = {"quality": body["quality"]}
+    for key in VEHICLE_NUMBERS:
+        v = body.get(key)
+        if v is None:
+            out[key] = None
+        elif isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+            out[key] = float(v)
+        else:
+            raise ValueError(f"{key} must be a number")
+    return out
 
 
 class DebugServer:
@@ -71,6 +95,9 @@ class DebugServer:
                 self.reply(200, payload)
 
             def do_POST(self) -> None:
+                if self.path == "/vehicle":
+                    self.post_vehicle()
+                    return
                 if self.path != "/test_alert":
                     self.reply(404, {"error": "not found"})
                     return
@@ -86,6 +113,21 @@ class DebugServer:
                     self.reply(400, {"error": "invalid pattern or body"})
                     return
                 player.test_pattern(pattern, 2.0)
+                self.reply(200, {"ok": True})
+
+            def post_vehicle(self) -> None:
+                """Driving-behaviour report from the vehicle side (the CARLA simulator today).
+                Only known keys of the right type are kept; fusion uses quality "good" only."""
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 1024:
+                        raise ValueError("invalid body length")
+                    body = json.loads(self.rfile.read(size))
+                    report = vehicle_report(body)
+                except (ValueError, UnicodeError):
+                    self.reply(400, {"error": "invalid vehicle report"})
+                    return
+                state.update_vehicle(report)
                 self.reply(200, {"ok": True})
 
             def setup(self) -> None:
