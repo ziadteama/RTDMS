@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rtdms-sim"
+version = "0.1.0"
+description = "CARLA driver-in-the-loop sim: the car reacts to the RTDMS driver monitor."
+requires-python = ">=3.11,<3.13"
+dependencies = ["carla==0.9.16", "numpy<2", "pygame>=2.5,<3"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3,<9"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rtdms_sim"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
