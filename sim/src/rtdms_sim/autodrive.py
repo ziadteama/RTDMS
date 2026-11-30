@@ -15,8 +15,11 @@ def same_direction_lanes(wp: carla.Waypoint) -> tuple[int, int]:
     counts = []
     for step in ("get_left_lane", "get_right_lane"):
         n, cur = 0, wp
-        while (nxt := getattr(cur, step)()) is not None and nxt.lane_type == carla.LaneType.Driving \
-                and (nxt.lane_id > 0) == (wp.lane_id > 0):
+        while (
+            (nxt := getattr(cur, step)()) is not None
+            and nxt.lane_type == carla.LaneType.Driving
+            and (nxt.lane_id > 0) == (wp.lane_id > 0)
+        ):
             n, cur = n + 1, nxt
         counts.append(n)
     return counts[0], counts[1]
@@ -68,8 +71,10 @@ class AutoDriver:
             nxt = wp.next(step)
             if not nxt:
                 break
-            kappa = abs(math.radians(_wrap(nxt[0].transform.rotation.yaw
-                                           - wp.transform.rotation.yaw))) / step
+            kappa = (
+                abs(math.radians(_wrap(nxt[0].transform.rotation.yaw - wp.transform.rotation.yaw)))
+                / step
+            )
             if kappa > 1e-4:
                 best = min(best, math.sqrt(lat_accel / kappa))
             wp = nxt[0]
@@ -81,8 +86,11 @@ class AutoDriver:
         loc = self.car.get_location()
         cand = self.map.get_waypoint(loc)
         last = self._last
-        if last is not None and cand.is_junction and \
-                (cand.road_id, cand.lane_id) != (last.road_id, last.lane_id):
+        if (
+            last is not None
+            and cand.is_junction
+            and (cand.road_id, cand.lane_id) != (last.road_id, last.lane_id)
+        ):
             f = last.transform.get_forward_vector()
             d = loc - last.transform.location
             along = d.x * f.x + d.y * f.y
@@ -102,19 +110,25 @@ class AutoDriver:
         d = tf.location - wp.transform.location
         rv = wp.transform.get_right_vector()
         return LaneInfo(
-            wp=wp, lanes_to_right=right, lanes_to_left=left,
+            wp=wp,
+            lanes_to_right=right,
+            lanes_to_left=left,
             offset_m=d.x * rv.x + d.y * rv.y,
             heading_err_deg=_wrap(tf.rotation.yaw - wp.transform.rotation.yaw),
             lane_width_m=wp.lane_width,
         )
 
     @staticmethod
-    def _in_lane(lane_wp: carla.Waypoint, other: carla.Location, along_m: float,
-                 half_lane_m: float) -> bool:
+    def _in_lane(
+        lane_wp: carla.Waypoint, other: carla.Location, along_m: float, half_lane_m: float
+    ) -> bool:
         """Is `other` in this lane, `along_m` ahead of (or, negative, behind) lane_wp? Measured
         against the lane itself at that point, so bends do not fool it."""
-        refs = lane_wp.next(along_m) if along_m > 0.1 else (
-            lane_wp.previous(-along_m) if along_m < -0.1 else [lane_wp])
+        refs = (
+            lane_wp.next(along_m)
+            if along_m > 0.1
+            else (lane_wp.previous(-along_m) if along_m < -0.1 else [lane_wp])
+        )
         if not refs:
             return False
         ref = min(refs, key=lambda w: w.transform.location.distance(other)).transform
@@ -122,7 +136,9 @@ class AutoDriver:
         d = other - ref.location
         return abs(d.x * rv.x + d.y * rv.y) < half_lane_m and abs(d.z) < 3.0
 
-    def lead_vehicle(self, ahead_m: float = 70.0, half_lane_m: float = 1.6) -> tuple[float, float] | None:
+    def lead_vehicle(
+        self, ahead_m: float = 70.0, half_lane_m: float = 1.6
+    ) -> tuple[float, float] | None:
         """(gap m, speed m/s) of the nearest vehicle ahead in this lane, or None."""
         tf = self.car.get_transform()
         fwd = tf.get_forward_vector()
@@ -150,7 +166,9 @@ class AutoDriver:
         wanted = 5.0 + 2.0 * speed_mps
         return max(0.0, min(target_mps, lead_v + 0.5 * (gap - wanted)))
 
-    def right_lane_clear(self, lane: LaneInfo, behind_m: float = 20.0, ahead_m: float = 25.0) -> bool:
+    def right_lane_clear(
+        self, lane: LaneInfo, behind_m: float = 20.0, ahead_m: float = 25.0
+    ) -> bool:
         right = lane.wp.get_right_lane()
         if right is None or lane.wp.is_junction:  # no lane changes inside a junction
             return False
@@ -168,8 +186,9 @@ class AutoDriver:
                 return False
         return True
 
-    def lane_steer(self, lane_shift: int = 0, edge_offset_m: float = 0.0,
-                   speed_mps: float | None = None) -> float:
+    def lane_steer(
+        self, lane_shift: int = 0, edge_offset_m: float = 0.0, speed_mps: float | None = None
+    ) -> float:
         """Steer (-1..1) that tracks this lane (or the right one) at `edge_offset_m` right of
         its centre: Stanley at the car's own position plus a curvature feed-forward."""
         tf = self.car.get_transform()
@@ -190,23 +209,36 @@ class AutoDriver:
         heading = math.radians(_wrap(tf.rotation.yaw - ref.rotation.yaw))
         span = max(4.0, 0.3 * v)  # curvature measured over the next ~0.3 s of road
         ahead = (nxt[0] if nxt else wp).next(span)
-        kappa = math.radians(_wrap(ahead[0].transform.rotation.yaw - ref.rotation.yaw)) / span \
-            if ahead else 0.0
-        steer = stanley_steer(heading, cross, v, self.max_steer_rad,
-                              feedforward_rad=math.atan(self.wheelbase_m * kappa))
+        kappa = (
+            math.radians(_wrap(ahead[0].transform.rotation.yaw - ref.rotation.yaw)) / span
+            if ahead
+            else 0.0
+        )
+        steer = stanley_steer(
+            heading,
+            cross,
+            v,
+            self.max_steer_rad,
+            feedforward_rad=math.atan(self.wheelbase_m * kappa),
+        )
         return max(-1.0, min(1.0, steer / self.steer_multiplier(v)))
 
     def speed(self) -> float:
         vel = self.car.get_velocity()
         return math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z)
 
-    def drive(self, lane_shift: int, edge_offset_m: float, target_speed_mps: float,
-              speed_mps: float) -> carla.VehicleControl:
+    def drive(
+        self, lane_shift: int, edge_offset_m: float, target_speed_mps: float, speed_mps: float
+    ) -> carla.VehicleControl:
         steer = self.lane_steer(lane_shift, edge_offset_m, speed_mps)
         target = self.follow_speed(min(target_speed_mps, self.curve_speed()), speed_mps)
         throttle, brake = speed_command(speed_mps, target)
-        return carla.VehicleControl(throttle=throttle, steer=steer, brake=brake,
-                                    hand_brake=target_speed_mps <= 0.05 and speed_mps < 0.3)
+        return carla.VehicleControl(
+            throttle=throttle,
+            steer=steer,
+            brake=brake,
+            hand_brake=target_speed_mps <= 0.05 and speed_mps < 0.3,
+        )
 
 
 class Lights:

@@ -21,8 +21,8 @@ from typing import Any
 
 import carla
 
-from .bridge import PiBridge
 from .autodrive import same_direction_lanes
+from .bridge import PiBridge
 from .controller import RawInput, stick_for
 from .drive import Drive, Sim, StepOut
 from .fake_pi import SCENARIOS, FakePi
@@ -35,6 +35,7 @@ from .world_extras import (
     spawn_alongside,
     spawn_traffic,
 )
+
 
 @dataclass(frozen=True)
 class Spec:
@@ -92,7 +93,9 @@ class ScriptedDriver:
             # awake again while the car drives: a firm, deliberate steer until it hands back
             stick = 0.45 if stick >= 0 else -0.45  # 0.3 after the 8 % deadzone = takeover
         auto = self.drive.auto
-        throttle, brake = speed_command(v, auto.follow_speed(min(self.cruise, auto.curve_speed()), v))
+        throttle, brake = speed_command(
+            v, auto.follow_speed(min(self.cruise, auto.curve_speed()), v)
+        )
         self.last_throttle = throttle
         return RawInput(steer=stick, throttle=throttle, brake=brake)
 
@@ -105,26 +108,33 @@ class Result:
     summary: dict[str, Any] = field(default_factory=dict)
 
 
-def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
-        log_dir: Path | None = None) -> Result:
+def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0, log_dir: Path | None = None) -> Result:
     spec = RUNNER_SCENARIOS[scenario]
     seconds = spec.seconds
     fake = FakePi(SCENARIOS[spec.fake_pi], clock=lambda: sim.sim_time)
-    bridge = PiBridge("alert", "camera",
-                      fetch=lambda u: fake.snapshot()[0] if u == "alert" else fake.snapshot()[1],
-                      clock=lambda: sim.sim_time, vehicle_url="vehicle",
-                      send=lambda _url, report: fake.set_vehicle(report))
+    bridge = PiBridge(
+        "alert",
+        "camera",
+        fetch=lambda u: fake.snapshot()[0] if u == "alert" else fake.snapshot()[1],
+        clock=lambda: sim.sim_time,
+        vehicle_url="vehicle",
+        send=lambda _url, report: fake.set_vehicle(report),
+    )
     night = set_weather(sim.world, spec.weather) if spec.weather else False
     drive = Drive(sim, bridge, clock=lambda: sim.sim_time, headlights=night)
     driver = ScriptedDriver(drive, cruise_kmh)
     if spec.traffic:
         sim.extra_actors += spawn_traffic(sim.client, sim.world, sim.spawn.location, spec.traffic)
     if log_dir is not None:
-        drive.start_log(log_dir, {"scenario": scenario, "runner": True,
-                                  "weave_from_s": spec.weave_from_s})
+        drive.start_log(
+            log_dir, {"scenario": scenario, "runner": True, "weave_from_s": spec.weave_from_s}
+        )
     reports: dict[str, list[dict[str, Any]]] = {"before_weave": [], "after_weave": []}
-    col = sim.world.spawn_actor(sim.world.get_blueprint_library().find("sensor.other.collision"),
-                                carla.Transform(), attach_to=sim.car)
+    col = sim.world.spawn_actor(
+        sim.world.get_blueprint_library().find("sensor.other.collision"),
+        carla.Transform(),
+        attach_to=sim.car,
+    )
     hits: list[str] = []
     col.listen(lambda e: hits.append(e.other_actor.type_id))
     res = Result(scenario, None)
@@ -144,8 +154,9 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
         while sim.speed_mps() < cruise_kmh / 3.6 - 3 and sim.sim_time < 20:
             v = sim.speed_mps()
             throttle, brake = speed_command(v, drive.auto.follow_speed(cruise_kmh / 3.6, v))
-            sim.car.apply_control(carla.VehicleControl(throttle=throttle, brake=brake,
-                                                       steer=_lane_steer(drive)))
+            sim.car.apply_control(
+                carla.VehicleControl(throttle=throttle, brake=brake, steer=_lane_steer(drive))
+            )
             sim.tick()
         fake.t0 = sim.sim_time
         fake.monitor.reset()
@@ -158,8 +169,12 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
             t = round(sim.sim_time - t_start, 2)
             if spec.alongside_at_s is not None and not alongside_done and t >= spec.alongside_at_s:
                 alongside_done = True
-                cars = spawn_alongside(sim.client, sim.world, drive.auto.waypoint(),
-                                       speed_kmh=max(20.0, sim.speed_mps() * 3.6))
+                cars = spawn_alongside(
+                    sim.client,
+                    sim.world,
+                    drive.auto.waypoint(),
+                    speed_kmh=max(20.0, sim.speed_mps() * 3.6),
+                )
                 sim.extra_actors += cars
                 res.events.append({"t": t, "traffic_alongside": len(cars)})
             driver.weaving = spec.weave_from_s is not None and t >= spec.weave_from_s
@@ -168,12 +183,22 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
                 key_w = "after_weave" if driver.weaving else "before_weave"
                 reports[key_w].append({**out.vehicle.to_json(), "t": t})
             pi = out.pi
-            key = (pi.pattern if pi else None, pi.emergency if pi else None, out.reaction.mode,
-                   out.pullover.phase if out.pullover else None)
+            key = (
+                pi.pattern if pi else None,
+                pi.emergency if pi else None,
+                out.reaction.mode,
+                out.pullover.phase if out.pullover else None,
+            )
             if key != last:
-                ev = {"t": t, "alert": key[0], "emergency": key[1], "mode": key[2].value,
-                      "phase": key[3].value if key[3] else None,
-                      "speed_kmh": round(out.speed_kmh, 1), "lanes_to_right": out.lane.lanes_to_right}
+                ev = {
+                    "t": t,
+                    "alert": key[0],
+                    "emergency": key[1],
+                    "mode": key[2].value,
+                    "phase": key[3].value if key[3] else None,
+                    "speed_kmh": round(out.speed_kmh, 1),
+                    "lanes_to_right": out.lane.lanes_to_right,
+                }
                 res.events.append(ev)
                 last = key
                 alert_onset.setdefault(f"{key[0]}{'+emergency' if key[1] else ''}", t)
@@ -184,12 +209,19 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
                     pull_start_loc = sim.car.get_location()
             if out.reaction.mode is Mode.NORMAL and awake:
                 max_abs_offset = max(max_abs_offset, abs(out.lane.offset_m))
-            if out.pullover is not None and out.pullover.phase.value == "changing lane" \
-                    and out.pullover.lane_shift == 0 and out.lane.lanes_to_right > 0 \
-                    and not drive.auto.right_lane_clear(out.lane):
+            if (
+                out.pullover is not None
+                and out.pullover.phase.value == "changing lane"
+                and out.pullover.lane_shift == 0
+                and out.lane.lanes_to_right > 0
+                and not drive.auto.right_lane_clear(out.lane)
+            ):
                 blocked_s += dt  # waiting for a gap in the right lane
-            if out.reaction.mode is Mode.STOPPED and sim.speed_mps() < 0.1 and \
-                    "stopped_still" not in mode_onset:
+            if (
+                out.reaction.mode is Mode.STOPPED
+                and sim.speed_mps() < 0.1
+                and "stopped_still" not in mode_onset
+            ):
                 mode_onset["stopped_still"] = t
     finally:
         col.stop()
@@ -209,16 +241,20 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
         "final_offset_from_lane_centre_m": round(lane.offset_m, 2),
         "final_lane_width_m": round(lane.lane_width_m, 2),
         "pullover_distance_m": round(sim.car.get_location().distance(pull_start_loc), 1)
-        if pull_start_loc else None,
+        if pull_start_loc
+        else None,
         "distance_m": round(sim.car.get_location().distance(start_loc), 1),
         "collisions": sorted(set(hits)),
         "max_abs_lane_offset_awake_m": round(max_abs_offset, 2),
-        "time_emergency_to_stopped_s": round(mode_onset["stopped_still"]
-                                             - alert_onset["max+emergency"], 1)
-        if "stopped_still" in mode_onset and "max+emergency" in alert_onset else None,
+        "time_emergency_to_stopped_s": round(
+            mode_onset["stopped_still"] - alert_onset["max+emergency"], 1
+        )
+        if "stopped_still" in mode_onset and "max+emergency" in alert_onset
+        else None,
         "vehicle": {k: summarise_reports(v) for k, v in reports.items() if v},
         "stop_geo": geolocation(sim.map, sim.car.get_location())
-        if out.reaction.mode is Mode.STOPPED else None,
+        if out.reaction.mode is Mode.STOPPED
+        else None,
         "traffic": spec.traffic,
         "weather": spec.weather,
         "right_lane_blocked_s": round(blocked_s, 1),
@@ -229,10 +265,18 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
 def summarise_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
     """Peak driving-behaviour scores over the good-quality reports of one part of a run."""
     good = [r for r in reports if r["quality"] == "good"]
-    out: dict[str, Any] = {"reports": len(reports), "good": len(good),
-                           "qualities": sorted({r["quality"] for r in reports})}
-    for k in ("sdlp_m", "sdlp_ratio", "reversals_per_min", "reversal_ratio",
-              "line_crossings_per_min"):
+    out: dict[str, Any] = {
+        "reports": len(reports),
+        "good": len(good),
+        "qualities": sorted({r["quality"] for r in reports}),
+    }
+    for k in (
+        "sdlp_m",
+        "sdlp_ratio",
+        "reversals_per_min",
+        "reversal_ratio",
+        "line_crossings_per_min",
+    ):
         vals = [r[k] for r in good if r.get(k) is not None]
         out[f"max_{k}"] = round(max(vals), 3) if vals else None
     tlc = [r["min_tlc_s"] for r in good if r.get("min_tlc_s") is not None]

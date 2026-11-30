@@ -145,8 +145,10 @@ class DrivingMetrics:
         self._last_t = s.t
         # A lane change shows as the offset jumping by about a lane width between ticks (the
         # map's road/lane ids also change at every road segment, so they cannot be used).
-        if self._last_offset is not None and \
-                abs(s.offset_m - self._last_offset) > s.lane_width_m / 2:
+        if (
+            self._last_offset is not None
+            and abs(s.offset_m - self._last_offset) > s.lane_width_m / 2
+        ):
             self._lane_changed_at = s.t
             self._changes.append(s.t)
             self._crossed = False
@@ -158,8 +160,10 @@ class DrivingMetrics:
 
         if self._driver(s):
             crossed_now = False
-            guard_ok = self._lane_changed_at is None or \
-                s.t - self._lane_changed_at >= cfg.lane_change_guard_s
+            guard_ok = (
+                self._lane_changed_at is None
+                or s.t - self._lane_changed_at >= cfg.lane_change_guard_s
+            )
             edge = s.lane_width_m / 2 - cfg.car_half_width_m  # wheel on the line beyond this
             if guard_ok and not self._crossed and abs(s.offset_m) > edge:
                 self._crossed = crossed_now = True
@@ -204,8 +208,19 @@ class DrivingMetrics:
         else:
             quality = "good"
         if len(valid) < 10:
-            return VehicleReport(now, quality, None, None, None, None, None, None, None,
-                                 round(filled, 3), baseline_done)
+            return VehicleReport(
+                now,
+                quality,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                round(filled, 3),
+                baseline_done,
+            )
         minutes = max(self._window_time, 1.0) / 60.0
         sdlp = _sd([x.offset_m for x in valid])
         rev = count_reversals([x.steer for x in valid], cfg.reversal_gap) / minutes

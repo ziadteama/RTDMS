@@ -11,7 +11,9 @@ LANE = (41, 4)
 
 def steady(t: float, rng: random.Random) -> tuple[float, float]:
     """Alert driving: small lane wander, small continuous corrections."""
-    return 0.08 * math.sin(t / 7.0) + rng.gauss(0, 0.03), 0.004 * math.sin(t * 1.3) + rng.gauss(0, 0.001)
+    return 0.08 * math.sin(t / 7.0) + rng.gauss(0, 0.03), 0.004 * math.sin(t * 1.3) + rng.gauss(
+        0, 0.001
+    )
 
 
 def weave(t: float, rng: random.Random) -> tuple[float, float]:
@@ -22,14 +24,28 @@ def weave(t: float, rng: random.Random) -> tuple[float, float]:
     return offset, steer
 
 
-def feed(m: DrivingMetrics, t0: float, seconds: float, shape, rng: random.Random,  # noqa: ANN001
-         **kw: object) -> float:
+def feed(
+    m: DrivingMetrics,
+    t0: float,
+    seconds: float,
+    shape,
+    rng: random.Random,  # noqa: ANN001
+    **kw: object,
+) -> float:
     t = t0
     while t < t0 + seconds:
         off, st = shape(t, rng)
-        m.update(Sample(t=t, offset_m=off, lane_key=kw.get("lane", LANE),  # type: ignore[arg-type]
-                        lane_width_m=3.5, steer=st, speed_kmh=100.0,
-                        driver_steering=bool(kw.get("driver", True))))
+        m.update(
+            Sample(
+                t=t,
+                offset_m=off,
+                lane_key=kw.get("lane", LANE),  # type: ignore[arg-type]
+                lane_width_m=3.5,
+                steer=st,
+                speed_kmh=100.0,
+                driver_steering=bool(kw.get("driver", True)),
+            )
+        )
         t = round(t + DT, 6)
     return t
 

@@ -147,8 +147,14 @@ class PiBridge:
         out: dict[str, Any] = {}
         if alert is not None and now - alert[0] <= self.stale_s:
             pattern, reasons, emergency, episode = alert[1]
-            out.update(online=True, pattern=pattern, reasons=reasons, emergency=emergency,
-                       episode=episode, alert_age_s=round(now - alert[0], 2))
+            out.update(
+                online=True,
+                pattern=pattern,
+                reasons=reasons,
+                emergency=emergency,
+                episode=episode,
+                alert_age_s=round(now - alert[0], 2),
+            )
         if camera is not None and now - camera[0] <= self.stale_s:
             face, eyes_open, closure = camera[1]
             out.update(face=face, eyes_open=eyes_open, closure_ms=closure)

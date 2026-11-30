@@ -63,9 +63,13 @@ def main(argv: list[str] | None = None) -> None:
         print("no samples")
         return
     p95 = d[min(len(d) - 1, int(round(0.95 * (len(d) - 1))))]
-    print(f"fusion decision -> sim sees it, {len(d)} trials, poll every {a.period_s * 1000:.0f} ms:")
-    print(f"  median {statistics.median(d):.0f} ms, p95 {p95:.0f} ms, max {d[-1]:.0f} ms, "
-          f"min {d[0]:.0f} ms")
+    print(
+        f"fusion decision -> sim sees it, {len(d)} trials, poll every {a.period_s * 1000:.0f} ms:"
+    )
+    print(
+        f"  median {statistics.median(d):.0f} ms, p95 {p95:.0f} ms, max {d[-1]:.0f} ms, "
+        f"min {d[0]:.0f} ms"
+    )
 
 
 if __name__ == "__main__":

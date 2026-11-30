@@ -8,8 +8,15 @@ from dataclasses import dataclass, field
 import carla
 
 
-def spawn_traffic(client: carla.Client, world: carla.World, near: carla.Location, count: int,
-                  seed: int = 7, radius_m: float = 600.0, tm_port: int = 8000) -> list[carla.Actor]:
+def spawn_traffic(
+    client: carla.Client,
+    world: carla.World,
+    near: carla.Location,
+    count: int,
+    seed: int = 7,
+    radius_m: float = 600.0,
+    tm_port: int = 8000,
+) -> list[carla.Actor]:
     """`count` autopilot cars on spawn points within `radius_m` of `near` (the hero's start),
     driven by the Traffic Manager in synchronous mode (the sim ticks the world)."""
     tm = client.get_trafficmanager(tm_port)
@@ -17,19 +24,26 @@ def spawn_traffic(client: carla.Client, world: carla.World, near: carla.Location
     tm.set_random_device_seed(seed)
     tm.set_global_distance_to_leading_vehicle(2.5)
     rng = random.Random(seed)
-    points = [p for p in world.get_map().get_spawn_points()
-              if 15.0 < p.location.distance(near) < radius_m]
+    points = [
+        p for p in world.get_map().get_spawn_points() if 15.0 < p.location.distance(near) < radius_m
+    ]
     rng.shuffle(points)
-    bps = [b for b in world.get_blueprint_library().filter("vehicle.*")
-           if b.has_attribute("number_of_wheels") and int(b.get_attribute("number_of_wheels")) == 4]
+    bps = [
+        b
+        for b in world.get_blueprint_library().filter("vehicle.*")
+        if b.has_attribute("number_of_wheels") and int(b.get_attribute("number_of_wheels")) == 4
+    ]
     batch = []
     for p in points[:count]:
         bp = rng.choice(bps)
         if bp.has_attribute("color"):
             bp.set_attribute("color", rng.choice(bp.get_attribute("color").recommended_values))
         bp.set_attribute("role_name", "traffic")
-        batch.append(carla.command.SpawnActor(bp, p).then(
-            carla.command.SetAutopilot(carla.command.FutureActor, True, tm_port)))
+        batch.append(
+            carla.command.SpawnActor(bp, p).then(
+                carla.command.SetAutopilot(carla.command.FutureActor, True, tm_port)
+            )
+        )
     # no tick inside the batch: the caller's loop ticks the (synchronous) world
     ids = [r.actor_id for r in client.apply_batch_sync(batch, False) if not r.error]
     return list(world.get_actors(ids))
@@ -38,10 +52,16 @@ def spawn_traffic(client: carla.Client, world: carla.World, near: carla.Location
 def clear_leftovers(client: carla.Client, world: carla.World) -> int:
     """Destroy cars (and their sensors) left by an earlier session that crashed: role "hero"
     (the driven car) or "traffic". Returns how many actors were removed."""
-    mine = {a.id for a in world.get_actors().filter("vehicle.*")
-            if a.attributes.get("role_name") in ("hero", "traffic")}
-    doomed = [a for a in world.get_actors()
-              if a.id in mine or (a.parent is not None and a.parent.id in mine)]
+    mine = {
+        a.id
+        for a in world.get_actors().filter("vehicle.*")
+        if a.attributes.get("role_name") in ("hero", "traffic")
+    }
+    doomed = [
+        a
+        for a in world.get_actors()
+        if a.id in mine or (a.parent is not None and a.parent.id in mine)
+    ]
     for a in doomed:
         if isinstance(a, carla.Sensor) and a.is_listening():
             a.stop()
@@ -50,23 +70,37 @@ def clear_leftovers(client: carla.Client, world: carla.World) -> int:
     return len(doomed)
 
 
-def spawn_alongside(client: carla.Client, world: carla.World, hero_wp: carla.Waypoint,
-                    offsets_m: tuple[float, ...] = (-28.0, 6.0, 40.0), speed_kmh: float = 50.0,
-                    seed: int = 11, tm_port: int = 8000) -> list[carla.Actor]:
+def spawn_alongside(
+    client: carla.Client,
+    world: carla.World,
+    hero_wp: carla.Waypoint,
+    offsets_m: tuple[float, ...] = (-28.0, 6.0, 40.0),
+    speed_kmh: float = 50.0,
+    seed: int = 11,
+    tm_port: int = 8000,
+) -> list[carla.Actor]:
     """Cars in every driving lane to the hero's right, behind / beside / ahead of it, holding
     their lane at about `speed_kmh`: the pull-over must find gaps (right-lane check)."""
     tm = client.get_trafficmanager(tm_port)
     tm.set_synchronous_mode(True)
     rng = random.Random(seed)
-    bps = [b for b in world.get_blueprint_library().filter("vehicle.*")
-           if b.has_attribute("number_of_wheels") and int(b.get_attribute("number_of_wheels")) == 4
-           and b.has_attribute("base_type") and b.get_attribute("base_type") == "car"]
+    bps = [
+        b
+        for b in world.get_blueprint_library().filter("vehicle.*")
+        if b.has_attribute("number_of_wheels")
+        and int(b.get_attribute("number_of_wheels")) == 4
+        and b.has_attribute("base_type")
+        and b.get_attribute("base_type") == "car"
+    ]
     # One by one, not a batch: cars batch-spawned mid-session were not driven by the Traffic
     # Manager in CARLA 0.9.16 (they stopped dead); set_autopilot per car works.
     actors: list[carla.Actor] = []
     lane = hero_wp.get_right_lane()
-    while lane is not None and lane.lane_type == carla.LaneType.Driving \
-            and (lane.lane_id > 0) == (hero_wp.lane_id > 0):
+    while (
+        lane is not None
+        and lane.lane_type == carla.LaneType.Driving
+        and (lane.lane_id > 0) == (hero_wp.lane_id > 0)
+    ):
         for s in offsets_m:
             wps = lane.next(s) if s > 0 else lane.previous(-s)
             if not wps:
@@ -97,8 +131,11 @@ def set_weather(world: carla.World, name: str) -> bool:
     Returns True when it is a night preset (headlights on)."""
     preset = getattr(carla.WeatherParameters, name, None)
     if not isinstance(preset, carla.WeatherParameters):
-        names = sorted(n for n in dir(carla.WeatherParameters)
-                       if isinstance(getattr(carla.WeatherParameters, n), carla.WeatherParameters))
+        names = sorted(
+            n
+            for n in dir(carla.WeatherParameters)
+            if isinstance(getattr(carla.WeatherParameters, n), carla.WeatherParameters)
+        )
         raise ValueError(f"unknown weather {name!r}; one of: {', '.join(names)}")
     world.set_weather(preset)
     return "Night" in name or "Sunset" in name
@@ -120,6 +157,9 @@ class Collisions:
     def attach(self, world: carla.World, car: carla.Vehicle) -> carla.Sensor:
         bp = world.get_blueprint_library().find("sensor.other.collision")
         self.sensor = world.spawn_actor(bp, carla.Transform(), attach_to=car)
-        self.sensor.listen(lambda e: self.events.append(
-            (e.frame, e.other_actor.type_id, e.normal_impulse.length())))
+        self.sensor.listen(
+            lambda e: self.events.append(
+                (e.frame, e.other_actor.type_id, e.normal_impulse.length())
+            )
+        )
         return self.sensor

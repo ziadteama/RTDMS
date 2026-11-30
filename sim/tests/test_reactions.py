@@ -2,10 +2,22 @@ from rtdms_sim.bridge import PiState
 from rtdms_sim.reactions import Mode, ReactionMachine
 
 
-def pi(pattern: str = "none", *, emergency: bool = False, episode: int = 1,
-       eyes_open: bool | None = True, online: bool = True) -> PiState:
-    return PiState(online=online, pattern=pattern, emergency=emergency, episode=episode,
-                   face=True, eyes_open=eyes_open)
+def pi(
+    pattern: str = "none",
+    *,
+    emergency: bool = False,
+    episode: int = 1,
+    eyes_open: bool | None = True,
+    online: bool = True,
+) -> PiState:
+    return PiState(
+        online=online,
+        pattern=pattern,
+        emergency=emergency,
+        episode=episode,
+        face=True,
+        eyes_open=eyes_open,
+    )
 
 
 def test_ladder() -> None:
@@ -84,7 +96,10 @@ def test_same_episode_does_not_retake_control_after_takeover() -> None:
     # the alert is still held by the Pi's policy for a few seconds: car stays with the driver
     assert m.update(3.0, pi("max", episode=3), 0).mode is Mode.NORMAL
     # escalation = new episode: the car acts again
-    assert m.update(4.0, pi("max", emergency=True, episode=4, eyes_open=False), 0).mode is Mode.PULLOVER
+    assert (
+        m.update(4.0, pi("max", emergency=True, episode=4, eyes_open=False), 0).mode
+        is Mode.PULLOVER
+    )
 
 
 def test_latch_clears_when_the_alert_ends() -> None:

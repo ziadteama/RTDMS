@@ -12,8 +12,14 @@ class Clock:
 
 
 def test_parse_alert_reads_the_pi_payload() -> None:
-    d = {"pattern": "max", "reasons": ["driver not responding"], "t": 1.0, "t_src": "phone",
-         "emergency": "unresponsive", "episode": 7}
+    d = {
+        "pattern": "max",
+        "reasons": ["driver not responding"],
+        "t": 1.0,
+        "t_src": "phone",
+        "emergency": "unresponsive",
+        "episode": 7,
+    }
     assert parse_alert(d) == ("max", ("driver not responding",), True, 7)
 
 
@@ -43,8 +49,13 @@ def make(responses: dict[str, Any], clock: Clock) -> PiBridge:
 
 def test_state_is_online_while_fresh_then_offline() -> None:
     clock = Clock()
-    b = make({"A": {"pattern": "repeated", "reasons": ["face drowsy"]},
-              "C": {"face": True, "drowsiness": {"closure_ms": 0}}}, clock)
+    b = make(
+        {
+            "A": {"pattern": "repeated", "reasons": ["face drowsy"]},
+            "C": {"face": True, "drowsiness": {"closure_ms": 0}},
+        },
+        clock,
+    )
     assert b.state().online is False  # nothing received yet: never guess
     b.poll_once()
     s = b.state()
@@ -88,8 +99,9 @@ def test_vehicle_report_is_sent_once_newest_only_and_failures_counted() -> None:
             raise OSError("down")
         sent.append((url, payload))
 
-    b = PiBridge("A", None, fetch=lambda u: {"pattern": "none"}, clock=clock,
-                 vehicle_url="V", send=send)
+    b = PiBridge(
+        "A", None, fetch=lambda u: {"pattern": "none"}, clock=clock, vehicle_url="V", send=send
+    )
     b.send_vehicle({"quality": "calibrating", "n": 1})
     b.send_vehicle({"quality": "good", "n": 2})  # replaces the unsent one
     b.poll_once()
@@ -103,8 +115,7 @@ def test_vehicle_report_is_sent_once_newest_only_and_failures_counted() -> None:
 
 def test_no_vehicle_url_sends_nothing() -> None:
     sent: list[Any] = []
-    b = PiBridge("A", None, fetch=lambda u: {"pattern": "none"},
-                 send=lambda u, p: sent.append(p))
+    b = PiBridge("A", None, fetch=lambda u: {"pattern": "none"}, send=lambda u, p: sent.append(p))
     b.send_vehicle({"quality": "good"})
     b.poll_once()
     assert sent == []

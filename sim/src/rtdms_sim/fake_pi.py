@@ -62,16 +62,23 @@ SCENARIOS: dict[str, list[tuple[float, dict[str, Any]]]] = {
     "recover": [(10.0, {"eyes_closed": True}), (22.0, {"eyes_closed": False})],
     "drowsy": [(10.0, {"drowsy": True}), (40.0, {"drowsy": False})],
     "distracted": [(10.0, {"distracted": True}), (18.0, {"distracted": False})],
-    "phone": [(10.0, {"call": True}), (25.0, {"call": False}),
-              (35.0, {"texting": True}), (50.0, {"texting": False})],
+    "phone": [
+        (10.0, {"call": True}),
+        (25.0, {"call": False}),
+        (35.0, {"texting": True}),
+        (50.0, {"texting": False}),
+    ],
     "late_drowsy": [(230.0, {"drowsy": True})],  # after a driving baseline (runner)
 }
 
 
 class FakePi:
-    def __init__(self, scenario: list[tuple[float, dict[str, Any]]] | None = None,
-                 clock: Callable[[], float] = time.monotonic,
-                 break_first_s: float = 2 * 3600.0) -> None:
+    def __init__(
+        self,
+        scenario: list[tuple[float, dict[str, Any]]] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        break_first_s: float = 2 * 3600.0,
+    ) -> None:
         self.clock = clock
         self.t0 = clock()
         self.driver = Driver()
@@ -108,12 +115,21 @@ class FakePi:
                 self.closed_since = now
             elif not closed:
                 self.closed_since = None
-            closure_ms = (now - self.closed_since) * 1000.0 if self.closed_since is not None else 0.0
-            state = ("drowsy" if d.drowsy or closure_ms >= DROWSY_AFTER_CLOSED_MS
-                     else "distracted" if d.distracted else "alert")
+            closure_ms = (
+                (now - self.closed_since) * 1000.0 if self.closed_since is not None else 0.0
+            )
+            state = (
+                "drowsy"
+                if d.drowsy or closure_ms >= DROWSY_AFTER_CLOSED_MS
+                else "distracted"
+                if d.distracted
+                else "alert"
+            )
             ack = self.ack_at is not None and now - self.ack_at <= ACK_VALID_S
-            status = self.monitor.update(now, EmergencyInputs(
-                closure_ms=closure_ms if d.face else None, ack=ack, worn=d.worn))
+            status = self.monitor.update(
+                now,
+                EmergencyInputs(closure_ms=closure_ms if d.face else None, ack=ack, worn=d.worn),
+            )
             kwargs: dict[str, Any] = {}
             if FUSION_HAS_VEHICLE and self.vehicle and now - self.vehicle[0] <= VEHICLE_STALE_S:
                 kwargs["vehicle"] = self.vehicle[1]
@@ -125,27 +141,38 @@ class FakePi:
                 **kwargs,
             )
             out = self.policy.update(now, raw)
-            alert: dict[str, Any] = {"pattern": out.decision.pattern.value,
-                                     "reasons": list(out.decision.reasons)[:4],
-                                     "t": round(now, 3), "t_src": "mono"}
+            alert: dict[str, Any] = {
+                "pattern": out.decision.pattern.value,
+                "reasons": list(out.decision.reasons)[:4],
+                "t": round(now, 3),
+                "t_src": "mono",
+            }
             if out.decision.emergency:
                 alert["emergency"] = out.decision.emergency
             if out.episode:
                 alert["episode"] = out.episode
             self.alert = alert
-            self.camera = {"face": d.face, "drowsiness": {
-                "state": state, "closure_ms": round(closure_ms) if d.face else None,
-                "openness": 0.0 if closed else 1.0}}
+            self.camera = {
+                "face": d.face,
+                "drowsiness": {
+                    "state": state,
+                    "closure_ms": round(closure_ms) if d.face else None,
+                    "openness": 0.0 if closed else 1.0,
+                },
+            }
 
     def snapshot(self) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         with self.lock:
             return dict(self.alert), dict(self.camera), asdict(self.driver)
 
 
-def serve(pi: FakePi, host: str, runtime_port: int, camera_port: int,
-          hz: float = 10.0) -> list[ThreadingHTTPServer]:
-    def make_handler(routes_get: dict[str, Callable[[], dict[str, Any]]],
-                     routes_post: dict[str, Callable[[dict[str, Any]], None]]) -> type:
+def serve(
+    pi: FakePi, host: str, runtime_port: int, camera_port: int, hz: float = 10.0
+) -> list[ThreadingHTTPServer]:
+    def make_handler(
+        routes_get: dict[str, Callable[[], dict[str, Any]]],
+        routes_post: dict[str, Callable[[dict[str, Any]], None]],
+    ) -> type:
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: object) -> None:
                 pass
@@ -180,11 +207,16 @@ def serve(pi: FakePi, host: str, runtime_port: int, camera_port: int,
 
         return Handler
 
-    runtime = ThreadingHTTPServer((host, runtime_port), make_handler(
-        {"/alert": lambda: pi.snapshot()[0], "/driver": lambda: pi.snapshot()[2]},
-        {"/driver": pi.set_driver, "/vehicle": pi.set_vehicle}))
-    camera = ThreadingHTTPServer((host, camera_port), make_handler(
-        {"/status": lambda: pi.snapshot()[1]}, {}))
+    runtime = ThreadingHTTPServer(
+        (host, runtime_port),
+        make_handler(
+            {"/alert": lambda: pi.snapshot()[0], "/driver": lambda: pi.snapshot()[2]},
+            {"/driver": pi.set_driver, "/vehicle": pi.set_vehicle},
+        ),
+    )
+    camera = ThreadingHTTPServer(
+        (host, camera_port), make_handler({"/status": lambda: pi.snapshot()[1]}, {})
+    )
     servers = [runtime, camera]
     for s in servers:
         s.daemon_threads = True
@@ -206,8 +238,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--runtime-port", type=int, default=8090)
     p.add_argument("--camera-port", type=int, default=8080)
-    p.add_argument("--break-after-s", type=float, default=2 * 3600.0,
-                   help="drive time before the break reminder (default 2 h)")
+    p.add_argument(
+        "--break-after-s",
+        type=float,
+        default=2 * 3600.0,
+        help="drive time before the break reminder (default 2 h)",
+    )
     a = p.parse_args(argv)
     timeline = SCENARIOS[a.scenario]
     if a.timeline:
@@ -215,8 +251,10 @@ def main(argv: list[str] | None = None) -> None:
             timeline = [(float(t), dict(c)) for t, c in json.load(f)]
     pi = FakePi(timeline, break_first_s=a.break_after_s)
     serve(pi, a.host, a.runtime_port, a.camera_port)
-    print(f"fake Pi on {a.host}: runtime :{a.runtime_port}/alert, camera :{a.camera_port}/status"
-          f" | scenario {a.timeline or a.scenario} | vehicle input to fusion: {FUSION_HAS_VEHICLE}")
+    print(
+        f"fake Pi on {a.host}: runtime :{a.runtime_port}/alert, camera :{a.camera_port}/status"
+        f" | scenario {a.timeline or a.scenario} | vehicle input to fusion: {FUSION_HAS_VEHICLE}"
+    )
     last = None
     try:
         while True:
@@ -224,10 +262,12 @@ def main(argv: list[str] | None = None) -> None:
             line = (alert["pattern"], alert.get("emergency"), tuple(alert["reasons"]))
             if line != last:
                 active = [k for k, v in driver.items() if v is True and k != "face"]
-                print(f"{time.monotonic() - pi.t0:6.1f}s  {alert['pattern']:<10} "
-                      f"{alert.get('emergency') or '':<12} {', '.join(alert['reasons'])}"
-                      f"  | driver: {', '.join(active) or 'normal'}"
-                      f"{'' if driver['face'] else ', face out of view'}")
+                print(
+                    f"{time.monotonic() - pi.t0:6.1f}s  {alert['pattern']:<10} "
+                    f"{alert.get('emergency') or '':<12} {', '.join(alert['reasons'])}"
+                    f"  | driver: {', '.join(active) or 'normal'}"
+                    f"{'' if driver['face'] else ', face out of view'}"
+                )
                 last = line
             time.sleep(0.1)
     except KeyboardInterrupt:

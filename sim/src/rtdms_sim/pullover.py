@@ -119,7 +119,11 @@ class PulloverPlanner:
         edge_goal = max(0.0, x.lane_width_m / 2 - cfg.car_half_width_m - cfg.edge_margin_m)
         if self.phase in (Phase.EDGE, Phase.BRAKE, Phase.DONE):
             self._edge = ramp(self._edge, edge_goal, 0.5 * dt)  # 0.5 m/s sideways
-            if self.phase is Phase.EDGE and self._edge >= edge_goal and abs(x.lateral_error_m) < 0.3:
+            if (
+                self.phase is Phase.EDGE
+                and self._edge >= edge_goal
+                and abs(x.lateral_error_m) < 0.3
+            ):
                 self.phase = Phase.BRAKE
 
         if self.phase is Phase.BRAKE:
@@ -144,8 +148,9 @@ class PulloverPlanner:
         )
 
 
-def pure_pursuit_steer(dx_fwd: float, dy_right: float, wheelbase_m: float,
-                       max_steer_rad: float) -> float:
+def pure_pursuit_steer(
+    dx_fwd: float, dy_right: float, wheelbase_m: float, max_steer_rad: float
+) -> float:
     """Steer (-1..1, + = right) toward a target given in the car frame (x forward, y right)."""
     ld = math.hypot(dx_fwd, dy_right)
     if ld < 1e-3:
@@ -155,9 +160,15 @@ def pure_pursuit_steer(dx_fwd: float, dy_right: float, wheelbase_m: float,
     return max(-1.0, min(1.0, delta / max_steer_rad))
 
 
-def stanley_steer(heading_err_rad: float, cross_track_m: float, speed_mps: float,
-                  max_steer_rad: float, k: float = 0.8, max_lateral_mps: float = 1.2,
-                  feedforward_rad: float = 0.0) -> float:
+def stanley_steer(
+    heading_err_rad: float,
+    cross_track_m: float,
+    speed_mps: float,
+    max_steer_rad: float,
+    k: float = 0.8,
+    max_lateral_mps: float = 1.2,
+    feedforward_rad: float = 0.0,
+) -> float:
     """Stanley lane tracking. heading_err = car yaw - path yaw (+ = pointing right of the path),
     cross_track = car offset from the path (+ = right); feedforward = wheel angle the path's
     curvature needs (+ = right). Returns steer -1..1 (+ = right). Only the correction toward

@@ -45,22 +45,41 @@ class Hud:
         self.mid = pygame.font.SysFont("consolas", 26, bold=True)
         self.small = pygame.font.SysFont("consolas", 18)
 
-    def text(self, surf: pygame.Surface, s: str, pos: tuple[int, int],
-             font: pygame.font.Font | None = None, color: tuple[int, int, int] = GREY) -> None:
+    def text(
+        self,
+        surf: pygame.Surface,
+        s: str,
+        pos: tuple[int, int],
+        font: pygame.font.Font | None = None,
+        color: tuple[int, int, int] = GREY,
+    ) -> None:
         surf.blit((font or self.small).render(s, True, color), pos)
 
-    def panel(self, surf: pygame.Surface, rect: tuple[int, int, int, int], alpha: int = 140,
-              color: tuple[int, int, int] = (0, 0, 0)) -> None:
+    def panel(
+        self,
+        surf: pygame.Surface,
+        rect: tuple[int, int, int, int],
+        alpha: int = 140,
+        color: tuple[int, int, int] = (0, 0, 0),
+    ) -> None:
         p = pygame.Surface(rect[2:], pygame.SRCALPHA)
         p.fill((*color, alpha))
         surf.blit(p, rect[:2])
 
-    def draw_driving(self, surf: pygame.Surface, speed_kmh: float, c: Controls, reverse: bool,
-                     source: str, cap_kmh: float | None, mode: str) -> None:
+    def draw_driving(
+        self,
+        surf: pygame.Surface,
+        speed_kmh: float,
+        c: Controls,
+        reverse: bool,
+        source: str,
+        cap_kmh: float | None,
+        mode: str,
+    ) -> None:
         h = surf.get_height()
         self.panel(surf, (16, h - 186, 360, 170))
         self.text(surf, f"{speed_kmh:4.0f} km/h", (28, h - 176), self.big, WHITE)
-        if cap_kmh is not None:
+        if cap_kmh:  # None or 0 (stopped): nothing to show
             self.text(surf, f"limit {cap_kmh:.0f}", (270, h - 162), self.small, (240, 140, 30))
         self.text(surf, f"gear {'R' if reverse else 'D'}   {source}", (28, h - 128))
         self.text(surf, f"car: {mode}", (28, h - 106))
@@ -72,8 +91,9 @@ class Hud:
         pygame.draw.rect(surf, (90, 160, 255), (min(cx, x), h - 36, abs(x - cx) or 2, 12))
         self.text(surf, "STR", (28, h - 38))
 
-    def draw_status(self, surf: pygame.Surface, pi: PiState | None, fps: float, map_name: str,
-                    extra: list[str]) -> None:
+    def draw_status(
+        self, surf: pygame.Surface, pi: PiState | None, fps: float, map_name: str, extra: list[str]
+    ) -> None:
         w = surf.get_width()
         if pi is None:
             dms, color = "DMS: not connected (--pi)", GREY
@@ -104,8 +124,15 @@ class Hud:
         detail = self.small.render(b.detail, True, WHITE)
         surf.blit(detail, (x + (bw - detail.get_width()) // 2, 58))
 
-    def _bar(self, surf: pygame.Surface, x: int, y: int, v: float, color: tuple[int, int, int],
-             label: str) -> None:
+    def _bar(
+        self,
+        surf: pygame.Surface,
+        x: int,
+        y: int,
+        v: float,
+        color: tuple[int, int, int],
+        label: str,
+    ) -> None:
         self.text(surf, label, (x, y - 2))
         pygame.draw.rect(surf, DIM, (x + 40, y, 200, 12))
         pygame.draw.rect(surf, color, (x + 40, y, int(200 * max(0.0, min(1.0, v))), 12))

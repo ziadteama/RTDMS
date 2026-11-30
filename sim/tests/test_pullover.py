@@ -13,8 +13,13 @@ from rtdms_sim.pullover import (
 
 
 def inputs(v: float, lanes: int, clear: bool = True, err: float = 0.0) -> PulloverInputs:
-    return PulloverInputs(speed_mps=v, lanes_to_right=lanes, right_lane_clear=clear,
-                          lane_width_m=3.5, lateral_error_m=err)
+    return PulloverInputs(
+        speed_mps=v,
+        lanes_to_right=lanes,
+        right_lane_clear=clear,
+        lane_width_m=3.5,
+        lateral_error_m=err,
+    )
 
 
 def test_ramp() -> None:
@@ -107,10 +112,11 @@ def test_edge_offset_stays_inside_the_lane() -> None:
 def test_stop_decelerates_at_about_2_mps2() -> None:
     p = PulloverPlanner()
     p.start(0.0, 11.0)
-    t, prev = 0.0, None
+    t, prev, v = 0.0, None, 11.0
     rates = []
     while t < 30:
-        c = p.update(t, inputs(c.target_speed_mps if t else 11.0, 0))
+        c = p.update(t, inputs(v, 0))
+        v = c.target_speed_mps  # perfect speed tracking
         if c.phase is Phase.BRAKE and prev is not None and c.target_speed_mps > 0:
             rates.append((prev - c.target_speed_mps) / 0.1)
         prev = c.target_speed_mps

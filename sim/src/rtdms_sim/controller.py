@@ -94,8 +94,10 @@ class InputShaper:
         cfg = self.config
         target = expo_curve(deadzone(_clamp(raw.steer, -1.0, 1.0), cfg.stick_deadzone), cfg.expo)
         target *= steer_lock(speed_kmh, cfg)
-        alpha = 1.0 if cfg.steer_time_constant_s <= 0 else _clamp(
-            dt / (cfg.steer_time_constant_s + dt), 0.0, 1.0
+        alpha = (
+            1.0
+            if cfg.steer_time_constant_s <= 0
+            else _clamp(dt / (cfg.steer_time_constant_s + dt), 0.0, 1.0)
         )
         self._steer += alpha * (target - self._steer)
         return Controls(

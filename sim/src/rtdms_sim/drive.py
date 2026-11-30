@@ -47,9 +47,16 @@ def pick_spawn(world_map: carla.Map, index: int | None) -> carla.Transform:
 
 
 class Sim:
-    def __init__(self, host: str = "localhost", port: int = 2000, map_name: str = "Town04_Opt",
-                 hz: int = 30, spawn: int | None = None, vehicle: str = "vehicle.tesla.model3",
-                 size: tuple[int, int] | None = (1280, 720)) -> None:
+    def __init__(
+        self,
+        host: str = "localhost",
+        port: int = 2000,
+        map_name: str = "Town04_Opt",
+        hz: int = 30,
+        spawn: int | None = None,
+        vehicle: str = "vehicle.tesla.model3",
+        size: tuple[int, int] | None = (1280, 720),
+    ) -> None:
         self.hz, self.size = hz, size
         self.client = carla.Client(host, port)
         self.client.set_timeout(120.0)
@@ -163,32 +170,50 @@ class StepOut:
 def log_row(out: StepOut) -> dict[str, Any]:
     pi, r, v = out.pi, out.reaction, out.vehicle
     row: dict[str, Any] = {
-        "t": out.t, "mode": r.mode.value,
+        "t": out.t,
+        "mode": r.mode.value,
         "alert": pi.pattern if pi and pi.online else None,
         "emergency": int(pi.emergency) if pi and pi.online else None,
         "episode": pi.episode if pi and pi.online else None,
         "dms_online": int(bool(pi and pi.online)) if pi is not None else None,
         "eyes_open": None if pi is None or pi.eyes_open is None else int(pi.eyes_open),
-        "speed_kmh": out.speed_kmh, "speed_cap_kmh": r.speed_cap_kmh,
-        "driver_steer": out.driver.steer, "driver_throttle": out.driver.throttle,
+        "speed_kmh": out.speed_kmh,
+        "speed_cap_kmh": r.speed_cap_kmh,
+        "driver_steer": out.driver.steer,
+        "driver_throttle": out.driver.throttle,
         "driver_brake": out.driver.brake,
-        "applied_steer": out.applied.steer, "applied_throttle": out.applied.throttle,
-        "applied_brake": out.applied.brake, "assisting": int(out.assisting),
-        "road_id": out.lane.wp.road_id, "lane_id": out.lane.wp.lane_id,
-        "lanes_to_right": out.lane.lanes_to_right, "lane_offset_m": out.lane.offset_m,
+        "applied_steer": out.applied.steer,
+        "applied_throttle": out.applied.throttle,
+        "applied_brake": out.applied.brake,
+        "assisting": int(out.assisting),
+        "road_id": out.lane.wp.road_id,
+        "lane_id": out.lane.wp.lane_id,
+        "lanes_to_right": out.lane.lanes_to_right,
+        "lane_offset_m": out.lane.offset_m,
         "heading_err_deg": out.lane.heading_err_deg,
         "pullover_phase": out.pullover.phase.value if out.pullover else None,
-        "hazards": int(r.hazards), "took_over": int(r.took_over),
+        "hazards": int(r.hazards),
+        "took_over": int(r.took_over),
     }
     if v is not None:
-        row.update({f"v_{k}": val for k, val in v.to_json().items()
-                    if k not in ("t", "valid_fraction", "baseline_done")})
+        row.update(
+            {
+                f"v_{k}": val
+                for k, val in v.to_json().items()
+                if k not in ("t", "valid_fraction", "baseline_done")
+            }
+        )
     return row
 
 
 class Drive:
-    def __init__(self, sim: Sim, bridge: PiBridge | None,
-                 clock: Callable[[], float] = time.monotonic, headlights: bool = False) -> None:
+    def __init__(
+        self,
+        sim: Sim,
+        bridge: PiBridge | None,
+        clock: Callable[[], float] = time.monotonic,
+        headlights: bool = False,
+    ) -> None:
         self.sim, self.bridge, self.clock = sim, bridge, clock
         self.headlights = headlights
         self.shaper = InputShaper()
@@ -231,19 +256,24 @@ class Drive:
         cmd: PulloverCommand | None = None
         right_blinker = False
         if r.mode is Mode.PULLOVER:
-            cmd = self.planner.update(now, PulloverInputs(
-                speed_mps=v, lanes_to_right=lane.lanes_to_right,
-                right_lane_clear=lane.lanes_to_right > 0 and self.auto.right_lane_clear(lane),
-                lane_width_m=lane.lane_width_m,
-                lateral_error_m=lane.offset_m - self.planner.edge_offset_m,
-            ))
+            cmd = self.planner.update(
+                now,
+                PulloverInputs(
+                    speed_mps=v,
+                    lanes_to_right=lane.lanes_to_right,
+                    right_lane_clear=lane.lanes_to_right > 0 and self.auto.right_lane_clear(lane),
+                    lane_width_m=lane.lane_width_m,
+                    lateral_error_m=lane.offset_m - self.planner.edge_offset_m,
+                ),
+            )
             self._pull_done = cmd.done
             right_blinker = cmd.right_blinker
             ctrl = self.auto.drive(cmd.lane_shift, cmd.edge_offset_m, cmd.target_speed_mps, v)
         elif r.mode is Mode.WAITING:
             assert r.speed_cap_kmh is not None
-            self._wait_v = ramp(self._wait_v, min(self._wait_v, r.speed_cap_kmh / 3.6),
-                                WAITING_DECEL * dt)
+            self._wait_v = ramp(
+                self._wait_v, min(self._wait_v, r.speed_cap_kmh / 3.6), WAITING_DECEL * dt
+            )
             ctrl = self.auto.drive(0, 0.0, self._wait_v, v)
         elif r.mode is Mode.STOPPED:
             ctrl = carla.VehicleControl(brake=1.0, hand_brake=True)
@@ -259,33 +289,57 @@ class Drive:
             self.assisting = r.lane_assist and abs(stick) < LANE_ASSIST_HANDS_OFF and not reverse
             if self.assisting:  # hands off during an alert: the car holds the lane
                 steer = self.auto.lane_steer(0, 0.0, v)
-            ctrl = carla.VehicleControl(throttle=throttle, steer=steer, brake=driver_brake,
-                                        reverse=reverse)
+            ctrl = carla.VehicleControl(
+                throttle=throttle, steer=steer, brake=driver_brake, reverse=reverse
+            )
         self.sim.car.apply_control(ctrl)
         self.lights.set(r.hazards, right_blinker, self.headlights)
         frame = self.sim.tick()
         applied = Controls(steer=ctrl.steer, throttle=ctrl.throttle, brake=ctrl.brake)
-        report = self.metrics.update(Sample(
-            t=now, offset_m=lane.offset_m, lane_key=(lane.wp.road_id, lane.wp.lane_id),
-            lane_width_m=lane.lane_width_m, steer=driver.steer, speed_kmh=v * 3.6,
-            driver_steering=r.mode in (Mode.NORMAL, Mode.CAPPED) and not self.assisting,
-            reverse=reverse,
-        ))
+        report = self.metrics.update(
+            Sample(
+                t=now,
+                offset_m=lane.offset_m,
+                lane_key=(lane.wp.road_id, lane.wp.lane_id),
+                lane_width_m=lane.lane_width_m,
+                steer=driver.steer,
+                speed_kmh=v * 3.6,
+                driver_steering=r.mode in (Mode.NORMAL, Mode.CAPPED) and not self.assisting,
+                reverse=reverse,
+            )
+        )
         if report is not None and self.bridge is not None:
             self.bridge.send_vehicle(report.to_json())
-        out = StepOut(now, v * 3.6, applied, driver, r, cmd, pi, lane, frame, self.assisting,
-                      self.metrics.report, report is not None)
+        out = StepOut(
+            now,
+            v * 3.6,
+            applied,
+            driver,
+            r,
+            cmd,
+            pi,
+            lane,
+            frame,
+            self.assisting,
+            self.metrics.report,
+            report is not None,
+        )
         if self.log is not None:
             self.log.row(log_row(out))
         return out
 
     def start_log(self, directory: Path, meta: dict[str, Any]) -> SessionLog:
         self.stop_log()
-        self.log = SessionLog(directory, {
-            **meta, "hz": self.sim.hz, "map": self.sim.map.name,
-            "input_shaping": asdict(self.shaper.config),
-            "metrics": asdict(self.metrics.config),
-        })
+        self.log = SessionLog(
+            directory,
+            {
+                **meta,
+                "hz": self.sim.hz,
+                "map": self.sim.map.name,
+                "input_shaping": asdict(self.shaper.config),
+                "metrics": asdict(self.metrics.config),
+            },
+        )
         return self.log
 
     def stop_log(self) -> None:

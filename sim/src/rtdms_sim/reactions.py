@@ -70,8 +70,9 @@ class ReactionMachine:
         self._latched_episode: int | None = None
         self._steer_since: float | None = None
 
-    def update(self, now: float, pi: PiState | None, steer: float,
-               pullover_done: bool = False) -> Reaction:
+    def update(
+        self, now: float, pi: PiState | None, steer: float, pullover_done: bool = False
+    ) -> Reaction:
         cfg = self.config
         online = pi is not None and pi.online
         took_over = False
@@ -80,8 +81,11 @@ class ReactionMachine:
             self._latched_episode = pi.episode if online and pi is not None else None
             self.mode, took_over = Mode.NORMAL, True
 
-        if online and pi is not None and self._latched_episode is not None and (
-            pi.episode != self._latched_episode or pi.rank < 4
+        if (
+            online
+            and pi is not None
+            and self._latched_episode is not None
+            and (pi.episode != self._latched_episode or pi.rank < 4)
         ):
             self._latched_episode = None
         latched = self._latched_episode is not None
@@ -123,8 +127,12 @@ class ReactionMachine:
     def _reaction(self, pi: PiState | None, took_over: bool) -> Reaction:
         m = self.mode
         if m is Mode.CAPPED and pi is not None:
-            return Reaction(m, speed_cap_kmh=self.config.caps_kmh[pi.pattern], lane_assist=True,
-                            took_over=took_over)
+            return Reaction(
+                m,
+                speed_cap_kmh=self.config.caps_kmh[pi.pattern],
+                lane_assist=True,
+                took_over=took_over,
+            )
         if m is Mode.WAITING:
             return Reaction(m, self.config.waiting_speed_kmh, hazards=True, car_steers=True)
         if m is Mode.PULLOVER:

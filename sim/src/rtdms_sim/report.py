@@ -1,7 +1,7 @@
 """Markdown results table from the scenario runner's JSON files.
 
-  python -m rtdms_sim.runner --all --quiet --out results/runs
-  python -m rtdms_sim.report results/runs > results/scenario_results.md
+python -m rtdms_sim.runner --all --quiet --out results/runs
+python -m rtdms_sim.report results/runs > results/scenario_results.md
 """
 
 from __future__ import annotations
@@ -52,8 +52,9 @@ def check(name: str, s: dict[str, Any]) -> bool:
 
 
 def fmt_onsets(d: dict[str, float]) -> str:
-    return ", ".join(f"{k} {v:g}s" for k, v in d.items()
-                     if k not in ("none", "normal", "stopped_still"))
+    return ", ".join(
+        f"{k} {v:g}s" for k, v in d.items() if k not in ("none", "normal", "stopped_still")
+    )
 
 
 def table(runs: list[dict[str, Any]]) -> str:
@@ -65,8 +66,11 @@ def table(runs: list[dict[str, Any]]) -> str:
     for r in runs:
         s, name = r["summary"], r["scenario"]
         stop = s["time_emergency_to_stopped_s"]
-        lane = (f"rightmost, {s['final_offset_from_lane_centre_m']:+.2f} m"
-                if s["final_lanes_to_right"] == 0 else f"{s['final_lanes_to_right']} lane(s) to the right")
+        lane = (
+            f"rightmost, {s['final_offset_from_lane_centre_m']:+.2f} m"
+            if s["final_lanes_to_right"] == 0
+            else f"{s['final_lanes_to_right']} lane(s) to the right"
+        )
         lines.append(
             f"| {name} | {EXPECTED.get(name, '')} | {fmt_onsets(s['alert_onset_s']) or '-'} | "
             f"{fmt_onsets(s['mode_onset_s']) or '-'} | {f'{stop:g} s' if stop else '-'} | "
@@ -89,9 +93,11 @@ def vehicle_table(runs: list[dict[str, Any]]) -> str:
                 )
     if not rows:
         return ""
-    head = ("| Scenario | Part | Good reports | Max SDLP (m) | Max SDLP ratio | "
-            "Max reversals/min | Max reversal ratio | Max line crossings/min |\n"
-            "|---|---|---|---|---|---|---|---|")
+    head = (
+        "| Scenario | Part | Good reports | Max SDLP (m) | Max SDLP ratio | "
+        "Max reversals/min | Max reversal ratio | Max line crossings/min |\n"
+        "|---|---|---|---|---|---|---|---|"
+    )
     return head + "\n" + "\n".join(rows)
 
 
@@ -101,9 +107,11 @@ def main(argv: list[str] | None = None) -> None:
     runs = [json.loads(p.read_text("utf-8")) for p in sorted(folder.glob("*.json"))]
     passed = sum(check(r["scenario"], r["summary"]) for r in runs)
     print(f"## Scenario results ({passed}/{len(runs)} pass)\n")
-    print("Headless runner, CARLA 0.9.16, Town04 highway, scripted driver at 100 km/h, fake Pi "
-          "running the real `dms_fusion` code on simulation time. Times are seconds from the "
-          "scenario start (the driver's eyes shut at 10 s in the emergency scenarios).\n")
+    print(
+        "Headless runner, CARLA 0.9.16, Town04 highway, scripted driver at 100 km/h, fake Pi "
+        "running the real `dms_fusion` code on simulation time. Times are seconds from the "
+        "scenario start (the driver's eyes shut at 10 s in the emergency scenarios).\n"
+    )
     print(table(runs))
     vt = vehicle_table(runs)
     if vt:
