@@ -259,6 +259,8 @@ class Drive:
             driver_steering=r.mode in (Mode.NORMAL, Mode.CAPPED) and not self.assisting,
             reverse=reverse,
         ))
+        if report is not None and self.bridge is not None:
+            self.bridge.send_vehicle(report.to_json())
         out = StepOut(now, v * 3.6, applied, driver, r, cmd, pi, lane, frame, self.assisting,
                       self.metrics.report, report is not None)
         if self.log is not None:

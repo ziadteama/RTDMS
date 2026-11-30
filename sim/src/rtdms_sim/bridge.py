@@ -13,11 +13,12 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 ALERT_RANK = {"none": 0, "short_beep": 1, "repeated": 2, "continuous": 3, "max": 4}
 
 Fetch = Callable[[str], Any]
+Send = Callable[[str, dict[str, Any]], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +75,12 @@ def http_fetch(url: str, timeout_s: float = 0.4) -> Any:
         return json.load(r)
 
 
+def http_post(url: str, payload: dict[str, Any], timeout_s: float = 0.4) -> None:
+    req = Request(url, json.dumps(payload).encode(), {"Content-Type": "application/json"})
+    with urlopen(req, timeout=timeout_s):  # noqa: S310 - fixed http URLs from the CLI
+        pass
+
+
 class PiBridge:
     """Polls both URLs on a thread; `state()` is cheap and safe to call every frame."""
 
@@ -86,17 +93,38 @@ class PiBridge:
         stale_s: float = 1.0,
         fetch: Fetch = http_fetch,
         clock: Callable[[], float] = time.monotonic,
+        vehicle_url: str | None = None,
+        send: Send = http_post,
     ) -> None:
         self.alert_url, self.camera_url = alert_url, camera_url
         self.period_s, self.stale_s = period_s, stale_s
         self.fetch, self.clock = fetch, clock
+        self.vehicle_url, self.send = vehicle_url, send
+        self._outbox: dict[str, Any] | None = None
+        self.vehicle_sent = 0
+        self.vehicle_failed = 0
         self._alert: tuple[float, tuple[str, tuple[str, ...], bool, int]] | None = None
         self._camera: tuple[float, tuple[bool | None, bool | None, float | None]] | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def send_vehicle(self, report: dict[str, Any]) -> None:
+        """Queue a driving-behaviour report for the Pi (POST /vehicle); only the newest is kept,
+        and it goes out on the next poll, never blocking the drive loop."""
+        if self.vehicle_url is not None:
+            with self._lock:
+                self._outbox = report
+
     def poll_once(self) -> None:
+        with self._lock:
+            outbox, self._outbox = self._outbox, None
+        if outbox is not None and self.vehicle_url is not None:
+            try:
+                self.send(self.vehicle_url, outbox)
+                self.vehicle_sent += 1
+            except (OSError, ValueError):
+                self.vehicle_failed += 1
         for url, parse, slot in (
             (self.alert_url, parse_alert, "_alert"),
             (self.camera_url, parse_camera, "_camera"),
@@ -146,3 +174,8 @@ class PiBridge:
 def pi_urls(host: str, runtime_port: int = 8090, camera_port: int = 8080) -> tuple[str, str]:
     h = f"[{host}]" if ":" in host else host
     return f"http://{h}:{runtime_port}/alert", f"http://{h}:{camera_port}/status"
+
+
+def vehicle_url_for(alert_url: str) -> str:
+    """The runtime serves POST /vehicle next to GET /alert."""
+    return alert_url.rsplit("/", 1)[0] + "/vehicle"

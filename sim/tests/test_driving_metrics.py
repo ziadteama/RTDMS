@@ -1,6 +1,8 @@
 import math
 import random
 
+import pytest
+
 from rtdms_sim.driving_metrics import DrivingMetrics, MetricsConfig, Sample, count_reversals
 
 DT = 0.1
@@ -98,12 +100,26 @@ def test_road_segment_change_is_not_a_lane_change() -> None:
     assert m.report is not None and m.report.baseline_done
 
 
-def test_car_steering_marks_the_window_assisted() -> None:
+def test_car_steering_pauses_the_window_and_the_verdict_holds() -> None:
     rng = random.Random(5)
     m = DrivingMetrics()
     t = feed(m, 0.0, 200.0, steady, rng)
-    feed(m, t, 40.0, steady, rng, driver=False)
-    assert m.report is not None and m.report.quality == "assisted"
+    t = feed(m, t, 70.0, weave, rng)
+    weaving_sdlp = m.report.sdlp_m if m.report else None
+    t = feed(m, t, 120.0, steady, rng, driver=False)  # lane-keep assist steers for 2 minutes
+    r = m.report
+    assert r is not None and r.quality == "good"
+    assert weaving_sdlp is not None and r.sdlp_m == pytest.approx(weaving_sdlp, abs=0.01)
+
+
+def test_good_driving_after_weaving_clears_the_verdict() -> None:
+    rng = random.Random(9)
+    m = DrivingMetrics()
+    t = feed(m, 0.0, 200.0, steady, rng)
+    t = feed(m, t, 70.0, weave, rng)
+    assert m.report is not None and m.report.sdlp_ratio is not None and m.report.sdlp_ratio > 3
+    feed(m, t, 65.0, steady, rng)
+    assert m.report is not None and m.report.sdlp_ratio is not None and m.report.sdlp_ratio < 1.6
 
 
 def test_reports_once_a_second() -> None:

@@ -26,7 +26,7 @@ from urllib.request import Request, urlopen
 import pygame
 from pygame._sdl2 import controller as sdl_controller
 
-from .bridge import PiBridge, pi_urls
+from .bridge import PiBridge, pi_urls, vehicle_url_for
 from .controller import RawInput
 from .drive import Drive, Sim, StepOut
 from .hud import Banner, Hud, alert_banner
@@ -59,6 +59,7 @@ class Args:
     fake_pi: str | None
     driver_keys: bool
     log: str | None
+    no_vehicle: bool
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -79,13 +80,15 @@ def parse_args(argv: list[str] | None = None) -> Args:
                    help="run a fake Pi in-process (real fusion code); F-keys play the driver")
     p.add_argument("--driver-keys", action="store_true",
                    help="send F-key driver changes to a separately started fake Pi")
+    p.add_argument("--no-vehicle", action="store_true",
+                   help="do not send driving-behaviour reports to the Pi (POST /vehicle)")
     p.add_argument("--log", nargs="?", const=str(DEFAULT_LOG_DIR), metavar="DIR",
                    help=f"log every tick to a CSV from the start (default dir {DEFAULT_LOG_DIR});"
                         " Share / L toggles logging while driving")
     a = p.parse_args(argv)
     w, h = (int(v) for v in a.res.lower().split("x"))
     return Args(a.host, a.port, a.map, w, h, a.hz, a.spawn, a.vehicle, a.frames, a.screenshot,
-                a.pi, a.alert_url, a.camera_url, a.fake_pi, a.driver_keys, a.log)
+                a.pi, a.alert_url, a.camera_url, a.fake_pi, a.driver_keys, a.log, a.no_vehicle)
 
 
 class Pad:
@@ -215,10 +218,13 @@ def main(argv: list[str] | None = None) -> None:
 
         fake = FakePi(SCENARIOS[a.fake_pi])
         serve(fake, "127.0.0.1", 8090, 8080)
-        bridge = PiBridge(*pi_urls("127.0.0.1"))
+        alert_url, camera_url = pi_urls("127.0.0.1")
+        bridge = PiBridge(alert_url, camera_url, vehicle_url=vehicle_url_for(alert_url))
     elif a.pi or a.alert_url:
         alert_url, camera_url = pi_urls(a.pi) if a.pi else (a.alert_url, None)
-        bridge = PiBridge(a.alert_url or alert_url, a.camera_url or camera_url)
+        alert_url = a.alert_url or alert_url
+        bridge = PiBridge(alert_url, a.camera_url or camera_url,
+                          vehicle_url=None if a.no_vehicle else vehicle_url_for(alert_url))
         if a.driver_keys:
             driver_url = (a.alert_url or alert_url).rsplit("/", 1)[0] + "/driver"
     if bridge is not None:

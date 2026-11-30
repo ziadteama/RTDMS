@@ -97,7 +97,8 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
     fake = FakePi(SCENARIOS[spec.fake_pi], clock=lambda: sim.sim_time)
     bridge = PiBridge("alert", "camera",
                       fetch=lambda u: fake.snapshot()[0] if u == "alert" else fake.snapshot()[1],
-                      clock=lambda: sim.sim_time)
+                      clock=lambda: sim.sim_time, vehicle_url="vehicle",
+                      send=lambda _url, report: fake.set_vehicle(report))
     drive = Drive(sim, bridge, clock=lambda: sim.sim_time)
     driver = ScriptedDriver(drive, cruise_kmh)
     if log_dir is not None:
