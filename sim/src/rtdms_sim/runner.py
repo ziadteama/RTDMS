@@ -28,12 +28,22 @@ from .drive import Drive, Sim, StepOut
 from .fake_pi import SCENARIOS, FakePi
 from .pullover import speed_command
 from .reactions import CAR_IN_CONTROL, Mode
+from .world_extras import (
+    geolocation,
+    release_traffic,
+    set_weather,
+    spawn_alongside,
+    spawn_traffic,
+)
 
 @dataclass(frozen=True)
 class Spec:
     fake_pi: str  # fake_pi.SCENARIOS timeline (what the camera / watch report)
     seconds: float
     weave_from_s: float | None = None  # the driver's own driving turns drowsy from here
+    traffic: int = 0  # autopilot cars around the hero (Traffic Manager)
+    weather: str | None = None  # CARLA weather preset, e.g. ClearNight
+    alongside_at_s: float | None = None  # put cars in the lanes to the right at this time
 
 
 RUNNER_SCENARIOS = {
@@ -48,6 +58,10 @@ RUNNER_SCENARIOS = {
     "baseline": Spec("none", 300.0),
     "weaving": Spec("none", 300.0, weave_from_s=200.0),
     "weaving_drowsy_eyes": Spec("late_drowsy", 300.0, weave_from_s=200.0),
+    # Phase 6: the pull-over among traffic (must wait for a clear right lane), and at night
+    # cars appear in the lanes to the right as the emergency fires, at the car's own speed
+    "unresponsive_traffic": Spec("unresponsive", 100.0, traffic=60, alongside_at_s=38.1),
+    "unresponsive_night_rain": Spec("unresponsive", 75.0, weather="HardRainNight"),
 }
 LAPSE_CYCLE_S, LAPSE_S = 6.0, 3.0  # drowsy driving: 3 s hands slack, then a sharp correction
 
@@ -77,7 +91,8 @@ class ScriptedDriver:
         if self.drive.machine.mode in CAR_IN_CONTROL:
             # awake again while the car drives: a firm, deliberate steer until it hands back
             stick = 0.45 if stick >= 0 else -0.45  # 0.3 after the 8 % deadzone = takeover
-        throttle, brake = speed_command(v, min(self.cruise, self.drive.auto.curve_speed()))
+        auto = self.drive.auto
+        throttle, brake = speed_command(v, auto.follow_speed(min(self.cruise, auto.curve_speed()), v))
         self.last_throttle = throttle
         return RawInput(steer=stick, throttle=throttle, brake=brake)
 
@@ -99,8 +114,11 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
                       fetch=lambda u: fake.snapshot()[0] if u == "alert" else fake.snapshot()[1],
                       clock=lambda: sim.sim_time, vehicle_url="vehicle",
                       send=lambda _url, report: fake.set_vehicle(report))
-    drive = Drive(sim, bridge, clock=lambda: sim.sim_time)
+    night = set_weather(sim.world, spec.weather) if spec.weather else False
+    drive = Drive(sim, bridge, clock=lambda: sim.sim_time, headlights=night)
     driver = ScriptedDriver(drive, cruise_kmh)
+    if spec.traffic:
+        sim.extra_actors += spawn_traffic(sim.client, sim.world, sim.spawn.location, spec.traffic)
     if log_dir is not None:
         drive.start_log(log_dir, {"scenario": scenario, "runner": True,
                                   "weave_from_s": spec.weave_from_s})
@@ -116,15 +134,18 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
     mode_onset: dict[str, float] = {}
     phase_onset: dict[str, float] = {}
     max_abs_offset = 0.0
+    blocked_s = 0.0
+    alongside_done = False
     start_loc = sim.car.get_location()
     pull_start_loc: carla.Location | None = None
     out: StepOut | None = None
     try:
         # warm-up: get to cruise speed before the scenario clock matters
         while sim.speed_mps() < cruise_kmh / 3.6 - 3 and sim.sim_time < 20:
-            sim.car.apply_control(carla.VehicleControl(
-                throttle=speed_command(sim.speed_mps(), cruise_kmh / 3.6)[0],
-                steer=_lane_steer(drive)))
+            v = sim.speed_mps()
+            throttle, brake = speed_command(v, drive.auto.follow_speed(cruise_kmh / 3.6, v))
+            sim.car.apply_control(carla.VehicleControl(throttle=throttle, brake=brake,
+                                                       steer=_lane_steer(drive)))
             sim.tick()
         fake.t0 = sim.sim_time
         fake.monitor.reset()
@@ -135,6 +156,12 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
             d = fake.snapshot()[2]
             awake = d["face"] and not d["eyes_closed"]
             t = round(sim.sim_time - t_start, 2)
+            if spec.alongside_at_s is not None and not alongside_done and t >= spec.alongside_at_s:
+                alongside_done = True
+                cars = spawn_alongside(sim.client, sim.world, drive.auto.waypoint(),
+                                       speed_kmh=max(20.0, sim.speed_mps() * 3.6))
+                sim.extra_actors += cars
+                res.events.append({"t": t, "traffic_alongside": len(cars)})
             driver.weaving = spec.weave_from_s is not None and t >= spec.weave_from_s
             out = drive.step(driver.input(awake, t))
             if out.new_vehicle_report and out.vehicle is not None:
@@ -157,6 +184,10 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
                     pull_start_loc = sim.car.get_location()
             if out.reaction.mode is Mode.NORMAL and awake:
                 max_abs_offset = max(max_abs_offset, abs(out.lane.offset_m))
+            if out.pullover is not None and out.pullover.phase.value == "changing lane" \
+                    and out.pullover.lane_shift == 0 and out.lane.lanes_to_right > 0 \
+                    and not drive.auto.right_lane_clear(out.lane):
+                blocked_s += dt  # waiting for a gap in the right lane
             if out.reaction.mode is Mode.STOPPED and sim.speed_mps() < 0.1 and \
                     "stopped_still" not in mode_onset:
                 mode_onset["stopped_still"] = t
@@ -164,6 +195,8 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
         col.stop()
         col.destroy()
         drive.stop_log()
+        if spec.traffic or spec.alongside_at_s is not None:
+            release_traffic(sim.client)
     assert out is not None
     lane = drive.auto.lane()
     res.summary = {
@@ -184,6 +217,11 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
                                              - alert_onset["max+emergency"], 1)
         if "stopped_still" in mode_onset and "max+emergency" in alert_onset else None,
         "vehicle": {k: summarise_reports(v) for k, v in reports.items() if v},
+        "stop_geo": geolocation(sim.map, sim.car.get_location())
+        if out.reaction.mode is Mode.STOPPED else None,
+        "traffic": spec.traffic,
+        "weather": spec.weather,
+        "right_lane_blocked_s": round(blocked_s, 1),
     }
     return res
 

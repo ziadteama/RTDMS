@@ -31,6 +31,7 @@ from .controller import RawInput
 from .drive import Drive, Sim, StepOut
 from .hud import Banner, Hud, alert_banner
 from .reactions import Mode
+from .world_extras import Collisions, geolocation, release_traffic, set_weather, spawn_traffic
 
 DRIVER_KEYS = {  # key → driver field toggled on the fake Pi ("ack" is a momentary press)
     pygame.K_F1: "eyes_closed", pygame.K_F2: "call", pygame.K_F3: "texting",
@@ -38,6 +39,7 @@ DRIVER_KEYS = {  # key → driver field toggled on the fake Pi ("ack" is a momen
     pygame.K_F7: "ack", pygame.K_F8: "worn",
 }
 RED = (200, 30, 30)
+CRASH_IMPULSE = 2000.0  # N·s; lighter scrapes do not raise the crash banner
 DEFAULT_LOG_DIR = Path(__file__).resolve().parents[2] / "sessions"
 
 
@@ -60,6 +62,10 @@ class Args:
     driver_keys: bool
     log: str | None
     no_vehicle: bool
+    traffic: int
+    weather: str | None
+    record: str | None
+    break_after_s: float
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -80,6 +86,13 @@ def parse_args(argv: list[str] | None = None) -> Args:
                    help="run a fake Pi in-process (real fusion code); F-keys play the driver")
     p.add_argument("--driver-keys", action="store_true",
                    help="send F-key driver changes to a separately started fake Pi")
+    p.add_argument("--traffic", type=int, default=0, metavar="N",
+                   help="N autopilot cars around you (Traffic Manager)")
+    p.add_argument("--weather", help="CARLA weather preset, e.g. ClearNight, HardRainNoon")
+    p.add_argument("--record", metavar="FILE",
+                   help="CARLA recorder file for replays (absolute path on the CARLA machine)")
+    p.add_argument("--break-after-s", type=float, default=2 * 3600.0,
+                   help="fake Pi: drive time before the break reminder (default 2 h)")
     p.add_argument("--no-vehicle", action="store_true",
                    help="do not send driving-behaviour reports to the Pi (POST /vehicle)")
     p.add_argument("--log", nargs="?", const=str(DEFAULT_LOG_DIR), metavar="DIR",
@@ -88,7 +101,8 @@ def parse_args(argv: list[str] | None = None) -> Args:
     a = p.parse_args(argv)
     w, h = (int(v) for v in a.res.lower().split("x"))
     return Args(a.host, a.port, a.map, w, h, a.hz, a.spawn, a.vehicle, a.frames, a.screenshot,
-                a.pi, a.alert_url, a.camera_url, a.fake_pi, a.driver_keys, a.log, a.no_vehicle)
+                a.pi, a.alert_url, a.camera_url, a.fake_pi, a.driver_keys, a.log, a.no_vehicle,
+                a.traffic, a.weather, a.record, a.break_after_s)
 
 
 class Pad:
@@ -176,7 +190,7 @@ def vehicle_line(out: StepOut) -> str:
     if v is None:
         return "driving: -"
     if v.quality == "calibrating":
-        return f"driving: learning your baseline ({v.valid_fraction:.0%} valid)"
+        return "driving: learning your baseline"
     if v.sdlp_m is None:
         return f"driving: {v.quality}"
     ratio = f" x{v.sdlp_ratio:.1f}" if v.sdlp_ratio is not None else ""
@@ -184,7 +198,7 @@ def vehicle_line(out: StepOut) -> str:
             f" rev {v.reversals_per_min or 0:.0f}/min")
 
 
-def car_banner(out: StepOut, took_over_until: float) -> Banner | None:
+def car_banner(out: StepOut, took_over_until: float, sim: Sim | None = None) -> Banner | None:
     """The car's own banner; falls back to the Pi's alert banner."""
     r, pi = out.reaction, out.pi
     offline = "" if pi is not None and pi.online else "  (DMS offline)"
@@ -197,11 +211,18 @@ def car_banner(out: StepOut, took_over_until: float) -> Banner | None:
         return Banner("EMERGENCY - car is stopping in the rightmost lane",
                       f"{phase} | SOS is being sent from the phone{offline}", RED)
     if r.mode is Mode.STOPPED:
-        return Banner("Car stopped safely",
-                      "Hazards on, park brake set, doors unlocked. Steer with eyes open to drive on."
-                      + offline, RED)
+        where = ""
+        if sim is not None:
+            lat, lon = geolocation(sim.map, sim.car.get_location())
+            where = f" Position {lat:.5f}, {lon:.5f} goes with the SOS."
+        return Banner("Car stopped safely - hazards on, park brake set, doors unlocked",
+                      "Steer with eyes open to drive on." + where + offline, RED)
     if out.t < took_over_until:
         return Banner("Driver took over", "Car control handed back", (40, 140, 70))
+    if pi is not None and pi.online and "break reminder" in pi.reasons:
+        return Banner("Time for a break",
+                      "You have been driving for a long time. Take the next exit and rest.",
+                      (230, 200, 40))
     b = alert_banner(pi) if pi is not None else None
     if b is not None and r.speed_cap_kmh is not None:
         return Banner(b.title, f"{b.detail} | speed limited to {r.speed_cap_kmh:.0f} km/h", b.color)
@@ -216,7 +237,7 @@ def main(argv: list[str] | None = None) -> None:
     if a.fake_pi is not None:
         from .fake_pi import SCENARIOS, FakePi, serve  # needs dms_fusion
 
-        fake = FakePi(SCENARIOS[a.fake_pi])
+        fake = FakePi(SCENARIOS[a.fake_pi], break_first_s=a.break_after_s)
         serve(fake, "127.0.0.1", 8090, 8080)
         alert_url, camera_url = pi_urls("127.0.0.1")
         bridge = PiBridge(alert_url, camera_url, vehicle_url=vehicle_url_for(alert_url))
@@ -236,7 +257,24 @@ def main(argv: list[str] | None = None) -> None:
     pygame.display.set_caption("RTDMS driving sim")
     pad, hud, clock = Pad(), Hud(), pygame.time.Clock()
     sim = Sim(a.host, a.port, a.map, a.hz, a.spawn, a.vehicle, (a.width, a.height))
-    drive = Drive(sim, bridge)
+    try:  # any setup failure must still hand the server back unfrozen and empty
+        night = set_weather(sim.world, a.weather) if a.weather else False
+        drive = Drive(sim, bridge, headlights=night)
+        if a.traffic:
+            sim.extra_actors += spawn_traffic(sim.client, sim.world, sim.spawn.location,
+                                              a.traffic)
+            sim.tick()
+        collisions = Collisions()
+        sim.extra_actors.append(collisions.attach(sim.world, sim.car))
+        if a.record:
+            print("CARLA recorder:", sim.client.start_recorder(a.record, True))
+    except BaseException:
+        if a.traffic:
+            release_traffic(sim.client)
+        sim.close()
+        pygame.quit()
+        raise
+    crash_until, seen_crashes = 0.0, 0
     map_name = sim.map.name.split("/")[-1]
     reverse, n, took_over_until = False, 0, 0.0
     log_meta = {"pad": pad.name, "fake_pi": a.fake_pi, "pi": a.pi or a.alert_url}
@@ -276,6 +314,10 @@ def main(argv: list[str] | None = None) -> None:
             out = drive.step(raw, reverse and drive.machine.mode is Mode.NORMAL)
             if out.reaction.took_over:
                 took_over_until = out.t + 3.0
+            if len(collisions.events) > seen_crashes:
+                seen_crashes = len(collisions.events)
+                if collisions.events[-1][2] > CRASH_IMPULSE:
+                    crash_until = out.t + 5.0
             if out.frame is not None:
                 pygame.surfarray.blit_array(screen, out.frame.swapaxes(0, 1))
             hud.draw_driving(screen, out.speed_kmh, out.driver, reverse, pad.name,
@@ -285,7 +327,12 @@ def main(argv: list[str] | None = None) -> None:
             if drive.log is not None:
                 extra.append(f"REC {drive.log.path.name}")
             hud.draw_status(screen, out.pi, clock.get_fps(), map_name, extra)
-            hud.draw_banner(screen, car_banner(out, took_over_until))
+            banner = car_banner(out, took_over_until, sim)
+            if out.t < crash_until:
+                banner = Banner("Collision detected",
+                                f"Hit {collisions.events[-1][1]} - the phone's crash SOS takes over",
+                                RED)
+            hud.draw_banner(screen, banner)
             pygame.display.flip()
             clock.tick(a.hz)  # pace sim time to wall-clock time
 
@@ -298,6 +345,10 @@ def main(argv: list[str] | None = None) -> None:
         drive.stop_log()
         if bridge is not None:
             bridge.stop()
+        if a.record:
+            sim.client.stop_recorder()
+        if a.traffic:
+            release_traffic(sim.client)
         sim.close()
         pygame.quit()
 

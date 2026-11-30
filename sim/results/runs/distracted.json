@@ -1,0 +1,72 @@
+{
+  "scenario": "distracted",
+  "seed_spawn": 41,
+  "events": [
+    {
+      "t": 0.0,
+      "alert": "none",
+      "emergency": false,
+      "mode": "normal",
+      "phase": null,
+      "speed_kmh": 89.2,
+      "lanes_to_right": 2
+    },
+    {
+      "t": 10.0,
+      "alert": "short_beep",
+      "emergency": false,
+      "mode": "normal",
+      "phase": null,
+      "speed_kmh": 79.8,
+      "lanes_to_right": 2
+    },
+    {
+      "t": 20.97,
+      "alert": "none",
+      "emergency": false,
+      "mode": "normal",
+      "phase": null,
+      "speed_kmh": 79.7,
+      "lanes_to_right": 2
+    }
+  ],
+  "summary": {
+    "alert_onset_s": {
+      "none": 0.0,
+      "short_beep": 10.0
+    },
+    "mode_onset_s": {
+      "normal": 0.0
+    },
+    "pullover_phase_onset_s": {},
+    "final_mode": "normal",
+    "final_speed_kmh": 48.38,
+    "final_lanes_to_right": 2,
+    "final_offset_from_lane_centre_m": -0.0,
+    "final_lane_width_m": 3.5,
+    "pullover_distance_m": null,
+    "distance_m": 499.7,
+    "collisions": [],
+    "max_abs_lane_offset_awake_m": 0.23,
+    "time_emergency_to_stopped_s": null,
+    "vehicle": {
+      "before_weave": {
+        "reports": 30,
+        "good": 0,
+        "qualities": [
+          "calibrating"
+        ],
+        "max_sdlp_m": null,
+        "max_sdlp_ratio": null,
+        "max_reversals_per_min": null,
+        "max_reversal_ratio": null,
+        "max_line_crossings_per_min": null,
+        "min_tlc_s": null
+      }
+    },
+    "stop_geo": null,
+    "traffic": 0,
+    "weather": null,
+    "right_lane_blocked_s": 0.0
+  }
+}

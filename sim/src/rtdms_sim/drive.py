@@ -25,6 +25,7 @@ from .driving_metrics import DrivingMetrics, Sample, VehicleReport
 from .log import SessionLog
 from .pullover import PulloverCommand, PulloverInputs, PulloverPlanner, ramp
 from .reactions import Mode, Reaction, ReactionMachine
+from .world_extras import clear_leftovers
 
 CAMERAS = {  # relative to the car; y < 0 = left seat (left-hand drive)
     "cockpit": carla.Transform(carla.Location(x=0.15, y=-0.36, z=1.25), carla.Rotation(pitch=-4)),
@@ -58,22 +59,32 @@ class Sim:
             world = self.client.load_world(map_name)
         self.world, self.map = world, world.get_map()
         self.original_settings = world.get_settings()
+        self.original_weather = world.get_weather()
+        if self.original_settings.synchronous_mode:  # left on by a session that crashed
+            self.original_settings.synchronous_mode = False
+            self.original_settings.fixed_delta_seconds = None
+        if clear_leftovers(self.client, world):
+            world.tick() if world.get_settings().synchronous_mode else world.wait_for_tick()
         s = world.get_settings()
         s.synchronous_mode, s.fixed_delta_seconds = True, 1.0 / hz
         world.apply_settings(s)
         self.extra_actors: list[carla.Actor] = []
-
-        self.spawn = pick_spawn(self.map, spawn)
-        bp = world.get_blueprint_library().find(vehicle)
-        bp.set_attribute("role_name", "hero")
-        self.car: carla.Vehicle = world.spawn_actor(bp, self.spawn)
         self.camera: carla.Sensor | None = None
         self.frames: queue.Queue[carla.Image] = queue.Queue()
         self.view = "cockpit"
         self.frame = 0
-        if size is not None:
-            self.attach_camera()
-        self.tick()  # car settles on the road; transforms become valid
+
+        self.spawn = pick_spawn(self.map, spawn)
+        bp = world.get_blueprint_library().find(vehicle)
+        bp.set_attribute("role_name", "hero")
+        try:
+            self.car: carla.Vehicle = world.spawn_actor(bp, self.spawn)
+            if size is not None:
+                self.attach_camera()
+            self.tick()  # car settles on the road; transforms become valid
+        except BaseException:
+            world.apply_settings(self.original_settings)  # never leave the server frozen
+            raise
 
     @property
     def sim_time(self) -> float:
@@ -129,6 +140,7 @@ class Sim:
             if isinstance(a, carla.Sensor) and a.is_listening():
                 a.stop()
         self.client.apply_batch_sync([carla.command.DestroyActor(a) for a in actors])
+        self.world.set_weather(self.original_weather)
         self.world.apply_settings(self.original_settings)  # never leave the server frozen in sync
 
 

@@ -29,6 +29,9 @@ class PulloverConfig:
     settle_s: float = 2.0  # time in a lane before the next change
     rightmost_confirm_s: float = 1.0  # "no lane to the right" must hold this long
     min_move_speed_mps: float = 2.0  # slower than this at the start: just stop in place
+    yield_after_s: float = 3.0  # right lane blocked this long: slow down to let traffic pass
+    yield_speed_kmh: float = 25.0
+    give_up_after_s: float = 25.0  # still blocked: stop in the current lane (hazards on)
     car_half_width_m: float = 1.0
     edge_margin_m: float = 0.3  # gap kept to the lane's right line
 
@@ -66,6 +69,8 @@ class PulloverPlanner:
         self._v = 0.0
         self._changing_from: int | None = None
         self._zero_since: float | None = None
+        self._blocked_since: float | None = None
+        self.gave_up = False  # stopped in a middle lane: the right lane never cleared
         self._edge = 0.0
 
     @property
@@ -75,7 +80,8 @@ class PulloverPlanner:
     def start(self, now: float, speed_mps: float) -> None:
         self.phase, self._t0, self._last_t = Phase.SIGNAL, now, now
         self._settled_since, self._v, self._changing_from, self._edge = now, speed_mps, None, 0.0
-        self._zero_since = None
+        self._zero_since = self._blocked_since = None
+        self.gave_up = False
         if speed_mps < self.config.min_move_speed_mps:  # already (nearly) stopped, e.g. in a
             self.phase = Phase.BRAKE  # jam: crossing lanes from standstill is not safer
 
@@ -103,6 +109,13 @@ class PulloverPlanner:
                     self._zero_since = None
                     if x.right_lane_clear and now - self._settled_since >= cfg.settle_s:
                         self._changing_from, shift = x.lanes_to_right, 1
+                        self._blocked_since = None
+                    elif not x.right_lane_clear:
+                        if self._blocked_since is None:
+                            self._blocked_since = now
+                        if now - self._blocked_since >= cfg.give_up_after_s:
+                            self.phase = Phase.BRAKE  # no gap: stop here, hazards on
+                            self.gave_up = True
         edge_goal = max(0.0, x.lane_width_m / 2 - cfg.car_half_width_m - cfg.edge_margin_m)
         if self.phase in (Phase.EDGE, Phase.BRAKE, Phase.DONE):
             self._edge = ramp(self._edge, edge_goal, 0.5 * dt)  # 0.5 m/s sideways
@@ -115,6 +128,8 @@ class PulloverPlanner:
                 self.phase = Phase.DONE
         elif self.phase is not Phase.DONE:
             goal_kmh = cfg.edge_speed_kmh if self.phase is Phase.EDGE else cfg.change_speed_kmh
+            if self._blocked_since is not None and now - self._blocked_since >= cfg.yield_after_s:
+                goal_kmh = min(goal_kmh, cfg.yield_speed_kmh)  # let the traffic alongside pass
             self._v = ramp(self._v, min(self._v, goal_kmh / 3.6), cfg.slow_decel * dt)
         else:
             self._v = 0.0

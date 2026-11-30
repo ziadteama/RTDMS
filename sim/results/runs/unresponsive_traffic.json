@@ -1,0 +1,146 @@
+{
+  "scenario": "unresponsive_traffic",
+  "seed_spawn": 41,
+  "events": [
+    {
+      "t": 0.0,
+      "alert": "none",
+      "emergency": false,
+      "mode": "normal",
+      "phase": null,
+      "speed_kmh": 89.2,
+      "lanes_to_right": 2
+    },
+    {
+      "t": 11.5,
+      "alert": "repeated",
+      "emergency": false,
+      "mode": "speed limited",
+      "phase": null,
+      "speed_kmh": 79.9,
+      "lanes_to_right": 3
+    },
+    {
+      "t": 18.0,
+      "alert": "max",
+      "emergency": false,
+      "mode": "holding lane",
+      "phase": null,
+      "speed_kmh": 76.2,
+      "lanes_to_right": 3
+    },
+    {
+      "t": 38.03,
+      "alert": "max",
+      "emergency": true,
+      "mode": "pulling over",
+      "phase": "signalling",
+      "speed_kmh": 45.1,
+      "lanes_to_right": 3
+    },
+    {
+      "t": 38.1,
+      "traffic_alongside": 9
+    },
+    {
+      "t": 40.03,
+      "alert": "max",
+      "emergency": true,
+      "mode": "pulling over",
+      "phase": "changing lane",
+      "speed_kmh": 40.3,
+      "lanes_to_right": 3
+    },
+    {
+      "t": 62.23,
+      "alert": "max",
+      "emergency": true,
+      "mode": "pulling over",
+      "phase": "moving to lane edge",
+      "speed_kmh": 19.7,
+      "lanes_to_right": 0
+    },
+    {
+      "t": 64.67,
+      "alert": "max",
+      "emergency": true,
+      "mode": "pulling over",
+      "phase": "braking",
+      "speed_kmh": 19.6,
+      "lanes_to_right": 0
+    },
+    {
+      "t": 68.13,
+      "alert": "max",
+      "emergency": true,
+      "mode": "pulling over",
+      "phase": "stopped",
+      "speed_kmh": 0.0,
+      "lanes_to_right": 0
+    },
+    {
+      "t": 68.17,
+      "alert": "max",
+      "emergency": true,
+      "mode": "stopped",
+      "phase": null,
+      "speed_kmh": 0.0,
+      "lanes_to_right": 0
+    }
+  ],
+  "summary": {
+    "alert_onset_s": {
+      "none": 0.0,
+      "repeated": 11.5,
+      "max": 18.0,
+      "max+emergency": 38.03
+    },
+    "mode_onset_s": {
+      "normal": 0.0,
+      "speed limited": 11.5,
+      "holding lane": 18.0,
+      "pulling over": 38.03,
+      "stopped": 68.17,
+      "stopped_still": 68.17
+    },
+    "pullover_phase_onset_s": {
+      "signalling": 38.03,
+      "changing lane": 40.03,
+      "moving to lane edge": 62.23,
+      "braking": 64.67,
+      "stopped": 68.13
+    },
+    "final_mode": "stopped",
+    "final_speed_kmh": 0.0,
+    "final_lanes_to_right": 0,
+    "final_offset_from_lane_centre_m": 0.41,
+    "final_lane_width_m": 3.5,
+    "pullover_distance_m": 182.6,
+    "distance_m": 388.0,
+    "collisions": [],
+    "max_abs_lane_offset_awake_m": 0.23,
+    "time_emergency_to_stopped_s": 30.1,
+    "vehicle": {
+      "before_weave": {
+        "reports": 100,
+        "good": 0,
+        "qualities": [
+          "calibrating"
+        ],
+        "max_sdlp_m": null,
+        "max_sdlp_ratio": null,
+        "max_reversals_per_min": null,
+        "max_reversal_ratio": null,
+        "max_line_crossings_per_min": null,
+        "min_tlc_s": null
+      }
+    },
+    "stop_geo": [
+      0.000337,
+      -0.002634
+    ],
+    "traffic": 60,
+    "weather": null,
+    "right_lane_blocked_s": 11.9
+  }
+}

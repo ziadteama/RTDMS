@@ -120,6 +120,31 @@ def test_stop_decelerates_at_about_2_mps2() -> None:
     assert c.done and max(rates) == pytest.approx(2.0, rel=1e-3)
 
 
+def test_blocked_right_lane_slows_down_to_let_traffic_pass() -> None:
+    p = PulloverPlanner()
+    p.start(0.0, 15.0)
+    t, c = 0.0, None
+    while t < 12.0:
+        c = p.update(t, inputs(c.target_speed_mps if c else 15.0, 2, clear=False))
+        t = round(t + 0.1, 6)
+    assert c is not None and c.phase is Phase.CHANGE_LANE and c.lane_shift == 0
+    assert c.target_speed_mps == pytest.approx(25 / 3.6, abs=0.05)
+    c = p.update(t, inputs(c.target_speed_mps, 2, clear=True))
+    assert c.lane_shift == 1  # the gap opened
+
+
+def test_gives_up_and_stops_in_lane_when_never_clear() -> None:
+    p = PulloverPlanner()
+    p.start(0.0, 15.0)
+    t, c = 0.0, None
+    while t < 40.0:
+        c = p.update(t, inputs(c.target_speed_mps if c else 15.0, 2, clear=False))
+        t = round(t + 0.1, 6)
+        if c.done:
+            break
+    assert c is not None and c.done and c.lane_shift == 0 and p.gave_up
+
+
 def test_already_stopped_car_stays_in_place() -> None:
     p = PulloverPlanner()
     p.start(0.0, 0.5)

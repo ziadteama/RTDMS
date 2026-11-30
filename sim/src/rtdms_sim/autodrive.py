@@ -108,6 +108,48 @@ class AutoDriver:
             lane_width_m=wp.lane_width,
         )
 
+    @staticmethod
+    def _in_lane(lane_wp: carla.Waypoint, other: carla.Location, along_m: float,
+                 half_lane_m: float) -> bool:
+        """Is `other` in this lane, `along_m` ahead of (or, negative, behind) lane_wp? Measured
+        against the lane itself at that point, so bends do not fool it."""
+        refs = lane_wp.next(along_m) if along_m > 0.1 else (
+            lane_wp.previous(-along_m) if along_m < -0.1 else [lane_wp])
+        if not refs:
+            return False
+        ref = min(refs, key=lambda w: w.transform.location.distance(other)).transform
+        rv = ref.get_right_vector()
+        d = other - ref.location
+        return abs(d.x * rv.x + d.y * rv.y) < half_lane_m and abs(d.z) < 3.0
+
+    def lead_vehicle(self, ahead_m: float = 70.0, half_lane_m: float = 1.6) -> tuple[float, float] | None:
+        """(gap m, speed m/s) of the nearest vehicle ahead in this lane, or None."""
+        tf = self.car.get_transform()
+        fwd = tf.get_forward_vector()
+        wp = self.waypoint()
+        best: tuple[float, float] | None = None
+        for other in self.world.get_actors().filter("vehicle.*"):
+            if other.id == self.car.id:
+                continue
+            loc = other.get_location()
+            d = loc - tf.location
+            ahead = d.x * fwd.x + d.y * fwd.y
+            if not 0.0 < ahead < ahead_m or (best is not None and ahead >= best[0] + 4.5):
+                continue
+            if self._in_lane(wp, loc, ahead, half_lane_m):
+                v = other.get_velocity()
+                best = (ahead - 4.5, math.sqrt(v.x * v.x + v.y * v.y))  # bumper to bumper, roughly
+        return best
+
+    def follow_speed(self, target_mps: float, speed_mps: float) -> float:
+        """Target speed limited by the car ahead: keep a 2 s gap (+5 m standstill)."""
+        lead = self.lead_vehicle()
+        if lead is None:
+            return target_mps
+        gap, lead_v = lead
+        wanted = 5.0 + 2.0 * speed_mps
+        return max(0.0, min(target_mps, lead_v + 0.5 * (gap - wanted)))
+
     def right_lane_clear(self, lane: LaneInfo, behind_m: float = 20.0, ahead_m: float = 25.0) -> bool:
         right = lane.wp.get_right_lane()
         if right is None or lane.wp.is_junction:  # no lane changes inside a junction
@@ -120,12 +162,9 @@ class AutoDriver:
             loc = other.get_location()
             if loc.distance(tf.location) > max(behind_m, ahead_m) + 10:
                 continue
-            owp = self.map.get_waypoint(loc)
-            if owp.road_id != right.road_id or owp.lane_id != right.lane_id:
-                continue
             d = loc - tf.location
             s = d.x * fwd.x + d.y * fwd.y
-            if -behind_m < s < ahead_m:
+            if -behind_m < s < ahead_m and self._in_lane(right, loc, s, 1.9):
                 return False
         return True
 
@@ -164,7 +203,8 @@ class AutoDriver:
     def drive(self, lane_shift: int, edge_offset_m: float, target_speed_mps: float,
               speed_mps: float) -> carla.VehicleControl:
         steer = self.lane_steer(lane_shift, edge_offset_m, speed_mps)
-        throttle, brake = speed_command(speed_mps, min(target_speed_mps, self.curve_speed()))
+        target = self.follow_speed(min(target_speed_mps, self.curve_speed()), speed_mps)
+        throttle, brake = speed_command(speed_mps, target)
         return carla.VehicleControl(throttle=throttle, steer=steer, brake=brake,
                                     hand_brake=target_speed_mps <= 0.05 and speed_mps < 0.3)
 
