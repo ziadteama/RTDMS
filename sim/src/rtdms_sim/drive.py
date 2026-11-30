@@ -1,0 +1,230 @@
+"""One simulation tick: read the DMS, decide what the car does, drive, step CARLA.
+
+`Sim` owns the CARLA world (sync mode, car, camera). `Drive.step()` is shared by the
+interactive app and the headless scenario runner; time comes from an injected clock so the runner
+can use simulation time (repeatable, faster than real time).
+"""
+
+from __future__ import annotations
+
+import math
+import queue
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import carla
+import numpy as np
+
+from .autodrive import AutoDriver, LaneInfo, Lights, same_direction_lanes
+from .bridge import PiBridge, PiState
+from .controller import Controls, InputShaper, RawInput, deadzone
+from .pullover import PulloverCommand, PulloverInputs, PulloverPlanner, ramp
+from .reactions import Mode, Reaction, ReactionMachine
+
+CAMERAS = {  # relative to the car; y < 0 = left seat (left-hand drive)
+    "cockpit": carla.Transform(carla.Location(x=0.15, y=-0.36, z=1.25), carla.Rotation(pitch=-4)),
+    "chase": carla.Transform(carla.Location(x=-6.5, z=2.6), carla.Rotation(pitch=-12)),
+}
+WAITING_DECEL = 1.0  # m/s², easing to the WAITING speed
+LANE_ASSIST_HANDS_OFF = 0.15  # |stick| below this = hands off (after the deadzone)
+
+
+def pick_spawn(world_map: carla.Map, index: int | None) -> carla.Transform:
+    points = world_map.get_spawn_points()
+    if index is not None:
+        return points[index]
+    for t in points:  # first inner lane of a 4-lane carriageway = the Town04 highway
+        left, right = same_direction_lanes(world_map.get_waypoint(t.location))
+        if left >= 1 and right >= 1 and left + right >= 3:
+            return t
+    return points[0]
+
+
+class Sim:
+    def __init__(self, host: str = "localhost", port: int = 2000, map_name: str = "Town04_Opt",
+                 hz: int = 30, spawn: int | None = None, vehicle: str = "vehicle.tesla.model3",
+                 size: tuple[int, int] | None = (1280, 720)) -> None:
+        self.hz, self.size = hz, size
+        self.client = carla.Client(host, port)
+        self.client.set_timeout(120.0)
+        world = self.client.get_world()
+        if map_name not in world.get_map().name:
+            print(f"loading {map_name} ...")
+            world = self.client.load_world(map_name)
+        self.world, self.map = world, world.get_map()
+        self.original_settings = world.get_settings()
+        s = world.get_settings()
+        s.synchronous_mode, s.fixed_delta_seconds = True, 1.0 / hz
+        world.apply_settings(s)
+        self.extra_actors: list[carla.Actor] = []
+
+        self.spawn = pick_spawn(self.map, spawn)
+        bp = world.get_blueprint_library().find(vehicle)
+        bp.set_attribute("role_name", "hero")
+        self.car: carla.Vehicle = world.spawn_actor(bp, self.spawn)
+        self.camera: carla.Sensor | None = None
+        self.frames: queue.Queue[carla.Image] = queue.Queue()
+        self.view = "cockpit"
+        self.frame = 0
+        if size is not None:
+            self.attach_camera()
+        self.tick()  # car settles on the road; transforms become valid
+
+    @property
+    def sim_time(self) -> float:
+        return self.frame / self.hz
+
+    def attach_camera(self) -> None:
+        if self.camera is not None:
+            self.camera.stop()
+            self.camera.destroy()
+        assert self.size is not None
+        bp = self.world.get_blueprint_library().find("sensor.camera.rgb")
+        bp.set_attribute("image_size_x", str(self.size[0]))
+        bp.set_attribute("image_size_y", str(self.size[1]))
+        bp.set_attribute("fov", "100" if self.view == "cockpit" else "90")
+        self.camera = self.world.spawn_actor(bp, CAMERAS[self.view], attach_to=self.car)
+        self.frames = queue.Queue()
+        self.camera.listen(self.frames.put)
+
+    def toggle_view(self) -> None:
+        self.view = "chase" if self.view == "cockpit" else "cockpit"
+        if self.size is not None:
+            self.attach_camera()
+
+    def reset_car(self) -> None:
+        self.car.set_transform(self.spawn)
+        self.car.set_target_velocity(carla.Vector3D())
+        self.car.set_target_angular_velocity(carla.Vector3D())
+
+    def speed_mps(self) -> float:
+        v = self.car.get_velocity()
+        return math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+
+    def tick(self) -> np.ndarray | None:
+        frame = self.world.tick()
+        self.frame += 1
+        if self.camera is None:
+            return None
+        try:
+            while True:
+                img = self.frames.get(timeout=2.0)
+                if img.frame >= frame:
+                    break
+        except queue.Empty:
+            return None
+        bgra = np.frombuffer(img.raw_data, dtype=np.uint8).reshape(img.height, img.width, 4)
+        return bgra[:, :, 2::-1]  # BGRA → RGB
+
+    def close(self) -> None:
+        if self.camera is not None:
+            self.camera.stop()
+        actors = [a for a in (self.camera, self.car, *self.extra_actors) if a is not None]
+        for a in actors:
+            if isinstance(a, carla.Sensor) and a.is_listening():
+                a.stop()
+        self.client.apply_batch_sync([carla.command.DestroyActor(a) for a in actors])
+        self.world.apply_settings(self.original_settings)  # never leave the server frozen in sync
+
+
+@dataclass(frozen=True, slots=True)
+class StepOut:
+    t: float
+    speed_kmh: float
+    applied: Controls  # what the car got this tick (driver's or the car's own)
+    driver: Controls  # the driver's shaped input (shown on the HUD, used for takeover)
+    reaction: Reaction
+    pullover: PulloverCommand | None
+    pi: PiState | None
+    lane: LaneInfo
+    frame: np.ndarray | None
+
+
+class Drive:
+    def __init__(self, sim: Sim, bridge: PiBridge | None,
+                 clock: Callable[[], float] = time.monotonic, headlights: bool = False) -> None:
+        self.sim, self.bridge, self.clock = sim, bridge, clock
+        self.headlights = headlights
+        self.shaper = InputShaper()
+        self.machine = ReactionMachine()
+        self.planner = PulloverPlanner()
+        self.auto = AutoDriver(sim.world, sim.car)
+        self.lights = Lights(sim.car)
+        self._mode = Mode.NORMAL
+        self._wait_v = 0.0
+        self._pull_done = False
+        self.assisting = False  # lane-keep assist steered this tick
+
+    def reset(self) -> None:
+        self.sim.reset_car()
+        self.shaper.reset()
+        self.machine = ReactionMachine()
+        self._mode, self._pull_done = Mode.NORMAL, False
+
+    def step(self, raw: RawInput, reverse: bool = False) -> StepOut:
+        now = self.clock()
+        dt = 1.0 / self.sim.hz
+        self.assisting = False
+        v = self.sim.speed_mps()
+        pi = self.bridge.state() if self.bridge is not None else None
+        lane = self.auto.lane()
+        stick = deadzone(max(-1.0, min(1.0, raw.steer)), self.shaper.config.stick_deadzone)
+        driver = self.shaper.update(raw, v * 3.6, dt)
+        r = self.machine.update(now, pi, stick, self._pull_done)
+
+        if r.mode is not self._mode:  # entering a mode
+            if r.mode is Mode.PULLOVER:
+                self.planner.start(now, v)
+                self._pull_done = False
+            elif r.mode is Mode.WAITING:
+                self._wait_v = v
+            self._mode = r.mode
+
+        cmd: PulloverCommand | None = None
+        right_blinker = False
+        if r.mode is Mode.PULLOVER:
+            cmd = self.planner.update(now, PulloverInputs(
+                speed_mps=v, lanes_to_right=lane.lanes_to_right,
+                right_lane_clear=lane.lanes_to_right > 0 and self.auto.right_lane_clear(lane),
+                lane_width_m=lane.lane_width_m,
+                lateral_error_m=lane.offset_m - self.planner.edge_offset_m,
+            ))
+            self._pull_done = cmd.done
+            right_blinker = cmd.right_blinker
+            ctrl = self.auto.drive(cmd.lane_shift, cmd.edge_offset_m, cmd.target_speed_mps, v)
+        elif r.mode is Mode.WAITING:
+            assert r.speed_cap_kmh is not None
+            self._wait_v = ramp(self._wait_v, min(self._wait_v, r.speed_cap_kmh / 3.6),
+                                WAITING_DECEL * dt)
+            ctrl = self.auto.drive(0, 0.0, self._wait_v, v)
+        elif r.mode is Mode.STOPPED:
+            ctrl = carla.VehicleControl(brake=1.0, hand_brake=True)
+        else:
+            throttle = driver.throttle
+            if r.speed_cap_kmh is not None:  # never accelerate past the cap
+                cap_throttle, cap_brake = self.auto_cap(v, r.speed_cap_kmh / 3.6)
+                throttle = min(throttle, cap_throttle)
+                driver_brake = max(driver.brake, cap_brake)
+            else:
+                driver_brake = driver.brake
+            steer = driver.steer
+            self.assisting = r.lane_assist and abs(stick) < LANE_ASSIST_HANDS_OFF and not reverse
+            if self.assisting:  # hands off during an alert: the car holds the lane
+                steer = self.auto.lane_steer(0, 0.0, v)
+            ctrl = carla.VehicleControl(throttle=throttle, steer=steer, brake=driver_brake,
+                                        reverse=reverse)
+        self.sim.car.apply_control(ctrl)
+        self.lights.set(r.hazards, right_blinker, self.headlights)
+        frame = self.sim.tick()
+        applied = Controls(steer=ctrl.steer, throttle=ctrl.throttle, brake=ctrl.brake)
+        return StepOut(now, v * 3.6, applied, driver, r, cmd, pi, lane, frame)
+
+    @staticmethod
+    def auto_cap(v: float, cap: float) -> tuple[float, float]:
+        """(max throttle, minimum brake) that hold the car at or below the cap."""
+        if v > cap + 1.5:
+            return 0.0, min(0.4, 0.08 * (v - cap))
+        if v > cap - 1.0:
+            return cap / 45.0, 0.0  # enough throttle to hold the cap, not to pass it
+        return 1.0, 0.0

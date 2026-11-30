@@ -1,31 +1,42 @@
-"""Phase 0: drive a CARLA car with a PlayStation pad (or the keyboard) from a cockpit view.
+"""Drive a CARLA car with a PlayStation pad while the RTDMS driver monitor watches you.
 
-Run the CARLA server first (CarlaUE4.exe), then `rtdms-sim`. CARLA runs in synchronous mode at a
-fixed step paced to wall-clock time, so a run is repeatable and the car moves at real speed.
+Run the CARLA server first (CarlaUE4.exe), then:
+  python -m rtdms_sim.app --pi 10.42.0.1        # real Pi (runtime :8090, camera :8080)
+  python -m rtdms_sim.app --fake-pi             # no hardware: F-keys play the driver
+  python -m rtdms_sim.app --fake-pi unresponsive  # scripted fake driver
+  python -m rtdms_sim.app                       # just drive, no DMS
 
 Pad (SDL game-controller layout, so DualShock 4 and DualSense read the same):
   left stick = steer, R2 = throttle, L2 = brake, Cross = reverse, Triangle = camera,
   Options = reset car.  Keyboard: W/S/A/D, Q = reverse, C = camera, R = reset, Esc = quit.
+Fake-Pi driver keys: F1 eyes shut, F2 phone call, F3 texting, F4 drowsy, F5 looking away,
+  F6 face out of view, F7 watch "I'm OK", F8 watch worn.
 """
 
 from __future__ import annotations
 
 import argparse
-import math
-import queue
+import json
+import threading
 from dataclasses import dataclass
+from typing import Any
+from urllib.request import Request, urlopen
 
-import carla
-import numpy as np
 import pygame
 from pygame._sdl2 import controller as sdl_controller
 
-from .controller import Controls, InputShaper, RawInput
+from .bridge import PiBridge, pi_urls
+from .controller import RawInput
+from .drive import Drive, Sim, StepOut
+from .hud import Banner, Hud, alert_banner
+from .reactions import Mode
 
-CAMERAS = {  # relative to the car; y < 0 = left seat (left-hand drive)
-    "cockpit": carla.Transform(carla.Location(x=0.15, y=-0.36, z=1.25), carla.Rotation(pitch=-4)),
-    "chase": carla.Transform(carla.Location(x=-6.5, z=2.6), carla.Rotation(pitch=-12)),
+DRIVER_KEYS = {  # key → driver field toggled on the fake Pi ("ack" is a momentary press)
+    pygame.K_F1: "eyes_closed", pygame.K_F2: "call", pygame.K_F3: "texting",
+    pygame.K_F4: "drowsy", pygame.K_F5: "distracted", pygame.K_F6: "face",
+    pygame.K_F7: "ack", pygame.K_F8: "worn",
 }
+RED = (200, 30, 30)
 
 
 @dataclass
@@ -40,11 +51,16 @@ class Args:
     vehicle: str
     frames: int
     screenshot: str | None
+    pi: str | None
+    alert_url: str | None
+    camera_url: str | None
+    fake_pi: str | None
+    driver_keys: bool
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("--host", default="localhost")
+    p.add_argument("--host", default="localhost", help="CARLA server host")
     p.add_argument("--port", type=int, default=2000)
     p.add_argument("--map", default="Town04_Opt", help="Town04 = highway loop (default)")
     p.add_argument("--res", default="1280x720")
@@ -53,36 +69,21 @@ def parse_args(argv: list[str] | None = None) -> Args:
     p.add_argument("--vehicle", default="vehicle.tesla.model3")
     p.add_argument("--frames", type=int, default=0, help="quit after N frames (0 = run until Esc)")
     p.add_argument("--screenshot", help="save the last frame here (with --frames)")
+    p.add_argument("--pi", help="Pi address: reads :8090/alert and :8080/status")
+    p.add_argument("--alert-url", help="override the fusion /alert URL")
+    p.add_argument("--camera-url", help="override the camera /status URL")
+    p.add_argument("--fake-pi", nargs="?", const="none", metavar="SCENARIO",
+                   help="run a fake Pi in-process (real fusion code); F-keys play the driver")
+    p.add_argument("--driver-keys", action="store_true",
+                   help="send F-key driver changes to a separately started fake Pi")
     a = p.parse_args(argv)
     w, h = (int(v) for v in a.res.lower().split("x"))
-    return Args(a.host, a.port, a.map, w, h, a.hz, a.spawn, a.vehicle, a.frames, a.screenshot)
-
-
-def same_direction_lanes(wp: carla.Waypoint) -> tuple[int, int]:
-    """(driving lanes to the left, to the right) going the same way as wp."""
-    counts = []
-    for step in ("get_left_lane", "get_right_lane"):
-        n, cur = 0, wp
-        while (nxt := getattr(cur, step)()) is not None and nxt.lane_type == carla.LaneType.Driving \
-                and (nxt.lane_id > 0) == (wp.lane_id > 0):
-            n, cur = n + 1, nxt
-        counts.append(n)
-    return counts[0], counts[1]
-
-
-def pick_spawn(world_map: carla.Map, index: int | None) -> carla.Transform:
-    points = world_map.get_spawn_points()
-    if index is not None:
-        return points[index]
-    for t in points:  # first inner lane of a 4-lane carriageway = the Town04 highway
-        left, right = same_direction_lanes(world_map.get_waypoint(t.location))
-        if left >= 1 and right >= 1 and left + right >= 3:
-            return t
-    return points[0]
+    return Args(a.host, a.port, a.map, w, h, a.hz, a.spawn, a.vehicle, a.frames, a.screenshot,
+                a.pi, a.alert_url, a.camera_url, a.fake_pi, a.driver_keys)
 
 
 class Pad:
-    """The first connected game controller, hot-plugged; None-safe when there is none."""
+    """The first connected game controller, hot-plugged; None when there is none."""
 
     def __init__(self) -> None:
         sdl_controller.init()
@@ -120,148 +121,130 @@ def keyboard_input() -> RawInput:
     )
 
 
-class Hud:
-    def __init__(self) -> None:
-        self.big = pygame.font.SysFont("consolas", 40, bold=True)
-        self.small = pygame.font.SysFont("consolas", 18)
+class DriverControl:
+    """F-keys → the fake Pi's virtual driver: in-process object or a separate fake Pi over HTTP."""
 
-    def draw(self, surf: pygame.Surface, speed_kmh: float, c: Controls, reverse: bool,
-             source: str, fps: float, map_name: str) -> None:
-        w, h = surf.get_size()
-        panel = pygame.Surface((300, 150), pygame.SRCALPHA)
-        panel.fill((0, 0, 0, 140))
-        surf.blit(panel, (16, h - 166))
-        surf.blit(self.big.render(f"{speed_kmh:5.0f} km/h", True, (255, 255, 255)), (28, h - 156))
-        gear = "R" if reverse else "D"
-        info = f"gear {gear}   {source}"
-        surf.blit(self.small.render(info, True, (200, 200, 200)), (28, h - 108))
-        self._bar(surf, 28, h - 82, c.throttle, (60, 200, 90), "THR")
-        self._bar(surf, 28, h - 60, c.brake, (220, 70, 60), "BRK")
-        cx = 28 + 40 + 100  # steering: centre-anchored
-        pygame.draw.rect(surf, (80, 80, 80), (68, h - 38, 200, 12))
-        x = cx + int(c.steer * 100)
-        pygame.draw.rect(surf, (90, 160, 255), (min(cx, x), h - 38, abs(x - cx) or 2, 12))
-        surf.blit(self.small.render("STR", True, (200, 200, 200)), (28, h - 40))
-        surf.blit(self.small.render(f"{fps:4.1f} fps  {map_name}", True, (200, 200, 200)),
-                  (w - 230, 12))
+    def __init__(self, fake: Any | None, url: str | None) -> None:
+        self.fake, self.url = fake, url
 
-    def _bar(self, surf: pygame.Surface, x: int, y: int, v: float, color: tuple[int, int, int],
-             label: str) -> None:
-        surf.blit(self.small.render(label, True, (200, 200, 200)), (x, y - 2))
-        pygame.draw.rect(surf, (80, 80, 80), (x + 40, y, 200, 12))
-        pygame.draw.rect(surf, color, (x + 40, y, int(200 * v), 12))
+    def toggle(self, field: str) -> None:
+        threading.Thread(target=self._toggle, args=(field,), daemon=True).start()
 
-
-class Sim:
-    def __init__(self, a: Args) -> None:
-        self.a = a
-        self.client = carla.Client(a.host, a.port)
-        self.client.set_timeout(120.0)
-        world = self.client.get_world()
-        if a.map not in world.get_map().name:
-            print(f"loading {a.map} ...")
-            world = self.client.load_world(a.map)
-        self.world = world
-        self.original_settings = world.get_settings()
-        s = world.get_settings()
-        s.synchronous_mode, s.fixed_delta_seconds = True, 1.0 / a.hz
-        world.apply_settings(s)
-
-        self.spawn = pick_spawn(world.get_map(), a.spawn)
-        bp = world.get_blueprint_library().find(a.vehicle)
-        bp.set_attribute("role_name", "hero")
-        self.car = world.spawn_actor(bp, self.spawn)
-        self.camera: carla.Sensor | None = None
-        self.frames: queue.Queue[carla.Image] = queue.Queue()
-        self.view = "cockpit"
-        self.attach_camera()
-
-    def attach_camera(self) -> None:
-        if self.camera is not None:
-            self.camera.stop()
-            self.camera.destroy()
-        bp = self.world.get_blueprint_library().find("sensor.camera.rgb")
-        bp.set_attribute("image_size_x", str(self.a.width))
-        bp.set_attribute("image_size_y", str(self.a.height))
-        bp.set_attribute("fov", "100" if self.view == "cockpit" else "90")
-        self.camera = self.world.spawn_actor(bp, CAMERAS[self.view], attach_to=self.car)
-        self.frames = queue.Queue()  # tick() drains it up to the current frame
-        self.camera.listen(self.frames.put)
-
-    def toggle_view(self) -> None:
-        self.view = "chase" if self.view == "cockpit" else "cockpit"
-        self.attach_camera()
-
-    def reset_car(self) -> None:
-        self.car.set_transform(self.spawn)
-        self.car.set_target_velocity(carla.Vector3D())
-        self.car.set_target_angular_velocity(carla.Vector3D())
-
-    def speed_kmh(self) -> float:
-        v = self.car.get_velocity()
-        return 3.6 * math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
-
-    def tick(self) -> np.ndarray | None:
-        frame = self.world.tick()
+    def _toggle(self, field: str) -> None:
         try:
-            while True:
-                img = self.frames.get(timeout=2.0)
-                if img.frame >= frame:
-                    break
-        except queue.Empty:
-            return None
-        bgra = np.frombuffer(img.raw_data, dtype=np.uint8).reshape(img.height, img.width, 4)
-        return bgra[:, :, 2::-1]  # BGRA → RGB
+            if field == "ack":
+                change: dict[str, Any] = {"ack": True}
+            else:
+                current = self.fake.snapshot()[2] if self.fake else self._get()
+                value = current.get(field)
+                change = {field: (not value) if isinstance(value, bool) else True}
+            if self.fake:
+                self.fake.set_driver(change)
+            elif self.url:
+                data = json.dumps(change).encode()
+                urlopen(Request(self.url, data, {"Content-Type": "application/json"}), timeout=1)
+        except (OSError, ValueError):
+            pass
 
-    def close(self) -> None:
-        if self.camera is not None:
-            self.camera.stop()
-        actors = [a for a in (self.camera, self.car) if a is not None]
-        self.client.apply_batch_sync([carla.command.DestroyActor(a) for a in actors])
-        self.world.apply_settings(self.original_settings)  # never leave the server frozen in sync
+    def _get(self) -> dict[str, Any]:
+        assert self.url
+        with urlopen(self.url, timeout=1) as r:
+            d = json.load(r)
+        return d if isinstance(d, dict) else {}
+
+    def active(self) -> list[str]:
+        if not self.fake:
+            return []
+        d = self.fake.snapshot()[2]
+        out = [k for k, v in d.items() if v is True and k != "face"]
+        if d.get("face") is False:
+            out.append("face out of view")
+        return out
+
+
+def car_banner(out: StepOut, took_over_until: float) -> Banner | None:
+    """The car's own banner; falls back to the Pi's alert banner."""
+    r, pi = out.reaction, out.pi
+    offline = "" if pi is not None and pi.online else "  (DMS offline)"
+    if r.mode is Mode.WAITING:
+        return Banner("Driver not responding - car is holding the lane",
+                      "Hazards on, slowing to 50 km/h. Open your eyes and steer to take over."
+                      + offline, RED)
+    if r.mode is Mode.PULLOVER:
+        phase = out.pullover.phase.value if out.pullover else ""
+        return Banner("EMERGENCY - car is stopping in the rightmost lane",
+                      f"{phase} | SOS is being sent from the phone{offline}", RED)
+    if r.mode is Mode.STOPPED:
+        return Banner("Car stopped safely",
+                      "Hazards on, park brake set, doors unlocked. Steer with eyes open to drive on."
+                      + offline, RED)
+    if out.t < took_over_until:
+        return Banner("Driver took over", "Car control handed back", (40, 140, 70))
+    b = alert_banner(pi) if pi is not None else None
+    if b is not None and r.speed_cap_kmh is not None:
+        return Banner(b.title, f"{b.detail} | speed limited to {r.speed_cap_kmh:.0f} km/h", b.color)
+    return b
 
 
 def main(argv: list[str] | None = None) -> None:
     a = parse_args(argv)
+    fake = None
+    bridge: PiBridge | None = None
+    driver_url = None
+    if a.fake_pi is not None:
+        from .fake_pi import SCENARIOS, FakePi, serve  # needs dms_fusion
+
+        fake = FakePi(SCENARIOS[a.fake_pi])
+        serve(fake, "127.0.0.1", 8090, 8080)
+        bridge = PiBridge(*pi_urls("127.0.0.1"))
+    elif a.pi or a.alert_url:
+        alert_url, camera_url = pi_urls(a.pi) if a.pi else (a.alert_url, None)
+        bridge = PiBridge(a.alert_url or alert_url, a.camera_url or camera_url)
+        if a.driver_keys:
+            driver_url = (a.alert_url or alert_url).rsplit("/", 1)[0] + "/driver"
+    if bridge is not None:
+        bridge.start()
+    driver = DriverControl(fake, driver_url)
+
     pygame.init()
     screen = pygame.display.set_mode((a.width, a.height), pygame.HWSURFACE | pygame.DOUBLEBUF)
     pygame.display.set_caption("RTDMS driving sim")
-    pad, hud, shaper, clock = Pad(), Hud(), InputShaper(), pygame.time.Clock()
-    sim = Sim(a)
-    map_name = sim.world.get_map().name.split("/")[-1]
-    reverse, n = False, 0
+    pad, hud, clock = Pad(), Hud(), pygame.time.Clock()
+    sim = Sim(a.host, a.port, a.map, a.hz, a.spawn, a.vehicle, (a.width, a.height))
+    drive = Drive(sim, bridge)
+    map_name = sim.map.name.split("/")[-1]
+    reverse, n, took_over_until = False, 0, 0.0
     try:
         running = True
         while running:
             for e in pygame.event.get():
-                if e.type == pygame.QUIT or (e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE):
+                pad_btn = e.button if e.type == pygame.CONTROLLERBUTTONDOWN else None
+                key = e.key if e.type == pygame.KEYDOWN else None
+                if e.type == pygame.QUIT or key == pygame.K_ESCAPE:
                     running = False
                 elif e.type == pygame.CONTROLLERDEVICEADDED and pad.dev is None:
                     pad.open_first()
-                elif (e.type == pygame.CONTROLLERBUTTONDOWN and e.button == pygame.CONTROLLER_BUTTON_A) \
-                        or (e.type == pygame.KEYDOWN and e.key == pygame.K_q):
+                elif pad_btn == pygame.CONTROLLER_BUTTON_A or key == pygame.K_q:
                     reverse = not reverse
-                elif (e.type == pygame.CONTROLLERBUTTONDOWN and e.button == pygame.CONTROLLER_BUTTON_Y) \
-                        or (e.type == pygame.KEYDOWN and e.key == pygame.K_c):
+                elif pad_btn == pygame.CONTROLLER_BUTTON_Y or key == pygame.K_c:
                     sim.toggle_view()
-                elif (e.type == pygame.CONTROLLERBUTTONDOWN
-                      and e.button == pygame.CONTROLLER_BUTTON_START) \
-                        or (e.type == pygame.KEYDOWN and e.key == pygame.K_r):
-                    sim.reset_car()
-                    shaper.reset()
+                elif pad_btn == pygame.CONTROLLER_BUTTON_START or key == pygame.K_r:
+                    drive.reset()
                     reverse = False
+                elif key in DRIVER_KEYS:
+                    driver.toggle(DRIVER_KEYS[key])
 
             raw = pad.read() or keyboard_input()
-            speed = sim.speed_kmh()
-            c = shaper.update(raw, speed, 1.0 / a.hz)
-            sim.car.apply_control(
-                carla.VehicleControl(throttle=c.throttle, steer=c.steer, brake=c.brake,
-                                     reverse=reverse)
-            )
-            rgb = sim.tick()
-            if rgb is not None:
-                pygame.surfarray.blit_array(screen, rgb.swapaxes(0, 1))
-            hud.draw(screen, speed, c, reverse, pad.name, clock.get_fps(), map_name)
+            out = drive.step(raw, reverse and drive.machine.mode is Mode.NORMAL)
+            if out.reaction.took_over:
+                took_over_until = out.t + 3.0
+            if out.frame is not None:
+                pygame.surfarray.blit_array(screen, out.frame.swapaxes(0, 1))
+            hud.draw_driving(screen, out.speed_kmh, out.driver, reverse, pad.name,
+                             out.reaction.speed_cap_kmh, out.reaction.mode.value)
+            extra = [f"fake driver: {', '.join(driver.active()) or 'normal'}"] if fake else []
+            hud.draw_status(screen, out.pi, clock.get_fps(), map_name, extra)
+            hud.draw_banner(screen, car_banner(out, took_over_until))
             pygame.display.flip()
             clock.tick(a.hz)  # pace sim time to wall-clock time
 
@@ -271,6 +254,8 @@ def main(argv: list[str] | None = None) -> None:
         if a.screenshot:
             pygame.image.save(screen, a.screenshot)
     finally:
+        if bridge is not None:
+            bridge.stop()
         sim.close()
         pygame.quit()
 

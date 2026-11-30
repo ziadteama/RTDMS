@@ -63,6 +63,23 @@ def steer_lock(speed_kmh: float, cfg: InputConfig) -> float:
     return 1.0 - t * (1.0 - cfg.high_speed_lock)
 
 
+def stick_for(steer: float, speed_kmh: float, cfg: InputConfig) -> float:
+    """Inverse of the static shaping: the stick position that asks for `steer` (scripted
+    drivers use it). Clamped to ±1 when the speed limit makes `steer` unreachable."""
+    lo, hi = 0.0, 1.0
+    want = abs(steer)
+    if want <= 0.0:
+        return 0.0
+    lock = steer_lock(speed_kmh, cfg)
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if expo_curve(deadzone(mid, cfg.stick_deadzone), cfg.expo) * lock < want:
+            lo = mid
+        else:
+            hi = mid
+    return hi if steer > 0 else -hi
+
+
 class InputShaper:
     """Turns raw input into controls; holds the steering filter state between ticks."""
 
