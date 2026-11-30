@@ -11,7 +11,9 @@ import math
 import queue
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
 
 import carla
 import numpy as np
@@ -19,6 +21,8 @@ import numpy as np
 from .autodrive import AutoDriver, LaneInfo, Lights, same_direction_lanes
 from .bridge import PiBridge, PiState
 from .controller import Controls, InputShaper, RawInput, deadzone
+from .driving_metrics import DrivingMetrics, Sample, VehicleReport
+from .log import SessionLog
 from .pullover import PulloverCommand, PulloverInputs, PulloverPlanner, ramp
 from .reactions import Mode, Reaction, ReactionMachine
 
@@ -139,6 +143,35 @@ class StepOut:
     pi: PiState | None
     lane: LaneInfo
     frame: np.ndarray | None
+    assisting: bool = False  # lane-keep assist steered this tick
+    vehicle: VehicleReport | None = None  # latest driving-behaviour report
+    new_vehicle_report: bool = False  # a fresh report was made this tick
+
+
+def log_row(out: StepOut) -> dict[str, Any]:
+    pi, r, v = out.pi, out.reaction, out.vehicle
+    row: dict[str, Any] = {
+        "t": out.t, "mode": r.mode.value,
+        "alert": pi.pattern if pi and pi.online else None,
+        "emergency": int(pi.emergency) if pi and pi.online else None,
+        "episode": pi.episode if pi and pi.online else None,
+        "dms_online": int(bool(pi and pi.online)) if pi is not None else None,
+        "eyes_open": None if pi is None or pi.eyes_open is None else int(pi.eyes_open),
+        "speed_kmh": out.speed_kmh, "speed_cap_kmh": r.speed_cap_kmh,
+        "driver_steer": out.driver.steer, "driver_throttle": out.driver.throttle,
+        "driver_brake": out.driver.brake,
+        "applied_steer": out.applied.steer, "applied_throttle": out.applied.throttle,
+        "applied_brake": out.applied.brake, "assisting": int(out.assisting),
+        "road_id": out.lane.wp.road_id, "lane_id": out.lane.wp.lane_id,
+        "lanes_to_right": out.lane.lanes_to_right, "lane_offset_m": out.lane.offset_m,
+        "heading_err_deg": out.lane.heading_err_deg,
+        "pullover_phase": out.pullover.phase.value if out.pullover else None,
+        "hazards": int(r.hazards), "took_over": int(r.took_over),
+    }
+    if v is not None:
+        row.update({f"v_{k}": val for k, val in v.to_json().items()
+                    if k not in ("t", "valid_fraction", "baseline_done")})
+    return row
 
 
 class Drive:
@@ -155,6 +188,8 @@ class Drive:
         self._wait_v = 0.0
         self._pull_done = False
         self.assisting = False  # lane-keep assist steered this tick
+        self.metrics = DrivingMetrics()
+        self.log: SessionLog | None = None
 
     def reset(self) -> None:
         self.sim.reset_car()
@@ -218,7 +253,31 @@ class Drive:
         self.lights.set(r.hazards, right_blinker, self.headlights)
         frame = self.sim.tick()
         applied = Controls(steer=ctrl.steer, throttle=ctrl.throttle, brake=ctrl.brake)
-        return StepOut(now, v * 3.6, applied, driver, r, cmd, pi, lane, frame)
+        report = self.metrics.update(Sample(
+            t=now, offset_m=lane.offset_m, lane_key=(lane.wp.road_id, lane.wp.lane_id),
+            lane_width_m=lane.lane_width_m, steer=driver.steer, speed_kmh=v * 3.6,
+            driver_steering=r.mode in (Mode.NORMAL, Mode.CAPPED) and not self.assisting,
+            reverse=reverse,
+        ))
+        out = StepOut(now, v * 3.6, applied, driver, r, cmd, pi, lane, frame, self.assisting,
+                      self.metrics.report, report is not None)
+        if self.log is not None:
+            self.log.row(log_row(out))
+        return out
+
+    def start_log(self, directory: Path, meta: dict[str, Any]) -> SessionLog:
+        self.stop_log()
+        self.log = SessionLog(directory, {
+            **meta, "hz": self.sim.hz, "map": self.sim.map.name,
+            "input_shaping": asdict(self.shaper.config),
+            "metrics": asdict(self.metrics.config),
+        })
+        return self.log
+
+    def stop_log(self) -> None:
+        if self.log is not None:
+            self.log.close()
+            self.log = None
 
     @staticmethod
     def auto_cap(v: float, cap: float) -> tuple[float, float]:

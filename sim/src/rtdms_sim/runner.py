@@ -29,30 +29,51 @@ from .fake_pi import SCENARIOS, FakePi
 from .pullover import speed_command
 from .reactions import CAR_IN_CONTROL, Mode
 
-RUNNER_SCENARIOS = {  # scenario → seconds to simulate
-    "unresponsive": 75.0,
-    "unresponsive_watch": 65.0,
-    "slump": 75.0,
-    "recover": 45.0,
-    "drowsy": 50.0,
-    "phone": 60.0,
-    "distracted": 30.0,
+@dataclass(frozen=True)
+class Spec:
+    fake_pi: str  # fake_pi.SCENARIOS timeline (what the camera / watch report)
+    seconds: float
+    weave_from_s: float | None = None  # the driver's own driving turns drowsy from here
+
+
+RUNNER_SCENARIOS = {
+    "unresponsive": Spec("unresponsive", 75.0),
+    "unresponsive_watch": Spec("unresponsive_watch", 65.0),
+    "slump": Spec("slump", 75.0),
+    "recover": Spec("recover", 45.0),
+    "drowsy": Spec("drowsy", 50.0),
+    "phone": Spec("phone", 60.0),
+    "distracted": Spec("distracted", 30.0),
+    # driving behaviour (Phase 3/4): 200 s of alert driving builds the driver's baseline first
+    "baseline": Spec("none", 300.0),
+    "weaving": Spec("none", 300.0, weave_from_s=200.0),
+    "weaving_drowsy_eyes": Spec("late_drowsy", 300.0, weave_from_s=200.0),
 }
+LAPSE_CYCLE_S, LAPSE_S = 6.0, 3.0  # drowsy driving: 3 s hands slack, then a sharp correction
 
 
 class ScriptedDriver:
-    """Lane-keeping 'human' whose hands follow the fake Pi's virtual driver state."""
+    """Lane-keeping 'human' whose hands follow the fake Pi's virtual driver state. With
+    `weaving` on it drives like a drowsy driver: lapses with the hands slack (the car drifts
+    toward a line), then a sharp over-correction."""
 
     def __init__(self, drive: Drive, cruise_kmh: float) -> None:
         self.drive, self.cruise = drive, cruise_kmh / 3.6
         self.last_throttle = 0.0
+        self.weaving = False
 
-    def input(self, awake: bool) -> RawInput:
+    def input(self, awake: bool, t: float = 0.0) -> RawInput:
         v = self.drive.sim.speed_mps()
         if not awake:  # hands slack on the stick, foot stays where it was on the pedal
             return RawInput(steer=0.0, throttle=self.last_throttle, brake=0.0)
-        stick = stick_for(self.drive.auto.lane_steer(0, 0.0, v), v * 3.6,
-                          self.drive.shaper.config)  # undo the pad shaping
+        steer = self.drive.auto.lane_steer(0, 0.0, v)
+        if self.weaving and self.drive.machine.mode not in CAR_IN_CONTROL:
+            cycle = int(t // LAPSE_CYCLE_S)
+            if t % LAPSE_CYCLE_S < LAPSE_S:  # lapse: slack hands with a slight pull to one side
+                steer = 0.002 if cycle % 2 else -0.002
+            else:  # waking jolt: over-correct back toward the centre
+                steer *= 1.8
+        stick = stick_for(steer, v * 3.6, self.drive.shaper.config)  # undo the pad shaping
         if self.drive.machine.mode in CAR_IN_CONTROL:
             # awake again while the car drives: a firm, deliberate steer until it hands back
             stick = 0.45 if stick >= 0 else -0.45  # 0.3 after the 8 % deadzone = takeover
@@ -69,14 +90,20 @@ class Result:
     summary: dict[str, Any] = field(default_factory=dict)
 
 
-def run(scenario: str, seconds: float, sim: Sim, cruise_kmh: float = 100.0,
-        traffic: Any = None) -> Result:
-    fake = FakePi(SCENARIOS[scenario], clock=lambda: sim.sim_time)
+def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0,
+        log_dir: Path | None = None) -> Result:
+    spec = RUNNER_SCENARIOS[scenario]
+    seconds = spec.seconds
+    fake = FakePi(SCENARIOS[spec.fake_pi], clock=lambda: sim.sim_time)
     bridge = PiBridge("alert", "camera",
                       fetch=lambda u: fake.snapshot()[0] if u == "alert" else fake.snapshot()[1],
                       clock=lambda: sim.sim_time)
     drive = Drive(sim, bridge, clock=lambda: sim.sim_time)
     driver = ScriptedDriver(drive, cruise_kmh)
+    if log_dir is not None:
+        drive.start_log(log_dir, {"scenario": scenario, "runner": True,
+                                  "weave_from_s": spec.weave_from_s})
+    reports: dict[str, list[dict[str, Any]]] = {"before_weave": [], "after_weave": []}
     col = sim.world.spawn_actor(sim.world.get_blueprint_library().find("sensor.other.collision"),
                                 carla.Transform(), attach_to=sim.car)
     hits: list[str] = []
@@ -106,8 +133,12 @@ def run(scenario: str, seconds: float, sim: Sim, cruise_kmh: float = 100.0,
             bridge.poll_once()
             d = fake.snapshot()[2]
             awake = d["face"] and not d["eyes_closed"]
-            out = drive.step(driver.input(awake))
             t = round(sim.sim_time - t_start, 2)
+            driver.weaving = spec.weave_from_s is not None and t >= spec.weave_from_s
+            out = drive.step(driver.input(awake, t))
+            if out.new_vehicle_report and out.vehicle is not None:
+                key_w = "after_weave" if driver.weaving else "before_weave"
+                reports[key_w].append({**out.vehicle.to_json(), "t": t})
             pi = out.pi
             key = (pi.pattern if pi else None, pi.emergency if pi else None, out.reaction.mode,
                    out.pullover.phase if out.pullover else None)
@@ -131,6 +162,7 @@ def run(scenario: str, seconds: float, sim: Sim, cruise_kmh: float = 100.0,
     finally:
         col.stop()
         col.destroy()
+        drive.stop_log()
     assert out is not None
     lane = drive.auto.lane()
     res.summary = {
@@ -150,8 +182,23 @@ def run(scenario: str, seconds: float, sim: Sim, cruise_kmh: float = 100.0,
         "time_emergency_to_stopped_s": round(mode_onset["stopped_still"]
                                              - alert_onset["max+emergency"], 1)
         if "stopped_still" in mode_onset and "max+emergency" in alert_onset else None,
+        "vehicle": {k: summarise_reports(v) for k, v in reports.items() if v},
     }
     return res
+
+
+def summarise_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
+    """Peak driving-behaviour scores over the good-quality reports of one part of a run."""
+    good = [r for r in reports if r["quality"] == "good"]
+    out: dict[str, Any] = {"reports": len(reports), "good": len(good),
+                           "qualities": sorted({r["quality"] for r in reports})}
+    for k in ("sdlp_m", "sdlp_ratio", "reversals_per_min", "reversal_ratio",
+              "line_crossings_per_min"):
+        vals = [r[k] for r in good if r.get(k) is not None]
+        out[f"max_{k}"] = round(max(vals), 3) if vals else None
+    tlc = [r["min_tlc_s"] for r in good if r.get("min_tlc_s") is not None]
+    out["min_tlc_s"] = round(min(tlc), 2) if tlc else None
+    return out
 
 
 def straightest_spawn(world_map: carla.Map, ahead_m: float = 1500.0) -> int:
@@ -189,7 +236,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--spawn", type=int)
     p.add_argument("--cruise-kmh", type=float, default=100.0)
     p.add_argument("--map", default="Town04_Opt")
-    p.add_argument("--out", type=Path)
+    p.add_argument("--out", type=Path, help="write one JSON result per scenario here")
+    p.add_argument("--log", type=Path, help="also write each run's per-tick session CSV here")
+    p.add_argument("--quiet", action="store_true", help="summary only, no event list")
     a = p.parse_args(argv)
     names = sorted(RUNNER_SCENARIOS) if a.all else [a.scenario]
     spawn = a.spawn
@@ -201,12 +250,12 @@ def main(argv: list[str] | None = None) -> None:
             sim = Sim(map_name=a.map, spawn=spawn, size=None)
         wall = time.monotonic()
         try:
-            res = run(name, RUNNER_SCENARIOS[name], sim, a.cruise_kmh)
+            res = run(name, sim, a.cruise_kmh, a.log)
         finally:
             sim.close()
         res.seed_spawn = spawn
         print(f"== {name} ({time.monotonic() - wall:.0f} s wall)")
-        for ev in res.events:
+        for ev in [] if a.quiet else res.events:
             print("  ", ev)
         print("  summary:", json.dumps(res.summary, indent=None))
         if a.out:

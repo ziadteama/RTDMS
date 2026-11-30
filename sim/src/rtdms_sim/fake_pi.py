@@ -64,6 +64,7 @@ SCENARIOS: dict[str, list[tuple[float, dict[str, Any]]]] = {
     "distracted": [(10.0, {"distracted": True}), (18.0, {"distracted": False})],
     "phone": [(10.0, {"call": True}), (25.0, {"call": False}),
               (35.0, {"texting": True}), (50.0, {"texting": False})],
+    "late_drowsy": [(230.0, {"drowsy": True})],  # after a driving baseline (runner)
 }
 
 

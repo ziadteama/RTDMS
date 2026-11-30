@@ -19,6 +19,7 @@ import argparse
 import json
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
 
@@ -37,6 +38,7 @@ DRIVER_KEYS = {  # key → driver field toggled on the fake Pi ("ack" is a momen
     pygame.K_F7: "ack", pygame.K_F8: "worn",
 }
 RED = (200, 30, 30)
+DEFAULT_LOG_DIR = Path(__file__).resolve().parents[2] / "sessions"
 
 
 @dataclass
@@ -56,6 +58,7 @@ class Args:
     camera_url: str | None
     fake_pi: str | None
     driver_keys: bool
+    log: str | None
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -76,10 +79,13 @@ def parse_args(argv: list[str] | None = None) -> Args:
                    help="run a fake Pi in-process (real fusion code); F-keys play the driver")
     p.add_argument("--driver-keys", action="store_true",
                    help="send F-key driver changes to a separately started fake Pi")
+    p.add_argument("--log", nargs="?", const=str(DEFAULT_LOG_DIR), metavar="DIR",
+                   help=f"log every tick to a CSV from the start (default dir {DEFAULT_LOG_DIR});"
+                        " Share / L toggles logging while driving")
     a = p.parse_args(argv)
     w, h = (int(v) for v in a.res.lower().split("x"))
     return Args(a.host, a.port, a.map, w, h, a.hz, a.spawn, a.vehicle, a.frames, a.screenshot,
-                a.pi, a.alert_url, a.camera_url, a.fake_pi, a.driver_keys)
+                a.pi, a.alert_url, a.camera_url, a.fake_pi, a.driver_keys, a.log)
 
 
 class Pad:
@@ -162,6 +168,19 @@ class DriverControl:
         return out
 
 
+def vehicle_line(out: StepOut) -> str:
+    v = out.vehicle
+    if v is None:
+        return "driving: -"
+    if v.quality == "calibrating":
+        return f"driving: learning your baseline ({v.valid_fraction:.0%} valid)"
+    if v.sdlp_m is None:
+        return f"driving: {v.quality}"
+    ratio = f" x{v.sdlp_ratio:.1f}" if v.sdlp_ratio is not None else ""
+    return (f"driving: {v.quality} SDLP {v.sdlp_m:.2f} m{ratio}"
+            f" rev {v.reversals_per_min or 0:.0f}/min")
+
+
 def car_banner(out: StepOut, took_over_until: float) -> Banner | None:
     """The car's own banner; falls back to the Pi's alert banner."""
     r, pi = out.reaction, out.pi
@@ -214,6 +233,17 @@ def main(argv: list[str] | None = None) -> None:
     drive = Drive(sim, bridge)
     map_name = sim.map.name.split("/")[-1]
     reverse, n, took_over_until = False, 0, 0.0
+    log_meta = {"pad": pad.name, "fake_pi": a.fake_pi, "pi": a.pi or a.alert_url}
+
+    def toggle_log() -> None:
+        if drive.log is None:
+            log = drive.start_log(Path(a.log or DEFAULT_LOG_DIR), log_meta)
+            print(f"logging to {log.path}")
+        else:
+            drive.stop_log()
+
+    if a.log:
+        toggle_log()
     try:
         running = True
         while running:
@@ -231,6 +261,8 @@ def main(argv: list[str] | None = None) -> None:
                 elif pad_btn == pygame.CONTROLLER_BUTTON_START or key == pygame.K_r:
                     drive.reset()
                     reverse = False
+                elif pad_btn == pygame.CONTROLLER_BUTTON_BACK or key == pygame.K_l:
+                    toggle_log()
                 elif key in DRIVER_KEYS:
                     driver.toggle(DRIVER_KEYS[key])
 
@@ -243,6 +275,9 @@ def main(argv: list[str] | None = None) -> None:
             hud.draw_driving(screen, out.speed_kmh, out.driver, reverse, pad.name,
                              out.reaction.speed_cap_kmh, out.reaction.mode.value)
             extra = [f"fake driver: {', '.join(driver.active()) or 'normal'}"] if fake else []
+            extra.append(vehicle_line(out))
+            if drive.log is not None:
+                extra.append(f"REC {drive.log.path.name}")
             hud.draw_status(screen, out.pi, clock.get_fps(), map_name, extra)
             hud.draw_banner(screen, car_banner(out, took_over_until))
             pygame.display.flip()
@@ -254,6 +289,7 @@ def main(argv: list[str] | None = None) -> None:
         if a.screenshot:
             pygame.image.save(screen, a.screenshot)
     finally:
+        drive.stop_log()
         if bridge is not None:
             bridge.stop()
         sim.close()
