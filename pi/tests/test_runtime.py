@@ -66,7 +66,7 @@ def test_physio_none_passed_exactly(clock: Clock) -> None:
     )
     with patch("rtdms_pi.runtime.decide", wraps=decide) as mocked:
         runtime.tick()
-        mocked.assert_called_once_with(face=None, phone=None, physiology=None)
+        mocked.assert_called_once_with(face=None, phone=None, physiology=None, vehicle=None)
     runtime.stop()
 
 
@@ -92,7 +92,7 @@ def test_physio_never_escalates_and_expires(clock: Clock) -> None:
     clock.advance(11)
     with patch("rtdms_pi.runtime.decide", wraps=decide) as mocked:
         runtime.tick()
-        mocked.assert_called_once_with(face=None, phone=None, physiology=None)
+        mocked.assert_called_once_with(face=None, phone=None, physiology=None, vehicle=None)
     assert state.snapshot().decision.pattern == AlertPattern.NONE
     runtime.stop()
 
