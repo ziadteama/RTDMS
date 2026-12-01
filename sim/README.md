@@ -63,6 +63,31 @@ The pad is read through SDL's game-controller layer (DualShock 4 and DualSense, 
 Bluetooth, no mapping). If Steam or DS4Windows runs, it may add a second virtual pad: close it if
 inputs double up.
 
+### Laptop webcam instead of the Pi camera
+
+The webcam runs the real face model (`models/face`) and its output goes through the real fusion
+code on the Pi's ports, so the car reacts to your own eyes with no Pi. It needs its own venv
+(mediapipe wants numpy 2, CARLA wants numpy 1), made once:
+
+```powershell
+py -3.11 -m venv D:\CARLA\face-venv
+D:\CARLA\face-venv\Scripts\python.exe -m pip install -e models\face -e fusion
+D:\CARLA\face-venv\Scripts\python.exe -m pip install --no-deps -e sim
+```
+
+Then, with the CARLA server running, two terminals:
+
+```powershell
+D:\CARLA\face-venv\Scripts\python.exe -m rtdms_sim.webcam_pi
+D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.app --pi 127.0.0.1 --driver-keys
+```
+
+The first run calibrates in the webcam window: look at the screen 10 s with your eyes open, then
+close them for 3 s. The profile is saved as `models/face/profiles/webcam.json`; recalibrate with
+`c` in the window or `--calibrate`. The window shows the face mesh and the Pi's current alert.
+The phone is not detected from the webcam: F2 call, F3 texting, F7 / F8 watch still come from the
+sim's keys; your real eyes override F1 / F4 / F5 / F6. `--camera-index 1` picks another camera.
+
 ## What the car does
 
 | Pi alert | Car |
@@ -121,6 +146,7 @@ Volunteer protocol (10–20 drivers, ~15 min each):
 | `drive.py` | one tick: Pi → reaction → control → CARLA → metrics → log |
 | `app.py`, `hud.py` | the window |
 | `fake_pi.py` | virtual driver through the real `dms_fusion` code, on the Pi's ports |
+| `webcam_pi.py` | laptop webcam → real `dms_face` model → the fake Pi (face venv) |
 | `runner.py`, `report.py`, `latency.py` | headless scenarios, results table, link latency |
 | `world_extras.py` | traffic, weather, GPS, collisions, leftover cleanup |
 | `log.py` | per-tick CSV session log |

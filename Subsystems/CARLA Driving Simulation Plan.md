@@ -53,6 +53,12 @@ Merge `fusion/vehicle-signal` first, then `sim/carla-sim`.
 | 5 Scenarios, latency, results | done | `sim/results/scenario_results.md`; link latency median ~50 ms, p95 ~110 ms |
 | 6 Extras | done: traffic, weather/night, GPS of the stop, crash banner, break-reminder banner, CARLA recorder | traffic run: right lane blocked 11.9 s, car yields and finds gaps |
 
+**Webcam mode (2026-12-01):** `rtdms_sim.webcam_pi` runs the real face model on the laptop
+webcam and feeds the real fusion code on the Pi's ports, so the sim can be driven by real eyes
+before the Pi camera is mounted (face venv `D:\CARLA\face-venv`; 30 fps, ~5 ms per frame on the
+laptop). The phone stays on the F-keys. Checked: camera → face model → `/alert` and `/status`;
+not yet a full drive with CARLA and a real eye closure.
+
 **Not done, needs people and hardware:** driving with the real Pi, camera, watch and pad; the
 volunteer sessions (protocol in `sim/README.md`); calibrating the vehicle thresholds on them.
 
