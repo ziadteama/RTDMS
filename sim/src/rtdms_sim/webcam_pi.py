@@ -18,6 +18,7 @@ F7/F8 watch still come from the sim's keys. Your real eyes override F1/F4/F5/F6.
 from __future__ import annotations
 
 import argparse
+import csv
 import importlib.util
 import os
 import time
@@ -26,14 +27,43 @@ from typing import Any
 from .fake_pi import FUSION_HAS_VEHICLE, FakePi, serve
 
 
-def driver_changes(face_present: bool, eye_state: str, state: str | None) -> dict[str, Any]:
-    """One face-pipeline frame → the fake Pi's driver fields (eye_state / state are enum values)."""
+def driver_changes(face_present: bool, eyes_closed: bool, state: str | None) -> dict[str, Any]:
+    """One face-pipeline frame → the fake Pi's driver fields (state is the face state's value)."""
     return {
         "face": face_present,
-        "eyes_closed": face_present and eye_state == "closed",
+        "eyes_closed": face_present and eyes_closed,
         "drowsy": state == "drowsy",
         "distracted": state == "distracted",
     }
+
+
+class ClosureHold:
+    """Keeps a confirmed closure going until the eyes are seen open for `open_s`.
+
+    The face model's blink detector restarts a closure on any frame it cannot trust: a single
+    noisy frame, or the head nodding past the EAR pitch gate, which is exactly what a sleeping
+    head does. Each restart sets the 8 s emergency count back to zero, so a real sleep never
+    reached the pull-over. Here the closure survives flicker and a nod; it ends when the eyes
+    are open again, the face is lost, or the head turns sideways (a mirror check is not sleep).
+    """
+
+    def __init__(self, open_s: float = 0.3) -> None:
+        self.open_s = open_s
+        self.closed = False
+        self.open_since: float | None = None
+
+    def update(self, now: float, face: bool, eye_state: str, eye_valid: bool, yawed: bool) -> bool:
+        if not face or (yawed and not eye_valid):
+            self.closed, self.open_since = False, None
+        elif eye_state == "closed":
+            self.closed, self.open_since = True, None
+        elif eye_state in ("open", "opening"):
+            self.open_since = now if self.open_since is None else self.open_since
+            if now - self.open_since >= self.open_s:
+                self.closed = False
+        else:  # closing, or unknown because the head nodded: keep what we had
+            self.open_since = None
+        return self.closed
 
 
 PATTERN_BGR = {
@@ -63,7 +93,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--camera-port", type=int, default=8080)
     p.add_argument("--break-after-s", type=float, default=2 * 3600.0)
     p.add_argument("--no-window", action="store_true", help="no webcam preview window")
+    p.add_argument("--log", help="per-frame CSV (eye state, head pose, closure, alert)")
     a = p.parse_args(argv)
+    if a.log:
+        a.log = os.path.abspath(a.log)
 
     os.chdir(PACKAGE_ROOT)  # the face code keeps models/ and profiles/ relative to models/face
     cfg = Config()
@@ -92,6 +125,16 @@ def main(argv: list[str] | None = None) -> None:
         )
         print("q / Esc quits, c recalibrates. Start the sim: --pi 127.0.0.1 --driver-keys")
         hud = None if a.no_window else Hud(w, h)
+        hold = ClosureHold()
+        log = None
+        if a.log:
+            log_file = open(a.log, "w", newline="", encoding="utf-8", buffering=1)  # noqa: SIM115
+            log = csv.writer(log_file)
+            log.writerow([
+                "t", "face", "eye_state", "eye_valid", "openness", "yaw_dev", "pitch_dev",
+                "state", "held_closed", "closure_ms", "pattern", "emergency",
+            ])  # fmt: skip
+            print(f"[log] {a.log}")
         last_ts, last_line, t0 = None, None, time.monotonic()
         while True:
             frame, ts = source.read()
@@ -101,12 +144,25 @@ def main(argv: list[str] | None = None) -> None:
             last_ts = ts
             res = pipeline.process(frame, ts)
             rep = res.report
-            pi.set_driver(
-                driver_changes(
-                    res.face_present, res.eye_state.value, rep.state.value if rep else None
-                )
+            yaw_dev = pitch_dev = None
+            if res.angles is not None:
+                yaw_dev = res.angles[0] - profile.yaw0
+                pitch_dev = res.angles[1] - profile.pitch0
+            yawed = yaw_dev is not None and abs(yaw_dev) > cfg.head.max_yaw_for_ear_deg
+            closed = hold.update(
+                ts, res.face_present, res.eye_state.value, res.eye_channel_valid, yawed
             )
+            state = rep.state.value if rep else None
+            pi.set_driver(driver_changes(res.face_present, closed, state))
             alert, camera, _ = pi.snapshot()
+            if log is not None:
+                log.writerow([
+                    f"{ts - t0:.3f}", int(res.face_present), res.eye_state.value,
+                    int(res.eye_channel_valid), _r(res.openness), _r(yaw_dev, 1),
+                    _r(pitch_dev, 1), state, int(closed),
+                    (camera.get("drowsiness") or {}).get("closure_ms"),
+                    alert["pattern"], alert.get("emergency") or "",
+                ])  # fmt: skip
             line = (alert["pattern"], alert.get("emergency"), tuple(alert["reasons"]))
             if line != last_line:
                 print(
@@ -139,6 +195,10 @@ def main(argv: list[str] | None = None) -> None:
                     profile = new
                     pipeline = FacePipeline(cfg, profile, width=w, height=h)
     cv2.destroyAllWindows()
+
+
+def _r(v: float | None, nd: int = 3) -> str:
+    return "" if v is None else f"{v:.{nd}f}"
 
 
 def face_run_calibration(source: Any, pipeline: Any, cfg: Any, name: str) -> Any:
