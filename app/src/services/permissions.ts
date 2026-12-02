@@ -4,7 +4,7 @@ import { PermissionsAndroid, Platform } from 'react-native';
 
 import { hasBlePermissions, requestBlePermissions } from '@/pi/ble/permissions';
 
-export type PermissionKey = 'location' | 'notifications' | 'sms' | 'camera' | 'bluetooth';
+export type PermissionKey = 'location' | 'notifications' | 'sms' | 'camera' | 'bluetooth' | 'microphone';
 export type PermissionState = 'granted' | 'denied' | 'undetermined' | 'unsupported';
 
 type AndroidPermission = (typeof PermissionsAndroid.PERMISSIONS)[keyof typeof PermissionsAndroid.PERMISSIONS];
@@ -43,5 +43,7 @@ export async function permission(key: PermissionKey, ask: boolean): Promise<Perm
     }
     case 'sms':
       return android((p) => [p.SEND_SMS, p.CALL_PHONE], ask);
+    case 'microphone':
+      return android((p) => [p.RECORD_AUDIO], ask);
   }
 }

@@ -2,10 +2,12 @@
  * Crash / SOS flow: log the incident, ask the Pi to save its clip, open the countdown, and when it
  * runs out send WhatsApp (relay) + SMS with a Google Maps link to every contact.
  * Android sends SMS without a tap (sahi-native); elsewhere it falls back to the composer.
- * No phone call / 123 dial — messaging only.
+ * Then, unless the setting is 'off', a 15 s window (cancellable) and a call on speakerphone to the
+ * first contact or the emergency number (the 24 Nov demo had dropped the call; restored 2 Dec).
  */
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
+import { Linking, Platform } from 'react-native';
 
 import SahiNative from '@modules/sahi-native';
 import { t } from '@/i18n';
@@ -18,11 +20,19 @@ import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 
 import { speak } from './alerts';
+import { callNumber } from './call-target';
 import { incidentClientId, incidentQueue } from './incident-delivery';
 import { startSosChannels, type ContactChannelState } from './sos-channels';
 import { currentTripId } from './trips';
 
 export const SOS_NOTIFICATION_ID = 2001;
+export const STAGE_TWO_DELAY_MS = 15_000;
+
+const skippedCalls = new Set<number>();
+/** "Cancel call" on the result screen: the messages stand, only the call is dropped. */
+export function cancelCall(id: number): void {
+  skippedCalls.add(id);
+}
 
 /** ~20 Hz |a| in g, enough to draw the impact. */
 function downsample(motion: MotionSample[]): [number, number][] {
@@ -93,16 +103,20 @@ async function bestLocation(): Promise<{ lat: number; lon: number } | null> {
   return known;
 }
 
+export type CallProgressState = 'none' | 'waiting' | 'starting' | 'calling' | 'failed' | 'cancelled';
+
 export type SosProgressInfo = {
   sent?: number;
+  number?: string;
+  callState?: CallProgressState;
   contacts?: ContactChannelState[];
   /** Demo mode: nothing real was sent. */
   demo?: boolean;
 };
 
-export type SosProgress = (step: 'sms' | 'done', info: SosProgressInfo) => void;
+export type SosProgress = (step: 'sms' | 'waiting' | 'call' | 'done', info: SosProgressInfo) => void;
 
-/** Countdown expired (or "Send now"): parallel WhatsApp relay + link-free SMS. No phone call. */
+/** Countdown expired (or "Send now"): parallel WhatsApp relay + link-free SMS, then the call. */
 export async function runEmergency(id: number, onProgress: SosProgress): Promise<void> {
   const { contacts } = useSecure.getState();
   const incident = db.getIncident(id);
@@ -145,9 +159,37 @@ export async function runEmergency(id: number, onProgress: SosProgress): Promise
     return;
   }
 
-  db.saveIncident(id, { outcome: latestSent > 0 ? 'sent' : 'failed' });
+  const { callTarget, emergencyNumber } = useSettings.getState();
+  const number = callNumber(callTarget, contacts, emergencyNumber);
+  let callState: CallProgressState = 'none';
+  if (number) {
+    onProgress('waiting', { number, callState: 'waiting', sent: latestSent, contacts: latestContacts });
+    await new Promise<void>((resolve) => setTimeout(resolve, STAGE_TWO_DELAY_MS));
+    if (db.getIncident(id)?.outcome === 'cancelled') return;
+    if (skippedCalls.has(id)) callState = 'cancelled';
+    else {
+      // Real state: "starting" before the dial returns, then "calling" or "failed".
+      onProgress('call', { number, callState: 'starting', sent: latestSent, contacts: latestContacts });
+      callState = (await dial(number)) ? 'calling' : 'failed';
+      if (callState === 'calling') db.saveIncident(id, { called: number });
+    }
+  }
+  db.saveIncident(id, { outcome: latestSent > 0 || callState === 'calling' ? 'sent' : 'failed' });
   SahiNative?.cancel(SOS_NOTIFICATION_ID);
-  onProgress('done', { sent: latestSent, contacts: latestContacts });
+  onProgress('done', { sent: latestSent, contacts: latestContacts, ...(number ? { number, callState } : {}) });
+}
+
+/** Android: a real call on speakerphone without a tap. Elsewhere the dialer opens (needs a tap). */
+async function dial(number: string): Promise<boolean> {
+  if (SahiNative && Platform.OS === 'android') {
+    try {
+      await SahiNative.call(number, true);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return Linking.openURL(`tel:${number}`).then(() => true, () => false);
 }
 
 export function announceCountdown(seconds: number): void {

@@ -99,6 +99,7 @@ archived in [[Coordination Board 2026-11]].
 | D48 | 2 Dec | Driver-cam panel in the CARLA window (Pi / webcam / fake Pi stream, Calibrate and Reset) | User: "put the stream on CARLA … creative" | [[CARLA Simulator Build Record]] §16.4 |
 | D49 | 2 Dec | Sim dash cam: 15 s before + 5 s after a hard crash (or V) to `D:\RTDMS-dashcam`, MJPEG AVI written with the stdlib | User: "buffer the last 15 seconds … save it on D drive"; no OpenCV in the sim venv | [[CARLA Simulator Build Record]] §16.6 |
 | D50 | 2 Dec | Distraction `hybrid.py`: an empty eye / upper-body crop is skipped (unknown), not passed to `cv2.resize` | It killed the Pi's vision thread; the camera stayed dead with the service `active` | [[CARLA Simulator Build Record]] §16.5 |
+| D51 | 2 Dec | **Crash alarm** on the phone (crash / unresponsive countdowns): siren on the alarm stream at full volume, torch strobe, over the lock screen, spoken "Are you OK?" + on-device voice answer (short answers only; "اه" never counts); the **speakerphone call** after the messages is back (first contact by default, 123 or off), 15 s cancellable window | User picked "crash alarm batch" from the improvement list for the new Android phone; the call had been dropped only for the 24 Nov demo | `app/docs/ARCHITECTURE.md`, [[Mobile App]] |
 
 ## Evidence collected
 

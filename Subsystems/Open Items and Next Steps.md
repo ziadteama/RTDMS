@@ -42,6 +42,7 @@ Built 2026-11-30 overnight (all 6 phases, 12/12 headless scenarios pass). Branch
 | Run against the real Pi (`--pi <ip>`), camera + buzzer + watch | **camera done 2 Dec** (driver-cam panel, crash → `max`); buzzer and watch open |
 | Crash SOS end to end: sim crash → Pi `emergency: "crash"` → app countdown → WhatsApp + SMS | built and unit-tested (contract 1.6); needs the new app JS on the phone and a BLE link |
 | Pi vision thread can die while the service stays `active` (empty eye crop, fixed 2 Dec); make a dead thread end the process so systemd restarts it | open |
+| Phone crash alarm + speakerphone call (branch `app/crash-alarm`): compile in an EAS build, install on the new Android phone, test siren in silent mode, strobe, lock screen (Android 14+ grant), voice "I'm OK" in English and Arabic, call on speaker | built and unit-tested; **Kotlin not compiled** (no local Android SDK, not logged in to EAS) |
 | Volunteer sessions (protocol in `sim/README.md`), then calibrate the vehicle thresholds | open |
 | Fusion gap: eyes shut, then face lost **before** the 8 s trigger → no alarm at all | finding, needs a fusion decision |
 | Face model: looking down (e.g. at a keyboard) reads as eyes closed; seen in webcam mode | finding; check on the Pi camera |

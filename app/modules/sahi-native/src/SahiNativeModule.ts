@@ -5,7 +5,21 @@ import type { NotifyChannel, SahiNativeModuleEvents } from './SahiNative.types';
 declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   hasTelephony(): boolean;
   sendSms(numbers: string[], text: string): Promise<number>;
-  call(number: string): Promise<void>;
+  /** Places the call (CALL_PHONE); `speaker` starts it on speakerphone. */
+  call(number: string, speaker: boolean): Promise<void>;
+  /** Siren at full alarm volume (sounds in silent mode), torch strobe, shown over the lock screen. */
+  startCrashAlarm(): void;
+  /** Pauses / resumes only the siren (the voice check needs quiet). */
+  setSiren(on: boolean): void;
+  /** Stops everything and puts the alarm volume back. */
+  stopCrashAlarm(): void;
+  /** Speaks on the alarm stream; resolves when done. */
+  sayAlarm(text: string): Promise<void>;
+  /** Listens (on-device where possible); resolves with what was heard, best first; [] = nothing. */
+  listenForOk(timeoutMs: number): Promise<string[]>;
+  /** Android 14+: may the app show over the lock screen (full-screen intent)? */
+  canUseFullScreen(): boolean;
+  openFullScreenSettings(): void;
   notify(id: number, channel: NotifyChannel, title: string, body: string, url: string | null): void;
   cancel(id: number): void;
   startMotion(hz: number): void;
