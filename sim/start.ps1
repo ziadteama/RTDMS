@@ -7,6 +7,7 @@
   .\sim\start.ps1 -Weather ClearSunset     # also: HardRainNight, WetCloudyNoon, ClearNight ...
   .\sim\start.ps1 -Quality Low -Windowed   # lighter, for a hot laptop
   .\sim\start.ps1 -FakePi                  # no webcam: F-keys play the driver
+  .\sim\start.ps1 -Pi 100.113.107.122      # the real Pi: its camera watches you, crashes reach the phone
   .\sim\start.ps1 -Stop                    # close everything
 #>
 param(
@@ -15,6 +16,7 @@ param(
     [string]$Weather = 'ClearNoon',
     [switch]$Windowed,
     [switch]$FakePi,
+    [string]$Pi,
     [switch]$Stop
 )
 
@@ -41,7 +43,10 @@ Start-Process $carla -ArgumentList '-RenderOffScreen', '-prefernvidia', "-qualit
 "CARLA starting ($Quality)..."
 
 $simArgs = @('-m', 'rtdms_sim.app', '--traffic', "$Traffic")
-if ($FakePi) {
+if ($Pi) {
+    $simArgs += '--pi', $Pi
+    "real Pi at $Pi"
+} elseif ($FakePi) {
     $simArgs += '--fake-pi'
 } else {
     New-Item -ItemType Directory -Force "$repo\sim\sessions" | Out-Null
