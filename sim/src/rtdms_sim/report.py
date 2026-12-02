@@ -102,6 +102,7 @@ def vehicle_table(runs: list[dict[str, Any]]) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
+    sys.stdout.reconfigure(encoding="utf-8")  # arrows in the table; Windows redirects are cp1252
     args = argv if argv is not None else sys.argv[1:]
     folder = Path(args[0] if args else "results/runs")
     runs = [json.loads(p.read_text("utf-8")) for p in sorted(folder.glob("*.json"))]

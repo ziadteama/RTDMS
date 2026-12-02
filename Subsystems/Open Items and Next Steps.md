@@ -42,6 +42,7 @@ Built 2026-11-30 overnight (all 6 phases, 12/12 headless scenarios pass). Branch
 | First run against the real Pi (`--pi <ip>`), camera + buzzer + watch | open |
 | Volunteer sessions (protocol in `sim/README.md`), then calibrate the vehicle thresholds | open |
 | Fusion gap: eyes shut, then face lost **before** the 8 s trigger → no alarm at all | finding, needs a fusion decision |
+| Face model: looking down (e.g. at a keyboard) reads as eyes closed; seen in webcam mode | finding; check on the Pi camera |
 
 ## Hardware work (needs the Pi, the phone or a car)
 

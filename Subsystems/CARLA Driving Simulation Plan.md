@@ -45,7 +45,7 @@ Merge `fusion/vehicle-signal` first, then `sim/carla-sim`.
 
 | Phase | State | Evidence |
 |---|---|---|
-| 0 Drive with the pad | done; **not yet driven with a real PlayStation pad** | 30 fps at 1280×720; input-shaping tests |
+| 0 Drive with the pad | done; **not yet driven with a real PlayStation pad** (keyboard used so far) | 30 fps at 1280×720 Low; ~29 fps at 1920×1080 Epic full screen with 40 cars; input-shaping tests |
 | 1 Bridge to the Pi | done | fake Pi runs the real fusion code; real `rtdms_pi` runtime ↔ sim bridge checked over local HTTP |
 | 2 Car reacts, pull-over, takeover | done | 12/12 CARLA scenarios pass; every emergency stops in the rightmost lane, no collisions |
 | 3 Driving-behaviour metrics | done | alert vs weaving separate clearly (reversal ratio 1.05 vs 3.6–5.9) |
@@ -56,26 +56,39 @@ Merge `fusion/vehicle-signal` first, then `sim/carla-sim`.
 **Webcam mode (2026-12-01):** `rtdms_sim.webcam_pi` runs the real face model on the laptop
 webcam and feeds the real fusion code on the Pi's ports, so the sim can be driven by real eyes
 before the Pi camera is mounted (face venv `D:\CARLA\face-venv`; 30 fps, ~5 ms per frame on the
-laptop). The phone stays on the F-keys. Checked: camera → face model → `/alert` and `/status`;
-not yet a full drive with CARLA and a real eye closure.
+laptop). The phone stays on the F-keys. **Driven 2026-12-01 with real eye closures** (keyboard,
+no pad): a real 8 s closure reached `max` and, after decision 5, the pull-over. Two fixes came out
+of it: a confirmed closure now survives blink flicker and a head nod until the eyes are open
+0.3 s (`ClosureHold` in `webcam_pi.py`; before, a nod reset the 8 s count), and the car pulls
+over at `max` (decision 5). Each webcam session logs per frame to `sim/sessions/webcam_*.csv`.
+
+**Realism launcher (2026-12-02):** `sim/start.ps1` starts everything in one command: CARLA at
+**Epic** quality rendering off screen (the GPU only draws the driver's view), the webcam Pi, and
+the driving window **full screen** (`--fullscreen`, desktop resolution), clear noon, 40 cars.
+Measured ~29 fps at 1920×1080 on the RTX 4060 laptop (3.6 GB VRAM). Town04's default weather
+looks grey and foggy at Epic, so ClearNoon is the default. Options: `-Weather`, `-Traffic`,
+`-Quality Low -Windowed` (hot laptop), `-FakePi`, `-Stop`. Still game-like: the cockpit view
+shows a lot of dashboard, there is no engine or road sound, and Town04 is the only map installed.
 
 **Not done, needs people and hardware:** driving with the real Pi, camera, watch and pad; the
 volunteer sessions (protocol in `sim/README.md`); calibrating the vehicle thresholds on them.
 
 ### Results (headless runner, scripted driver at 100 km/h)
 
-| Scenario | Alerts | Car | Emergency → stopped |
+| Scenario | Alerts | Car | Unresponsive (`max`) → stopped |
 |---|---|---|---|
-| unresponsive (no watch) | repeated 11.5 s, max 18 s, emergency 38 s | holds lane 18 s, pulls over 38 s | **23.6 s**, rightmost lane, +0.44 m |
-| unresponsive (watch worn) | emergency 28 s | pulls over 28 s | **19.1 s** |
-| unresponsive in traffic | same | waits for gaps (right lane blocked 11.9 s) | **30.1 s** |
-| night, heavy rain | same | same | 23.6 s |
-| recover | max 18 s | holds lane, driver takes over | — |
+| unresponsive (no watch) | repeated 11.5 s, max 18 s, emergency 38 s | pulls over 18 s, stopped 39.3 s | **21.3 s**, rightmost lane, +0.65 m |
+| unresponsive (watch worn) | emergency 28 s (SOS sooner) | same | 21.3 s |
+| unresponsive in traffic | same | waits for gaps (right lane blocked 1.3 s) | **22.6 s** |
+| night, heavy rain | same | same | 21.3 s |
+| recover | max 18 s | pull-over starts, driver takes over | — |
 | weaving (camera says alert) | repeated at 209 s (9 s after weaving starts) | 80 km/h + lane-keep assist, no crash | — |
 | weaving + drowsy eyes | repeated 209 s → continuous 230 s | 60 km/h + lane-keep assist | — |
 | baseline (alert driving, 300 s) | none | — | — |
 
-Full table: `sim/results/scenario_results.md`.
+Since decision 5 (2026-12-01) the clock runs from `max`; before, the car waited for
+`emergency` and stopped ~62 s into the run instead of ~39 s. Full table:
+`sim/results/scenario_results.md`.
 
 ### Decisions made while building (Claude, user asleep; review)
 
@@ -109,6 +122,9 @@ Full table: `sim/results/scenario_results.md`.
   eyes shut; WAITING needs 8 s. That 6.5 s gap is why lane-keep assist matters.
 - Town04 has real `Shoulder` lanes (decision 2 kept the rightmost lane anyway) and on/off-ramp
   junctions where CARLA snaps to ramp connectors; the lane tracker handles it.
+- **Looking down reads as eyes closed** (webcam, 2026-12-01): glancing at the keyboard lowers
+  the lids enough for the face model to call them closed, and the pitch guard (25°) does not
+  catch a glance. With a pad there is no reason to look down; on the Pi it is worth a check.
 - CARLA's Tesla steers only 70–80 % of the commanded angle at highway speed (steering curve);
   the car's own driving compensates.
 
@@ -348,7 +364,7 @@ Each phase ends in something you can show and a test that proves it.
 
 | Risk | Mitigation |
 |---|---|
-| CARLA plus the camera stream plus the Pi on one laptop/hotspot stutters | CARLA at Low quality (`-quality-level=Low`), sync mode at 30 Hz, the Pi does all the vision |
+| CARLA plus the camera stream plus the Pi on one laptop/hotspot stutters | sync mode at 30 Hz, the Pi does all the vision; Epic + full screen holds ~29 fps at 1080p, and `start.ps1 -Quality Low -Windowed` is the fallback |
 | The gamepad makes SDLP noisy | per-driver baseline (C6), smoothing in `controller.py`, report the input device |
 | People drive worse in a sim than in a car | say so in the report; use the sim to show the *reaction chain* and *relative* changes, not absolute road accuracy |
 | Pull-over cuts into traffic | E4 right-lane check before moving; tests with traffic on |

@@ -203,12 +203,15 @@ new model must follow (including **ownership zones for parallel work**).
   [Subsystems/WhatsApp SOS Relay.md](Subsystems/WhatsApp%20SOS%20Relay.md).
 - `sim/` — **CARLA driving simulator** on the laptop (CARLA 0.9.16 at `D:\CARLA`, venv
   `D:\CARLA\venv`): the driver drives with a PlayStation pad while the real hardware watches.
-  The car reacts to the Pi's `/alert` (speed caps + lane-keep assist, holds the lane when the
-  driver stops responding, pulls over into the rightmost lane and stops on EMERGENCY); driving
+  The car reacts to the Pi's `/alert` (speed caps + lane-keep assist; when the driver stops
+  responding, eyes shut 8 s, it pulls over into the rightmost lane and stops; the SOS waits for
+  EMERGENCY); driving
   behaviour (SDLP, steering reversals, line crossings) goes back to fusion via `POST /vehicle`.
   **All 6 phases built** (branch `sim/carla-sim`, merges `fusion/vehicle-signal`); 12/12 headless
   CARLA scenarios pass; not yet run with the real Pi / camera / pad. `--fake-pi` runs the real
-  fusion code without hardware. Run with `python -m rtdms_sim.app`, not an `.exe` (App Control).
+  fusion code without hardware; webcam mode (`rtdms_sim.webcam_pi`, venv `D:\CARLAace-venv`)
+  runs the real face model on the laptop webcam. `sim/start.ps1` starts it all (Epic, full
+  screen). Run with `python -m rtdms_sim.app`, not an `.exe` (App Control).
   Plan, decisions, results: [Subsystems/CARLA Driving Simulation Plan.md](Subsystems/CARLA%20Driving%20Simulation%20Plan.md).
 - `contracts/` — `pi-link/` (phone↔Pi GATT layout, JSON Schemas, fixtures, `validate.py`) and
   `sos-relay/` (app↔relay API). Coordinator-owned; change only through a CR on the coordination board.

@@ -2,8 +2,8 @@
 
 You drive a CARLA car with a PlayStation pad while the real RTDMS hardware watches you. The Pi's
 fusion decision drives the car: speed limits and lane-keep assist on drowsiness or phone use;
-the car holds its lane when you stop responding; on an emergency it pulls over into the rightmost
-lane and stops. Your own driving (lane wobble, steering) is measured and sent back to the Pi as a
+when you stop responding (eyes shut 8 s) it pulls over into the rightmost lane and stops, and the
+SOS goes out on the emergency. Your own driving (lane wobble, steering) is measured and sent back to the Pi as a
 third input to fusion.
 
 Plan, options, decisions and results: `Subsystems/CARLA Driving Simulation Plan.md`.
@@ -48,7 +48,7 @@ Start-Process D:\CARLA\CARLA_0.9.16\CarlaUE4.exe -ArgumentList '-windowed','-Res
 `--pi` reads the runtime `:8090/alert` and the camera `:8080/status` (the live-demo ports) and
 posts driving reports to `:8090/vehicle`. Other options: `--traffic 40`, `--weather ClearNight`
 (also `HardRainNight`, `WetCloudyNoon`, ...), `--log` (per-tick CSV in `sim/sessions/`),
-`--record <abs path>` (CARLA replay file), `--map`, `--res 1920x1080`, `--no-vehicle`,
+`--record <abs path>` (CARLA replay file), `--map`, `--res 1920x1080`, `--fullscreen`, `--no-vehicle`,
 `--break-after-s 60` (fake Pi break reminder after 60 s). The CARLA server window only
 spectates; you drive in the `RTDMS driving sim` window.
 
@@ -176,5 +176,6 @@ Unit tests cover the pure modules and need no CARLA server; the runner is the CA
   position needs a road-facing camera.
 - Vehicle thresholds in fusion are stubs derived from the scripted driver; calibrate them on the
   volunteer sessions.
+- Looking down at the keyboard can read as eyes closed in webcam mode.
 - Not yet run with the real Pi, camera, watch or pad: everything above was checked against the
   fake Pi (real fusion code) and the real `rtdms_pi` runtime over local HTTP.
