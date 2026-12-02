@@ -18,6 +18,10 @@ code_path: sim
 
 ↑ [[Home]] | [[CARLA Driving Simulation Plan]] | [[Open Items and Next Steps]] | [[Pi Runtime]]
 
+Related: [[Face Subsystem]] (the face model the webcam runs) · [[Physiology New Approach]] (the
+watch's "I'm OK" and the 10 s / 20 s emergency wait) · [[WhatsApp SOS Relay]] and [[Mobile App]]
+(the SOS that `emergency` triggers) · decisions D36-D46 in [[Project Log 2026-11]].
+
 This note records how the driving simulator was built, from the first idea to the version
 running today, in the order it happened. It gives every request, decision, problem, fix and
 number, and the commit each piece landed in.
