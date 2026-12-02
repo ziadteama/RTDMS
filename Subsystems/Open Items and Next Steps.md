@@ -30,7 +30,7 @@ Handoff for the next agent: [[Handoff 2026-11-23 Demo]].
 | App clean-ups: Diagnostics "Texting" row, "(EAR)" label, demo-mode texting phase | optional |
 | `deploy.sh` fails silently from Git Bash on Windows | fix or document |
 
-## CARLA simulator — detail in [[CARLA Driving Simulation Plan]]
+## CARLA simulator — detail in [[CARLA Driving Simulation Plan]], history in [[CARLA Simulator Build Record]]
 
 Built 2026-11-30 overnight (all 6 phases, 12/12 headless scenarios pass). Branches
 `fusion/vehicle-signal` then `sim/carla-sim`, local only.

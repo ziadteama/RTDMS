@@ -11,13 +11,16 @@ aliases:
   - driver-in-the-loop sim
   - pull-over sim
 status: implemented (real-hardware test pending)
-updated: 2026-11-30
+updated: 2026-12-02
 code_path: sim
 ---
 
 # CARLA Driving Simulation Plan
 
 ↑ [[Home]] | [[Pi Runtime]] | [[Open Items and Next Steps]] | rules: [[Orchestration Playbook]]
+
+> [!info] The full start-to-finish story (every request, decision, bug, fix and number) is in
+> [[CARLA Simulator Build Record]].
 
 **Idea.** A driver sits at a desk and drives a CARLA car with a **game controller**. The real
 hardware watches them: Pi camera, Garmin watch, buzzer. The Pi's fusion decision goes to the

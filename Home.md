@@ -42,6 +42,8 @@ Project 2 (the build phase this repo is for).
 - [[Competitor App Study]] — dashcam, fleet/driver-monitoring and crash-detection apps studied for Sahi: patterns to copy, mistakes to avoid, gaps · **research (web only, no hands-on teardown yet)**
 - [[WhatsApp SOS Relay]] — crash SOS over WhatsApp (unofficial lib) + link-free SMS backup · `relay/` · **verified end to end with real messages**
 - [[Pi Runtime]] — the Pi-side runtime (`pi/`): fusion loop, buzzer, BLE phone service, incidents, hotspot · **built, Docker-verified only, not run on the Pi**
+- [[CARLA Driving Simulation Plan]] — driver-in-the-loop CARLA sim: the car reacts to fusion, pulls over when the driver stops responding; driving behaviour feeds fusion · `sim/` · **built, 12/12 scenarios, webcam-tested; real Pi / pad pending**
+- [[CARLA Simulator Build Record]] — the sim's build, start to finish (30 Nov – 2 Dec 2026): every request, decision, problem, fix and number
 - [[Phone-Pi Link]] — Sahi app ↔ Pi transport: research, dashcam reference pattern, recommended BLE + Wi-Fi hybrid, bench-spike plan · **proposed, nothing measured**
 
 > [!warning] Working principle

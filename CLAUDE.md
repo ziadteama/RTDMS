@@ -213,6 +213,7 @@ new model must follow (including **ownership zones for parallel work**).
   runs the real face model on the laptop webcam. `sim/start.ps1` starts it all (Epic, full
   screen). Run with `python -m rtdms_sim.app`, not an `.exe` (App Control).
   Plan, decisions, results: [Subsystems/CARLA Driving Simulation Plan.md](Subsystems/CARLA%20Driving%20Simulation%20Plan.md).
+  Full build history: [Subsystems/CARLA Simulator Build Record.md](Subsystems/CARLA%20Simulator%20Build%20Record.md).
 - `contracts/` — `pi-link/` (phone↔Pi GATT layout, JSON Schemas, fixtures, `validate.py`) and
   `sos-relay/` (app↔relay API). Coordinator-owned; change only through a CR on the coordination board.
 - Where things stand and what is next: [Subsystems/Open Items and Next Steps.md](Subsystems/Open%20Items%20and%20Next%20Steps.md);
