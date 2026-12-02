@@ -16,7 +16,7 @@ EXPECTED = {  # what each scenario must show (checked, printed as PASS / FAIL)
     "distracted": "short beep, driver drives",
     "drowsy": "repeated: 80 km/h cap + lane-keep assist",
     "phone": "continuous: 60 km/h cap + lane-keep assist",
-    "recover": "WAITING, then the driver takes the car back",
+    "recover": "pull-over starts, then the driver takes the car back",
     "unresponsive": "stops in the rightmost lane",
     "unresponsive_watch": "stops in the rightmost lane, sooner (watch)",
     "slump": "stops in the rightmost lane",
@@ -39,7 +39,7 @@ def check(name: str, s: dict[str, Any]) -> bool:
     elif name == "phone":
         ok &= "continuous" in alerts and "speed limited" in modes
     elif name == "recover":
-        ok &= "holding lane" in modes and s["final_mode"] == "normal"
+        ok &= "pulling over" in modes and s["final_mode"] == "normal"
     elif name.startswith(("unresponsive", "slump")):
         ok &= s["final_mode"] == "stopped" and s["final_lanes_to_right"] == 0
         if name == "unresponsive_traffic":
@@ -59,13 +59,13 @@ def fmt_onsets(d: dict[str, float]) -> str:
 
 def table(runs: list[dict[str, Any]]) -> str:
     lines = [
-        "| Scenario | Expected | Alerts (s) | Car (s) | Emergency → stopped | Final lane | "
+        "| Scenario | Expected | Alerts (s) | Car (s) | Unresponsive → stopped | Final lane | "
         "Right lane blocked | Collisions | Result |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in runs:
         s, name = r["summary"], r["scenario"]
-        stop = s["time_emergency_to_stopped_s"]
+        stop = s.get("time_unresponsive_to_stopped_s")
         lane = (
             f"rightmost, {s['final_offset_from_lane_centre_m']:+.2f} m"
             if s["final_lanes_to_right"] == 0

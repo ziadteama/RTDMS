@@ -1,0 +1,62 @@
+<#
+.SYNOPSIS
+  Starts the whole sim: the CARLA server, the webcam Pi (or the fake Pi) and the driving window.
+
+.EXAMPLE
+  .\sim\start.ps1                          # Epic quality, full screen, clear noon, 40 cars, webcam
+  .\sim\start.ps1 -Weather ClearSunset     # also: HardRainNight, WetCloudyNoon, ClearNight ...
+  .\sim\start.ps1 -Quality Low -Windowed   # lighter, for a hot laptop
+  .\sim\start.ps1 -FakePi                  # no webcam: F-keys play the driver
+  .\sim\start.ps1 -Stop                    # close everything
+#>
+param(
+    [ValidateSet('Low', 'Epic')][string]$Quality = 'Epic',
+    [int]$Traffic = 40,
+    [string]$Weather = 'ClearNoon',
+    [switch]$Windowed,
+    [switch]$FakePi,
+    [switch]$Stop
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$carla = 'D:\CARLA\CARLA_0.9.16\CarlaUE4.exe'
+$simPy = 'D:\CARLA\venv\Scripts\python.exe'
+$facePy = 'D:\CARLA\face-venv\Scripts\python.exe'
+
+function Stop-Sim {
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+        Where-Object { $_.CommandLine -match 'rtdms_sim\.(app|webcam_pi)' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-Process | Where-Object { $_.ProcessName -match '^CarlaUE4' } |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
+if ($Stop) { Stop-Sim; 'stopped'; return }
+Stop-Sim  # one session at a time: the ports and the CARLA world are shared
+Start-Sleep 2
+
+# The CARLA server only spectates, so it renders off screen: the GPU goes to the driving view.
+Start-Process $carla -ArgumentList '-RenderOffScreen', '-prefernvidia', "-quality-level=$Quality"
+"CARLA starting ($Quality)..."
+
+$simArgs = @('-m', 'rtdms_sim.app', '--traffic', "$Traffic")
+if ($FakePi) {
+    $simArgs += '--fake-pi'
+} else {
+    New-Item -ItemType Directory -Force "$repo\sim\sessions" | Out-Null
+    $log = "$repo\sim\sessions\webcam_$(Get-Date -Format yyyyMMdd_HHmmss).csv"
+    Start-Process $facePy -ArgumentList '-m', 'rtdms_sim.webcam_pi', '--log', $log -WorkingDirectory $repo
+    $simArgs += '--pi', '127.0.0.1', '--driver-keys'
+    "webcam Pi starting (log $log)"
+}
+if ($Weather) { $simArgs += '--weather', $Weather }
+if ($Windowed) { $simArgs += '--res', '1600x900' } else { $simArgs += '--fullscreen' }
+
+for ($i = 0; $i -lt 90; $i++) {  # wait for the server's RPC port
+    if (Test-NetConnection 127.0.0.1 -Port 2000 -InformationLevel Quiet -WarningAction SilentlyContinue) { break }
+    Start-Sleep 2
+}
+Start-Sleep 10  # the port opens before the world is ready
+Start-Process $simPy -ArgumentList $simArgs -WorkingDirectory "$repo\sim"
+"driving window starting: $($simArgs -join ' ')"

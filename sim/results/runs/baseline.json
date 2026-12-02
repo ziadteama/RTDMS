@@ -29,6 +29,7 @@
     "distance_m": 274.1,
     "collisions": [],
     "max_abs_lane_offset_awake_m": 0.71,
+    "time_unresponsive_to_stopped_s": null,
     "time_emergency_to_stopped_s": null,
     "vehicle": {
       "before_weave": {

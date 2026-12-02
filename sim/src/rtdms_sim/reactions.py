@@ -4,9 +4,14 @@ Reaction ladder (plan note, "Reaction ladder"):
   none / short_beep      -> NORMAL     driver drives
   repeated               -> CAPPED     speed limited to 80 km/h + lane-keep assist
   continuous             -> CAPPED     speed limited to 60 km/h + lane-keep assist
-  max (no emergency)     -> WAITING    car holds its lane, slows to 50 km/h, hazards on
-  max + emergency        -> PULLOVER   car moves to the rightmost lane and stops
+  max (eyes shut 8 s)    -> PULLOVER   car moves to the rightmost lane and stops, hazards on
+                                       (the SOS still waits for fusion's EMERGENCY, 10-20 s later)
   pull-over finished     -> STOPPED    park brake, hazards, doors unlocked
+
+With `pull_over_on_max=False` (the first ladder) MAX only holds the lane (WAITING: 50 km/h,
+hazards) and the pull-over waits for EMERGENCY. Changed on 2026-12-01 at the user's request: a
+driver who does not respond should be brought to a stop at once, not driven on for 20 s more.
+Pulling over is reversible (steer with the eyes open); the SOS call is what needs the wait.
 
 Rules:
 - An offline or missing DMS never *starts* an action ("never act on old data").
@@ -48,6 +53,7 @@ class ReactionConfig:
         default_factory=lambda: {"repeated": 80.0, "continuous": 60.0}
     )
     waiting_speed_kmh: float = 50.0
+    pull_over_on_max: bool = True  # False: MAX holds the lane, EMERGENCY starts the pull-over
     takeover_steer: float = 0.3  # |stick| after the deadzone
     takeover_hold_s: float = 0.4
 
@@ -100,7 +106,7 @@ class ReactionMachine:
         elif self.mode is Mode.WAITING:
             pass  # only a takeover or the escalation above ends it
         elif online and pi is not None and pi.rank == 4 and not latched:
-            self.mode = Mode.WAITING
+            self.mode = Mode.PULLOVER if cfg.pull_over_on_max else Mode.WAITING
         elif online and pi is not None and pi.pattern in cfg.caps_kmh:
             self.mode = Mode.CAPPED
         else:

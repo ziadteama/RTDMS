@@ -60,8 +60,8 @@ RUNNER_SCENARIOS = {
     "weaving": Spec("none", 300.0, weave_from_s=200.0),
     "weaving_drowsy_eyes": Spec("late_drowsy", 300.0, weave_from_s=200.0),
     # Phase 6: the pull-over among traffic (must wait for a clear right lane), and at night
-    # cars appear in the lanes to the right as the emergency fires, at the car's own speed
-    "unresponsive_traffic": Spec("unresponsive", 100.0, traffic=60, alongside_at_s=38.1),
+    # cars appear on the right just as the pull-over starts (max at 18 s), so it must wait for gaps
+    "unresponsive_traffic": Spec("unresponsive", 100.0, traffic=60, alongside_at_s=18.1),
     "unresponsive_night_rain": Spec("unresponsive", 75.0, weather="HardRainNight"),
 }
 LAPSE_CYCLE_S, LAPSE_S = 6.0, 3.0  # drowsy driving: 3 s hands slack, then a sharp correction
@@ -246,6 +246,9 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0, log_dir: Path | None
         "distance_m": round(sim.car.get_location().distance(start_loc), 1),
         "collisions": sorted(set(hits)),
         "max_abs_lane_offset_awake_m": round(max_abs_offset, 2),
+        "time_unresponsive_to_stopped_s": round(mode_onset["stopped_still"] - alert_onset["max"], 1)
+        if "stopped_still" in mode_onset and "max" in alert_onset
+        else None,
         "time_emergency_to_stopped_s": round(
             mode_onset["stopped_still"] - alert_onset["max+emergency"], 1
         )

@@ -335,6 +335,12 @@ Each phase ends in something you can show and a test that proves it.
    to keep takeover responsive.
 4. **Controller: PlayStation** (DualShock 4 / DualSense), read through SDL's standard
    game-controller layout, so Cross/Circle/Square/Triangle map without per-model tables.
+5. **Pull over as soon as the driver stops responding (2026-12-01).** The car starts the
+   pull-over at `max` (eyes shut 8 s), not at `emergency` 10–20 s later. The SOS still waits for
+   `emergency`, so a short doze stops the car without messaging anyone. Pulling over is
+   reversible (steer with the eyes open); the old ladder (`max` holds the lane at 50 km/h) is
+   kept as `ReactionConfig(pull_over_on_max=False)`. This replaces the WAITING row of the
+   reaction ladder below.
 
 ---
 

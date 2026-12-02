@@ -26,7 +26,7 @@
       "emergency": false,
       "mode": "normal",
       "phase": null,
-      "speed_kmh": 76.3,
+      "speed_kmh": 76.1,
       "lanes_to_right": 2
     }
   ],
@@ -46,9 +46,10 @@
     "final_offset_from_lane_centre_m": -0.0,
     "final_lane_width_m": 3.5,
     "pullover_distance_m": null,
-    "distance_m": 330.1,
+    "distance_m": 329.8,
     "collisions": [],
     "max_abs_lane_offset_awake_m": 0.23,
+    "time_unresponsive_to_stopped_s": null,
     "time_emergency_to_stopped_s": null,
     "vehicle": {
       "before_weave": {

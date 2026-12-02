@@ -22,7 +22,16 @@ D:\CARLA\venv\Scripts\python.exe -m pip install -e fusion -e "sim[dev]"
 
 ## Run
 
-Start the CARLA server, then the sim. Use `python -m`: Windows App Control blocks venv `.exe`
+One command starts everything (CARLA off screen at Epic quality, the webcam Pi, the driving
+window full screen, clear noon, 40 cars); about 29 fps at 1920×1080 on the RTX 4060 laptop:
+
+```powershell
+.\sim\start.ps1                            # -Weather HardRainNight, -Traffic 80, -FakePi
+.\sim\start.ps1 -Quality Low -Windowed     # lighter, for a hot laptop
+.\sim\start.ps1 -Stop                      # close everything
+```
+
+By hand: start the CARLA server, then the sim. Use `python -m`: Windows App Control blocks venv `.exe`
 launchers.
 
 ```powershell
@@ -95,8 +104,8 @@ sim's keys; your real eyes override F1 / F4 / F5 / F6. `--camera-index 1` picks 
 | none / short beep | nothing (banner only) |
 | repeated (drowsy, or weaving) | 80 km/h limit + lane-keep assist when your hands are off |
 | continuous (phone, or drowsy + weaving) | 60 km/h limit + lane-keep assist |
-| max, no emergency (eyes shut 8 s) | car holds the lane, slows to 50 km/h, hazards on |
-| max + emergency (no response) | signal, change lanes right (waits for gaps, yields to traffic), move to the lane edge, stop at 2 m/s², park brake |
+| max (eyes shut 8 s: not responding) | pulls over at once: signal, change lanes right (waits for gaps, yields to traffic), move to the lane edge, stop at 2 m/s², park brake, hazards |
+| max + emergency (10 s more with the watch, 20 s without) | the SOS goes out; the car is already stopping or stopped |
 
 Take the car back: **steer firmly (stick past ~38 %) for 0.4 s with your eyes open**. Braking
 alone does not. A DMS that goes offline never starts an action, and never hands the wheel back
@@ -129,8 +138,8 @@ Volunteer protocol (10–20 drivers, ~15 min each):
 3. Phone call 15 s (pick the phone up), texting 15 s.
 4. Look away 5 s, three times.
 5. Weave on purpose for 60 s (slow drifts, sharp corrections).
-6. Eyes shut, hands off the stick, until the car stops (WAITING → pull-over → stopped).
-7. Repeat 6, but open your eyes and steer during WAITING (takeover).
+6. Eyes shut, hands off the stick, until the car stops (pull-over starts at 8 s → stopped).
+7. Repeat 6, but open your eyes and steer during the pull-over (takeover).
 8. Save the session CSV (`sim/sessions/`) and the video; note age / glasses / lighting.
 
 ## Code

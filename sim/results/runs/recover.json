@@ -24,9 +24,18 @@
       "t": 18.0,
       "alert": "max",
       "emergency": false,
-      "mode": "holding lane",
-      "phase": null,
+      "mode": "pulling over",
+      "phase": "signalling",
       "speed_kmh": 76.2,
+      "lanes_to_right": 3
+    },
+    {
+      "t": 20.0,
+      "alert": "max",
+      "emergency": false,
+      "mode": "pulling over",
+      "phase": "changing lane",
+      "speed_kmh": 64.1,
       "lanes_to_right": 3
     },
     {
@@ -35,8 +44,8 @@
       "emergency": false,
       "mode": "normal",
       "phase": null,
-      "speed_kmh": 57.6,
-      "lanes_to_right": 3
+      "speed_kmh": 55.4,
+      "lanes_to_right": 2
     },
     {
       "t": 26.47,
@@ -44,8 +53,8 @@
       "emergency": false,
       "mode": "normal",
       "phase": null,
-      "speed_kmh": 48.8,
-      "lanes_to_right": 3
+      "speed_kmh": 49.1,
+      "lanes_to_right": 2
     }
   ],
   "summary": {
@@ -57,18 +66,22 @@
     "mode_onset_s": {
       "normal": 0.0,
       "speed limited": 11.5,
-      "holding lane": 18.0
+      "pulling over": 18.0
     },
-    "pullover_phase_onset_s": {},
+    "pullover_phase_onset_s": {
+      "signalling": 18.0,
+      "changing lane": 20.0
+    },
     "final_mode": "normal",
-    "final_speed_kmh": 97.59,
-    "final_lanes_to_right": 3,
-    "final_offset_from_lane_centre_m": -0.0,
+    "final_speed_kmh": 97.53,
+    "final_lanes_to_right": 2,
+    "final_offset_from_lane_centre_m": -0.01,
     "final_lane_width_m": 3.5,
-    "pullover_distance_m": null,
-    "distance_m": 413.3,
+    "pullover_distance_m": 335.6,
+    "distance_m": 406.5,
     "collisions": [],
-    "max_abs_lane_offset_awake_m": 0.32,
+    "max_abs_lane_offset_awake_m": 0.86,
+    "time_unresponsive_to_stopped_s": null,
     "time_emergency_to_stopped_s": null,
     "vehicle": {
       "before_weave": {

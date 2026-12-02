@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
@@ -72,6 +72,7 @@ class Args:
     record: str | None
     break_after_s: float
     scripted_driver: bool
+    fullscreen: bool
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -80,6 +81,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
     p.add_argument("--port", type=int, default=2000)
     p.add_argument("--map", default="Town04_Opt", help="Town04 = highway loop (default)")
     p.add_argument("--res", default="1280x720")
+    p.add_argument("--fullscreen", action="store_true", help="full screen at the desktop size")
     p.add_argument("--hz", type=int, default=30, help="simulation and display rate")
     p.add_argument("--spawn", type=int, help="spawn point index (default: an inner highway lane)")
     p.add_argument("--vehicle", default="vehicle.tesla.model3")
@@ -165,6 +167,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
         a.record,
         a.break_after_s,
         a.scripted_driver,
+        a.fullscreen,
     )
 
 
@@ -274,9 +277,15 @@ def car_banner(out: StepOut, took_over_until: float, sim: Sim | None = None) -> 
         )
     if r.mode is Mode.PULLOVER:
         phase = out.pullover.phase.value if out.pullover else ""
+        if pi is not None and pi.emergency:
+            return Banner(
+                "EMERGENCY - car is stopping in the rightmost lane",
+                f"{phase} | SOS is being sent from the phone{offline}",
+                RED,
+            )
         return Banner(
-            "EMERGENCY - car is stopping in the rightmost lane",
-            f"{phase} | SOS is being sent from the phone{offline}",
+            "Driver not responding - car is stopping in the rightmost lane",
+            f"{phase} | Open your eyes and steer to take over. No response: SOS next.{offline}",
             RED,
         )
     if r.mode is Mode.STOPPED:
@@ -330,7 +339,12 @@ def main(argv: list[str] | None = None) -> None:
     driver = DriverControl(fake, driver_url)
 
     pygame.init()
-    screen = pygame.display.set_mode((a.width, a.height), pygame.HWSURFACE | pygame.DOUBLEBUF)
+    flags = pygame.HWSURFACE | pygame.DOUBLEBUF
+    if a.fullscreen:
+        info = pygame.display.Info()
+        a = replace(a, width=info.current_w, height=info.current_h)
+        flags |= pygame.FULLSCREEN
+    screen = pygame.display.set_mode((a.width, a.height), flags)
     pygame.display.set_caption("RTDMS driving sim")
     pad, hud, clock = Pad(), Hud(), pygame.time.Clock()
     sim = Sim(a.host, a.port, a.map, a.hz, a.spawn, a.vehicle, (a.width, a.height))
@@ -357,7 +371,7 @@ def main(argv: list[str] | None = None) -> None:
 
         robot = ScriptedDriver(drive, cruise_kmh=100.0)
     map_name = sim.map.name.split("/")[-1]
-    reverse, n, took_over_until = False, 0, 0.0
+    reverse, n, took_over_until, fps_sum = False, 0, 0.0, 0.0
     log_meta = {"pad": pad.name, "fake_pi": a.fake_pi, "pi": a.pi or a.alert_url}
 
     def toggle_log() -> None:
@@ -431,10 +445,12 @@ def main(argv: list[str] | None = None) -> None:
             clock.tick(a.hz)  # pace sim time to wall-clock time
 
             n += 1
+            fps_sum += clock.get_fps()
             if a.frames and n >= a.frames:
                 running = False
         if a.screenshot:
             pygame.image.save(screen, a.screenshot)
+        print(f"{n} frames, average {fps_sum / max(n, 1):.1f} fps at {a.width}x{a.height}")
     finally:
         drive.stop_log()
         if bridge is not None:
