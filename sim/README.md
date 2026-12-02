@@ -28,8 +28,19 @@ window full screen, clear noon, 40 cars); about 29 fps at 1920×1080 on the RTX 
 ```powershell
 .\sim\start.ps1                            # -Weather HardRainNight, -Traffic 80, -FakePi
 .\sim\start.ps1 -Quality Low -Windowed     # lighter, for a hot laptop
+.\sim\start.ps1 -Pi 100.113.107.122        # the real Pi (Tailscale; 172.20.10.2 on its hotspot)
 .\sim\start.ps1 -Stop                      # close everything
 ```
+
+**Driver cam:** the camera's live view sits on the right of the driving window. It shows the
+face / eyes / alert chips and an eyes-shut meter up to the 8 s pull-over, and has **Calibrate**
+(K, pad Square) and **Reset** (R, pad Options) buttons. It works with the real Pi, the webcam and
+the fake Pi; `--no-cam` hides it.
+
+**Dash cam:** the window's last 15 s are always kept in memory. A hard crash (or **V**) saves
+15 s before + 5 s after to `D:\RTDMS-dashcam\crash_<date>-<time>.avi` (MJPEG, plays in Windows
+Media Player / VLC). `--dashcam DIR` changes the folder, `--no-dashcam` turns it off. A hard
+crash also reaches the Pi as `crash: true`, which raises the phone's crash SOS (contract 1.6).
 
 By hand: start the CARLA server, then the sim. Use `python -m`: Windows App Control blocks venv `.exe`
 launchers.
@@ -62,6 +73,8 @@ spectates; you drive in the `RTDMS driving sim` window.
 | Cross | Q | toggle reverse |
 | Triangle | C | cockpit / chase camera |
 | Options | R | reset the car |
+| Square | K | calibrate the driver camera |
+| — | V | dash cam: save the last 15 s now |
 | Share / Create | L | start / stop the session log |
 | — | Esc | quit |
 
@@ -156,6 +169,8 @@ Volunteer protocol (10–20 drivers, ~15 min each):
 | `app.py`, `hud.py` | the window |
 | `fake_pi.py` | virtual driver through the real `dms_fusion` code, on the Pi's ports |
 | `webcam_pi.py` | laptop webcam → real `dms_face` model → the fake Pi (face venv) |
+| `camera_view.py` | the driver-cam panel (MJPEG reader, chips, Calibrate / Reset) |
+| `dashcam.py` | 15 s ring of the window; crash clip as an MJPEG AVI on `D:` |
 | `runner.py`, `report.py`, `latency.py` | headless scenarios, results table, link latency |
 | `world_extras.py` | traffic, weather, GPS, collisions, leftover cleanup |
 | `log.py` | per-tick CSV session log |

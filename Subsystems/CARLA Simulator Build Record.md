@@ -9,7 +9,7 @@ tags:
 aliases:
   - CARLA build record
   - sim build log
-status: implemented (real-hardware test pending)
+status: implemented (driven with the real Pi camera and a PS4 pad, 2 Dec; watch and buzzer pending)
 updated: 2026-12-02
 code_path: sim
 ---
@@ -62,7 +62,11 @@ The monitor's fusion decision goes to the simulator, and the car reacts:
 - 12 of 12 headless CARLA scenarios pass, with no collisions.
 - 71 unit tests pass, and ruff is clean.
 - The driver has driven it with the real face model on the webcam (keyboard, no pad).
-- It has not run with the real Pi, Pi camera, watch or PlayStation pad.
+- **Later on 2 Dec (§16):** driven with a **PS4 pad** against the **real Pi**: its IR camera shows
+  live in a driver-cam panel in the CARLA window, a guardrail crash raised `max` on the Pi, and
+  the new **dash cam** saved the 20 s around the crash to `D:\RTDMS-dashcam`. 78 unit tests.
+- Not yet run with the watch or the buzzer; the crash SOS on the phone is built and unit-tested
+  but not yet seen end to end (§16.7).
 
 ---
 
@@ -94,7 +98,12 @@ The monitor's fusion decision goes to the simulator, and the car reacts:
 | 2 Dec 14:54 | Run the app again for testing | — |
 | 2 Dec 14:57 | "Make it more realistic": Epic quality, full screen, `start.ps1` | `4242c85` |
 | 2 Dec 15:12 | Docs caught up; the cut-off results table repaired | `ccd81cd` |
-| 2 Dec | This record | (this commit) |
+| 2 Dec 15:17 | This record | `2941b53` |
+| 2 Dec | "Raspberry Pi is here, I want to test on it and on the mobile app … the messages after collision": Tailscale fixed, Node installed, the crash → Pi → phone SOS path built (§16.1–16.3) | `325cfeb` |
+| 2 Dec 15:43 | `start.ps1 -Pi <address>` drives against the real Pi | `0bca76c` |
+| 2 Dec 15:52 | "Put the stream on CARLA … creative … a reset button and a calibration button": driver-cam panel (§16.4) | `f0db7aa` |
+| 2 Dec ~18:20 | "Connect to the Pi and test the cam … make it like a dash cam … save it on D drive": the Pi's crashed vision thread found and fixed, dash cam built (§16.5–16.6) | (this commit) |
+| 2 Dec ~18:29 | First drive against the real Pi with a PS4 pad; guardrail crash; clip saved (§16.7) | — |
 
 ---
 
@@ -728,7 +737,9 @@ Not fully. These were fixed:
 
 | File | Lines | Role |
 |---|---|---|
-| `app.py` | 467 | the window: CARLA sync loop, HUD, keys, `--fullscreen`, fps at exit |
+| `app.py` | 523 | the window: CARLA sync loop, HUD, keys, `--fullscreen`, fps at exit, crash → Pi, dash cam |
+| `camera_view.py` | 330 | the driver-cam panel: MJPEG reader, chips, eyes-shut meter, Calibrate / Reset (§16.4) |
+| `dashcam.py` | 191 | 15 s ring of the window, crash clip as an MJPEG AVI (§16.6) |
 | `drive.py` | 357 | one tick: Pi → reaction → control → CARLA → metrics → log |
 | `runner.py` | 353 | the 12 headless scenarios with a scripted driver |
 | `fake_pi.py` | 278 | virtual driver through the real `dms_fusion`, on the Pi's ports |
@@ -747,17 +758,19 @@ Not fully. These were fixed:
 
 Also: `sim/start.ps1` (launcher), `sim/README.md`, `sim/results/` (runs + table).
 
-**Unit tests (71, no CARLA needed):**
+**Unit tests (78, no CARLA needed; 71 before §16):**
 
 | File | Tests |
 |---|---|
 | `test_pullover.py` | 15 |
 | `test_reactions.py` | 12 |
-| `test_bridge.py` | 10 |
+| `test_bridge.py` | 11 |
 | `test_driving_metrics.py` | 10 |
 | `test_controller.py` | 9 |
 | `test_fake_pi.py` | 8 |
 | `test_webcam_pi.py` | 7 |
+| `test_camera_view.py` | 3 |
+| `test_dashcam.py` | 3 |
 
 ```powershell
 cd sim; D:\CARLA\venv\Scripts\python.exe -m pytest; D:\CARLA\venv\Scripts\python.exe -m ruff check src tests
@@ -789,11 +802,209 @@ on the laptop.
 | Item | Needs |
 |---|---|
 | Push both branches and open PRs | the user's yes (asked 1 Dec, not answered) |
-| Drive with a real PlayStation pad; tune the deadzone / expo | a pad |
-| Run against the real Pi (`--pi <ip>`): camera, buzzer, watch | the Pi and the hotspot |
+| Tune the pad's deadzone / expo (first pad drive was 2 Dec) | more driving |
+| Run against the real Pi with the buzzer and the watch (the camera ran 2 Dec, §16) | the watch; the buzzer wiring |
+| See the crash SOS end to end: sim crash → Pi → app countdown → WhatsApp + SMS to the saved contacts | the new app JS on the phone, the phone linked to the Pi (§16.7) |
+| A faster link to the Pi: the laptop on the same phone hotspot (`-Pi 172.20.10.2`) | the laptop's Wi-Fi |
+| A crashed vision thread on the Pi should end the process so systemd restarts it (§16.5) | a Pi runtime change |
 | Measure eyes shut → buzzer → car reaction on video (60 fps phone, 5× per driver) | the hardware |
 | Volunteer sessions (10–20 drivers, protocol in `sim/README.md`), then calibrate the vehicle thresholds | people |
 | Fusion gap: face lost before the 8 s trigger → no alarm | a fusion decision |
 | Check the nod reset and the looking-down issue on the Pi camera | the Pi camera |
-| Crash → SOS, break reminder → rest area | optional; banners only today |
+| Break reminder → rest area | optional; banner only today |
 | Realism: less dashboard in the cockpit view, sound, another map | optional |
+
+---
+
+## 16. The real Pi, the crash SOS, the driver cam and the dash cam (2 Dec)
+
+### 16.1 Reaching the Pi
+
+*"Raspberry Pi is here, I want to test on it and on the mobile app, make sure everything is
+working, the messages after collision, everything."* The user chose:
+- fix Tailscale;
+- real messages go to **my saved contacts**;
+- the crash path is **sim crash → Pi → app**.
+
+**The network:**
+- The Pi is `khalifa@100.113.107.122`, shared into this tailnet.
+- It sits on a **phone hotspot**: wlan0 `172.20.10.2/28`, gateway `172.20.10.1`.
+- The laptop reaches the home router by Ethernet.
+
+**Getting through:**
+- **Tailscale on the laptop was stuck in `NoState`**, twice. Restarting the service didn't help.
+  Starting the tray app `C:\Program Files\Tailscale\tailscale-ipn.exe` did.
+- At first the only path was the DERP relay in Frankfurt: 137–670 ms, and flaky. The Pi's MJPEG
+  stream timed out over it, so the first driver-cam tests used webcam mode.
+- Later the same day, Tailscale found a **direct path (40 ms)** and the stream ran at about 8 fps.
+
+**Node.js** 26.14.0 is installed machine-wide with `winget`; there is no per-user installer. An
+old PowerShell needs its PATH refreshed before `npx` will run.
+
+### 16.2 What runs on the Pi
+
+**The service:**
+- User unit `rtdms-pi-user`: `~/rtdms/.venv/bin/rtdms-pi --camera --rotate 180
+  --stream-port 8080 --ble --buzzer none --port 8090`.
+- Restart it with `systemctl --user restart rtdms-pi-user`; no sudo needed.
+
+**Where the code lives:**
+- `fusion` and `pi` are installed from `~/rtdms-pi`.
+- The camera code is in `~/rtdms/distraction`; `~/rtdms-pi/models/distraction/scripts` is a
+  symlink to it.
+- **The Pi's `stream.py` and `hybrid.py` match no git commit**, because they were edited on the Pi.
+
+**This deploy** followed the rule: backup first, md5 checks after.
+- Backup: `~/rtdms-pi/.bak-20261202-034235/code.tgz`.
+- Copied from this branch, md5 matching: the fusion `__init__.py`, `http_debug.py`, `runtime.py`
+  and `state.py`.
+- `payloads.py` was **patched in place**, only the `emergency` line. The Pi's copy carries a
+  Pi-only `ack_age_s` field that copying would have lost.
+
+### 16.3 Crash → Pi → phone SOS (`325cfeb`, contract 1.6, CR-VEHICLE-CRASH)
+
+| Step | Where | What |
+|---|---|---|
+| 1 | `sim/app.py` | a collision with impulse > 2000 N·s calls `bridge.report_crash()` |
+| 2 | `sim/bridge.py` | sends `{..., "crash": true}` on `POST /vehicle` at once, and in every report for 5 s |
+| 3 | `pi/http_debug.py` | `vehicle_report` accepts an optional bool `crash`; any other value is a 400 |
+| 4 | `fusion` | `vehicle.crash is True` → `MAX`, reason "vehicle crash", `emergency = "crash"`; **this bypasses the quality gate** |
+| 5 | `pi/payloads.py` | the alert carries `emergency: "crash"`, the same way it carries `"unresponsive"` |
+| 6 | `contracts/pi-link` | `alert.schema.json` enum `["unresponsive","crash"]`; CONTRACT.md 1.6, approved by the user on 2 Dec; `health.contract` stays 1 |
+| 7 | app `parse.ts` / `types.ts` | `emergency?: 'unresponsive' \| 'crash'`; unknown values are dropped |
+| 8 | app `unresponsive.ts` | `triggerSos('crash')` for a crash, `'unresponsive'` otherwise |
+| 9 | app `emergency.ts` | the incident time is the Pi alert's time, for both kinds |
+
+The phone then runs the normal SOS:
+1. a countdown;
+2. WhatsApp through the relay, plus an SMS with no link;
+3. the text starts "SAHI crash alert…".
+
+**Demo mode never sends real messages.**
+
+**Tests added:**
+- `fusion/tests/test_vehicle.py::test_vehicle_crash_is_an_emergency_at_once`;
+- `pi/tests/test_vehicle_input.py::test_crash_report_raises_the_crash_emergency_then_clears`;
+- a bridge test;
+- app tests in `unresponsive.test.ts` and `episode.test.ts`.
+
+**Checks that already failed before this change.** These were verified on a clean worktree at
+`af80167`; this change did not cause them:
+- in the app: `tsc`, `eslint` and 2 jest suites;
+- on the Pi side: 20 Windows-only test failures and 3 ruff errors.
+
+### 16.4 The driver-cam panel (`f0db7aa`)
+
+*"I want to put the stream on CARLA on the side … make it creative, and add a reset button and a
+calibration button."*
+
+**The panel** (`camera_view.py`) is a glass panel on the right of the driving window:
+- The camera's `/stream.mjpg` is read by a background thread, `MjpegReader`. The newest frame
+  wins, and it reconnects on its own.
+- A pulsing LIVE dot shows the stream's fps; viewfinder corners frame the picture; the panel
+  glows in the alert's colour.
+- Chips show **FACE**, **EYES** and **ALERT**.
+- An **eyes-shut meter** fills up to the 8 s pull-over.
+
+**The buttons:**
+- **Calibrate** (K, pad Square) sends `POST /calibrate` to the camera. An overlay follows
+  `drowsiness.calibration_step` from `/status`.
+- **Reset** (R, pad Options) resets the car.
+
+**Modes:**
+- The webcam Pi and the fake Pi serve `/stream.mjpg` and `POST /calibrate` too, so the panel
+  works in every mode. `--no-cam` hides it.
+- `.\sim\start.ps1 -Pi <address>` (`0bca76c`) drives against the real Pi and skips the webcam.
+
+### 16.5 The Pi camera was dead: an empty eye crop
+
+*"Please connect to the Pi and test the cam."*
+
+**Symptoms:**
+- `/stream.mjpg` sent its headers and closed at once, even on the Pi itself.
+- `/status` kept answering, but its `fps: 22.5` never changed.
+- `/health` said `camera: lost`, with face and distraction at `error`.
+
+**Cause**, from the journal:
+- At 04:05 Pi time, the vision thread died in `hybrid.py`.
+- `cv2.resize` got an **empty ear crop** (`!ssize.empty()`). That happens when the face sits at
+  the edge of the frame.
+- The pipeline loop then ended, so the stream handler's `while shared.running` loop ended at once.
+- **The service stayed `active`**, so systemd never restarted it.
+
+**Fix:**
+- An empty ear crop is skipped. The phone-at-ear score is then unknown, never a guess.
+- An empty upper-body crop counts as no face.
+- Valid frames behave exactly as before.
+
+**Where it was applied:**
+- **On the Pi:**
+  - backup `hybrid.py.bak-20261202` (md5 `ded9fec6…`);
+  - the patched file has md5 `c27bd13d…`;
+  - after a service restart: 30 fps, `camera: ok`, and the stream sent 300 KB in 3 s on the Pi
+    itself.
+- **In git:** the same guard in `models/distraction/scripts/hybrid.py`.
+
+**Still open:** when the vision thread crashes, the process should end (or the runtime should
+restart the thread), so that systemd brings the camera back by itself.
+
+### 16.6 The dash cam
+
+*"Make it like a dash cam too: buffer the last 15 seconds; if an accident or a collision happens,
+save it on the D drive so I can see it."*
+
+**Recording** (`dashcam.py`):
+- Every frame, after everything is drawn (driving view, HUD, banner, driver cam), the window is
+  scaled to 960 px wide, at up to **15 fps**.
+- An encoder thread turns each frame into a JPEG with pygame.
+- The ring keeps the last ~21 s, about 20 MB.
+- When the queue is full, a frame is dropped rather than slowing the driving loop.
+
+**Saving:**
+- **A hard crash** (the same > 2000 N·s that reaches the Pi) or the **V** key marks the moment.
+- **5 s later**, the clip from 15 s before to 5 s after is written to
+  **`D:\RTDMS-dashcam\crash_<date>-<time>.avi`**; a V press saves as `manual_…`.
+- Pressing Esc during those 5 s still writes the clip.
+
+**Format:**
+- **MJPEG in AVI, written with the standard library** (`write_avi`, about 30 lines). The sim venv
+  has no OpenCV, and installing it wasn't needed.
+- The clip's fps is the real capture rate.
+- It plays in Windows Media Player and VLC, and OpenCV decodes every frame.
+
+**On screen:**
+- A blinking **DASH CAM** badge above the status panel. After a crash it reads "saving crash clip
+  in N s".
+- A green toast with the saved path.
+
+**Options:** `--dashcam DIR` (default `D:\RTDMS-dashcam`) and `--no-dashcam`.
+
+**A bug the unit test caught:** with an exact 1/15 s interval, float rounding dropped a 30 Hz loop
+to 10 fps. The interval check now has 10 % slack.
+
+### 16.7 First drive against the real Pi (2 Dec, ~18:29)
+
+**Setup:** `.\sim\start.ps1 -Pi 100.113.107.122`, Epic, 40 cars, **PS4 controller**.
+
+**What happened:**
+- The driver cam showed the Pi's IR view at 7.8–8.6 fps over Tailscale, with FACE yes and EYES
+  open.
+- The user hit a guardrail. The banner showed "Collision detected", and the real Pi raised
+  **DMS `alert=max`**.
+- The dash cam saved `D:\RTDMS-dashcam\crash_20261202-182951.avi`: 275 frames, 13.8 fps, 20 s,
+  21 MB.
+
+**Not confirmed: whether the phone got the crash SOS.**
+- The Pi's log showed no phone (BLE) connection.
+- The phone still runs the old app JS, which doesn't know `crash`.
+- Next: load the new JS (Metro from this laptop), link the phone, and crash again.
+
+### 16.8 Can the car be driven from an iPhone?
+
+The user asked this the same day. **It isn't built, but it's possible:**
+- The sim could serve a small web page on the LAN with touch controls: steer, throttle, brake.
+- It would open in Safari on an iPhone on the same network.
+- Steering by tilting the phone needs HTTPS, because iOS asks for motion permission only over
+  HTTPS.
+
+The PS4 pad gives finer control.

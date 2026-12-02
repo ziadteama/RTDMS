@@ -95,6 +95,10 @@ archived in [[Coordination Board 2026-11]].
 | D44 | 1 Dec | Webcam mode: the laptop webcam runs the real face model into the real fusion code, own venv (`D:\CARLA\face-venv`) | Test with real eyes before the Pi camera; mediapipe needs numpy 2, CARLA numpy < 2 | [[CARLA Simulator Build Record]] §8 |
 | D45 | 1 Dec | **Pull over as soon as the driver stops responding** (`max`, eyes shut 8 s); the SOS still waits for `emergency`; old ladder behind `pull_over_on_max=False` | User: "shouldn't the car park right after I'm not responsive?" | [[CARLA Simulator Build Record]] §8.5 |
 | D46 | 2 Dec | `sim/start.ps1`: CARLA at Epic off screen, driving window full screen, ClearNoon, 40 cars | User: "make it more realistic"; ~29 fps at 1080p on the RTX 4060 | [[CARLA Simulator Build Record]] §10 |
+| D47 | 2 Dec | **A vehicle crash is an emergency**: `crash: true` on `POST /vehicle` → fusion `MAX` + `emergency: "crash"` (past the quality gate) → the app's crash SOS. Contract 1.6, CR-VEHICLE-CRASH | User: "the messages after collision", path "sim crash → Pi → app"; approved the contract change | [[CARLA Simulator Build Record]] §16.3 |
+| D48 | 2 Dec | Driver-cam panel in the CARLA window (Pi / webcam / fake Pi stream, Calibrate and Reset) | User: "put the stream on CARLA … creative" | [[CARLA Simulator Build Record]] §16.4 |
+| D49 | 2 Dec | Sim dash cam: 15 s before + 5 s after a hard crash (or V) to `D:\RTDMS-dashcam`, MJPEG AVI written with the stdlib | User: "buffer the last 15 seconds … save it on D drive"; no OpenCV in the sim venv | [[CARLA Simulator Build Record]] §16.6 |
+| D50 | 2 Dec | Distraction `hybrid.py`: an empty eye / upper-body crop is skipped (unknown), not passed to `cv2.resize` | It killed the Pi's vision thread; the camera stayed dead with the service `active` | [[CARLA Simulator Build Record]] §16.5 |
 
 ## Evidence collected
 
@@ -110,7 +114,9 @@ archived in [[Coordination Board 2026-11]].
 | Crash detector on real motion | Replay tests only | **not measured** |
 | CARLA sim: the car reacts to fusion and stops in the rightmost lane | 12/12 headless scenarios, real `dms_fusion` in the fake Pi, no collisions; `max` → stopped 21.3 s (22.6 s in traffic) | **verified in simulation** |
 | Sim ↔ real Pi runtime link | Real `rtdms_pi` runtime + sim bridge over local HTTP: weaving report → REPEATED; link latency median ~50 ms, p95 ~110 ms | **verified on the laptop**, not on the Pi |
-| Sim with real eyes | Laptop webcam + real face model: an 8 s closure reached `max` and the takeover | **verified** (webcam, keyboard); Pi camera, watch, pad **not run** |
+| Sim with real eyes | Laptop webcam + real face model: an 8 s closure reached `max` and the takeover | **verified** (webcam, keyboard) |
+| Sim with the real Pi camera and a pad | 2 Dec: Pi IR view live in the CARLA window (~8 fps over direct Tailscale), PS4 pad; a guardrail crash → real Pi `alert=max`; dash cam clip 20 s / 275 frames | **verified**; watch and buzzer **not run** |
+| Crash SOS on the phone | Fusion, Pi and app unit tests for `emergency: "crash"` | **built, not seen end to end** (phone ran the old JS, no BLE link at the time) |
 
 ## Bugs found by running on a device, and their fixes
 
@@ -250,6 +256,10 @@ Lessons:
   (D45). The car stops 39 s into the run instead of ~62 s.
 - **2 Dec:** Epic-quality launcher (D46); docs caught up; the results table had been committed
   cut off (a "→" crashed the report under Windows cp1252), now fixed.
+- **2 Dec, the Pi arrives:** Tailscale unstuck; the crash → Pi → phone SOS path (D47); the
+  driver-cam panel (D48). The Pi's camera turned out dead since 04:05 Pi time: an empty eye crop
+  crashed its vision thread (D50). After the fix, the first drive against the real Pi with a PS4
+  pad: a guardrail crash raised `max` on the Pi and the new dash cam (D49) saved the clip.
 - Full story with every number: [[CARLA Simulator Build Record]]. Plan and options:
   [[CARLA Driving Simulation Plan]].
 
@@ -262,6 +272,9 @@ Lessons:
 - **Check generated files after regenerating them.** A redirect that crashed half-way left a
   plausible-looking file that was committed.
 - **Open fusion question:** eyes shut, then the face lost before 8 s gives no alarm at all.
+- **A dead worker thread in a live service looks healthy to systemd.** The Pi's vision thread
+  died and the service stayed `active` for hours; only `/health` (`camera: lost`) and a
+  frozen fps in `/status` gave it away. Check `/health`, not just `systemctl status`.
 
 ## Open product and technical questions
 

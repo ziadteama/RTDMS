@@ -38,8 +38,10 @@ Built 2026-11-30 overnight (all 6 phases, 12/12 headless scenarios pass). Branch
 | Item | State |
 |---|---|
 | Review and merge `fusion/vehicle-signal` (fusion `vehicle` input, Pi `POST /vehicle`), then `sim/carla-sim` | not pushed; Pi Docker suite not run (no Docker on the laptop) |
-| Drive with a real PlayStation pad; tune deadzone / expo | open |
-| First run against the real Pi (`--pi <ip>`), camera + buzzer + watch | open |
+| Drive with a real PlayStation pad; tune deadzone / expo | first PS4 drive 2 Dec; tuning open |
+| Run against the real Pi (`--pi <ip>`), camera + buzzer + watch | **camera done 2 Dec** (driver-cam panel, crash → `max`); buzzer and watch open |
+| Crash SOS end to end: sim crash → Pi `emergency: "crash"` → app countdown → WhatsApp + SMS | built and unit-tested (contract 1.6); needs the new app JS on the phone and a BLE link |
+| Pi vision thread can die while the service stays `active` (empty eye crop, fixed 2 Dec); make a dead thread end the process so systemd restarts it | open |
 | Volunteer sessions (protocol in `sim/README.md`), then calibrate the vehicle thresholds | open |
 | Fusion gap: eyes shut, then face lost **before** the 8 s trigger → no alarm at all | finding, needs a fusion decision |
 | Face model: looking down (e.g. at a keyboard) reads as eyes closed; seen in webcam mode | finding; check on the Pi camera |

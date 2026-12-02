@@ -8,7 +8,9 @@ Run the CARLA server first (CarlaUE4.exe), then:
 
 Pad (SDL game-controller layout, so DualShock 4 and DualSense read the same):
   left stick = steer, R2 = throttle, L2 = brake, Cross = reverse, Triangle = camera,
-  Options = reset car.  Keyboard: W/S/A/D, Q = reverse, C = camera, R = reset, Esc = quit.
+  Options = reset car, Square = calibrate.  Keyboard: W/S/A/D, Q = reverse, C = camera,
+  R = reset, K = calibrate, V = save the dash cam's last 15 s, Esc = quit.
+Dash cam: a hard crash saves 15 s before + 5 s after to D:\\RTDMS-dashcam (--dashcam DIR).
 Fake-Pi driver keys: F1 eyes shut, F2 phone call, F3 texting, F4 drowsy, F5 looking away,
   F6 face out of view, F7 watch "I'm OK", F8 watch worn.
 """
@@ -29,6 +31,7 @@ from pygame._sdl2 import controller as sdl_controller
 from .bridge import PiBridge, pi_urls, vehicle_url_for
 from .camera_view import DriverCam
 from .controller import RawInput
+from .dashcam import DashCam
 from .drive import Drive, Sim, StepOut
 from .hud import Banner, Hud, alert_banner
 from .reactions import Mode
@@ -47,6 +50,7 @@ DRIVER_KEYS = {  # key → driver field toggled on the fake Pi ("ack" is a momen
 RED = (200, 30, 30)
 CRASH_IMPULSE = 2000.0  # N·s; lighter scrapes do not raise the crash banner
 DEFAULT_LOG_DIR = Path(__file__).resolve().parents[2] / "sessions"
+DEFAULT_DASHCAM_DIR = Path("D:/RTDMS-dashcam")
 
 
 @dataclass
@@ -75,6 +79,7 @@ class Args:
     scripted_driver: bool
     fullscreen: bool
     no_cam: bool
+    dashcam: str | None
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -147,6 +152,14 @@ def parse_args(argv: list[str] | None = None) -> Args:
         help=f"log every tick to a CSV from the start (default dir {DEFAULT_LOG_DIR});"
         " Share / L toggles logging while driving",
     )
+    p.add_argument(
+        "--dashcam",
+        default=str(DEFAULT_DASHCAM_DIR),
+        metavar="DIR",
+        help="dash cam: on a crash (or V) save the last 15 s of the window here"
+        f" (default {DEFAULT_DASHCAM_DIR})",
+    )
+    p.add_argument("--no-dashcam", action="store_true", help="no dash cam")
     a = p.parse_args(argv)
     w, h = (int(v) for v in a.res.lower().split("x"))
     if a.scripted_driver and a.fake_pi is None:
@@ -176,6 +189,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
         a.scripted_driver,
         a.fullscreen,
         a.no_cam,
+        None if a.no_dashcam else a.dashcam,
     )
 
 
@@ -391,6 +405,7 @@ def main(argv: list[str] | None = None) -> None:
     if not a.no_cam and bridge is not None and bridge.camera_url:
         base = bridge.camera_url.rsplit("/", 1)[0]
         cam = DriverCam(f"{base}/stream.mjpg", f"{base}/calibrate", reset_all)
+    dashcam = DashCam(Path(a.dashcam)) if a.dashcam else None
     log_meta = {"pad": pad.name, "fake_pi": a.fake_pi, "pi": a.pi or a.alert_url}
 
     def toggle_log() -> None:
@@ -425,6 +440,8 @@ def main(argv: list[str] | None = None) -> None:
                     cam.start_calibration()
                 elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and cam is not None:
                     cam.click(e.pos)
+                elif key == pygame.K_v and dashcam is not None:
+                    dashcam.trigger("manual")
                 elif pad_btn == pygame.CONTROLLER_BUTTON_BACK or key == pygame.K_l:
                     toggle_log()
                 elif key in DRIVER_KEYS:
@@ -441,6 +458,8 @@ def main(argv: list[str] | None = None) -> None:
                 seen_crashes = len(collisions.events)
                 if collisions.events[-1][2] > CRASH_IMPULSE:
                     crash_until = out.t + 5.0
+                    if dashcam is not None:
+                        dashcam.trigger("crash")
                     if bridge is not None:
                         bridge.report_crash()  # Pi: crash emergency -> the phone's crash SOS
             if out.frame is not None:
@@ -470,6 +489,10 @@ def main(argv: list[str] | None = None) -> None:
             hud.draw_banner(screen, banner)
             if cam is not None:
                 cam.draw(screen, out.pi, bridge.camera_info if bridge is not None else {})
+            if dashcam is not None:
+                dashcam.capture(screen)  # the clip shows everything drawn so far
+                dashcam.poll()
+                dashcam.draw(screen)
             pygame.display.flip()
             clock.tick(a.hz)  # pace sim time to wall-clock time
 
@@ -481,6 +504,8 @@ def main(argv: list[str] | None = None) -> None:
             pygame.image.save(screen, a.screenshot)
         print(f"{n} frames, average {fps_sum / max(n, 1):.1f} fps at {a.width}x{a.height}")
     finally:
+        if dashcam is not None:
+            dashcam.close()
         if cam is not None:
             cam.close()
         drive.stop_log()

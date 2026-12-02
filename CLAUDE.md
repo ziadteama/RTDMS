@@ -209,7 +209,7 @@ new model must follow (including **ownership zones for parallel work**).
   behaviour (SDLP, steering reversals, line crossings) goes back to fusion via `POST /vehicle`.
   **All 6 phases built** (branch `sim/carla-sim`, merges `fusion/vehicle-signal`); 12/12 headless
   CARLA scenarios pass; not yet run with the real Pi / camera / pad. `--fake-pi` runs the real
-  fusion code without hardware; webcam mode (`rtdms_sim.webcam_pi`, venv `D:\CARLAace-venv`)
+  fusion code without hardware; webcam mode (`rtdms_sim.webcam_pi`, venv `D:\CARLA\face-venv`)
   runs the real face model on the laptop webcam. `sim/start.ps1` starts it all (Epic, full
   screen). Run with `python -m rtdms_sim.app`, not an `.exe` (App Control).
   Plan, decisions, results: [Subsystems/CARLA Driving Simulation Plan.md](Subsystems/CARLA%20Driving%20Simulation%20Plan.md).

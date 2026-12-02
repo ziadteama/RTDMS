@@ -117,6 +117,8 @@ class Hybrid:
             self.last = out
             return out
         (up, er, el, lap), self.boxes, lip = crops(gray, np.asarray(lm, np.float64))
+        if up.size == 0:  # no usable upper-body crop: same as no face
+            return self.feed(t, gray, None)
         probs = np.array(self.action(up), dtype=np.float64)
         probs[DROPPED] = 0.0  # the next best class is reported instead
         top = CLASSES[int(probs.argmax())]
@@ -124,7 +126,10 @@ class Hybrid:
         # often labelled "drinking", and the held path needs ear>0.5 to veto before call latches.
         ear = None
         if top in ("call", "drinking", "hand_on_face"):
-            ear = float(max(self.ear(er)[0], self.ear(el)[0]))
+            # an ear crop is empty when the face sits at the frame edge; that crashed the
+            # Pi's vision thread (2 Dec 2026) - skip it: unknown rather than a guess
+            ps = [self.ear(c)[0] for c in (er, el) if c.size]
+            ear = float(max(ps)) if ps else None
         state, onsets = self.logic.update(t, probs, ear, lip)
         out = {"face": True, "call": state["call"], "texting": False, "action": top,
                "p": round(float(probs.max()), 2),
