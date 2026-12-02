@@ -167,11 +167,22 @@ class FakePi:
 
 
 def serve(
-    pi: FakePi, host: str, runtime_port: int, camera_port: int, hz: float = 10.0
+    pi: FakePi,
+    host: str,
+    runtime_port: int,
+    camera_port: int,
+    hz: float = 10.0,
+    frames: Callable[[], tuple[int, bytes | None]] | None = None,
+    on_calibrate: Callable[[], None] | None = None,
 ) -> list[ThreadingHTTPServer]:
+    """`frames` (sequence, newest JPEG) adds the camera's /stream.mjpg; `on_calibrate` its
+    POST /calibrate (empty body), as on the Pi's camera server."""
+
     def make_handler(
         routes_get: dict[str, Callable[[], dict[str, Any]]],
         routes_post: dict[str, Callable[[dict[str, Any]], None]],
+        stream: Callable[[], tuple[int, bytes | None]] | None = None,
+        calibrate: Callable[[], None] | None = None,
     ) -> type:
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: object) -> None:
@@ -186,10 +197,37 @@ def serve(
                 self.wfile.write(data)
 
             def do_GET(self) -> None:  # noqa: N802
+                if stream is not None and self.path == "/stream.mjpg":
+                    self.stream_mjpeg(stream)
+                    return
                 route = routes_get.get(self.path)
                 self.reply(200, route()) if route else self.reply(404, {"error": "not found"})
 
+            def stream_mjpeg(self, frames: Callable[[], tuple[int, bytes | None]]) -> None:
+                self.send_response(200)
+                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                last = -1
+                try:
+                    while True:
+                        seq, jpeg = frames()
+                        if jpeg is None or seq == last:
+                            time.sleep(0.01)
+                            continue
+                        last = seq
+                        self.wfile.write(
+                            b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                            + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n"
+                        )
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    pass
+
             def do_POST(self) -> None:  # noqa: N802
+                if calibrate is not None and self.path == "/calibrate":
+                    calibrate()
+                    self.reply(200, {"ok": True})
+                    return
                 route = routes_post.get(self.path)
                 if route is None:
                     self.reply(404, {"error": "not found"})
@@ -215,7 +253,8 @@ def serve(
         ),
     )
     camera = ThreadingHTTPServer(
-        (host, camera_port), make_handler({"/status": lambda: pi.snapshot()[1]}, {})
+        (host, camera_port),
+        make_handler({"/status": lambda: pi.snapshot()[1]}, {}, frames, on_calibrate),
     )
     servers = [runtime, camera]
     for s in servers:

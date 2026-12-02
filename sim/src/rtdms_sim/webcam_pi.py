@@ -21,6 +21,7 @@ import argparse
 import csv
 import importlib.util
 import os
+import threading
 import time
 from typing import Any
 
@@ -118,7 +119,9 @@ def main(argv: list[str] | None = None) -> None:
             print(f"[profile] {profile.describe()}")
 
         pi = FakePi(break_first_s=a.break_after_s)
-        serve(pi, a.host, a.runtime_port, a.camera_port)
+        share = FrameShare()
+        serve(pi, a.host, a.runtime_port, a.camera_port, frames=share.latest,
+              on_calibrate=share.request_calibration)
         print(
             f"webcam Pi on {a.host}: runtime :{a.runtime_port}/alert, camera"
             f" :{a.camera_port}/status | vehicle input to fusion: {FUSION_HAS_VEHICLE}"
@@ -171,6 +174,9 @@ def main(argv: list[str] | None = None) -> None:
                 )
                 last_line = line
             if hud is None:
+                share.offer(frame)  # the sim's driver-cam panel still gets the picture
+                if share.take_calibration():
+                    print("[profile] calibrating from the sim needs the webcam window")
                 continue
             img = hud.draw(frame, res, profile, cfg)
             text = f"PI: {alert['pattern'].upper()}"
@@ -185,16 +191,54 @@ def main(argv: list[str] | None = None) -> None:
                 img, text, (12, img.shape[0] - 11), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
                 (255, 255, 255), 2, cv2.LINE_AA,
             )  # fmt: skip
+            share.offer(img)
             cv2.imshow("RTDMS webcam Pi", img)
             key = cv2.waitKey(1) & 0xFF
             if key in (27, ord("q")):
                 break
-            if key == ord("c"):
+            if key == ord("c") or share.take_calibration():  # c here, or Calibrate in the sim
                 new = face_run_calibration(source, pipeline, cfg, a.profile)
                 if new is not None:
                     profile = new
                     pipeline = FacePipeline(cfg, profile, width=w, height=h)
     cv2.destroyAllWindows()
+
+
+class FrameShare:
+    """Newest annotated frame as JPEG for /stream.mjpg (about 15 fps, encoded on demand), and
+    the sim's Calibrate button as a flag the camera loop picks up."""
+
+    def __init__(self, fps: float = 15.0) -> None:
+        self._lock = threading.Lock()
+        self._jpeg: bytes | None = None
+        self._seq, self._next = 0, 0.0
+        self._period = 1.0 / fps
+        self._calibrate = False
+
+    def offer(self, img: Any) -> None:
+        now = time.monotonic()
+        if now < self._next:
+            return
+        self._next = now + self._period
+        import cv2
+
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        if ok:
+            with self._lock:
+                self._jpeg, self._seq = buf.tobytes(), self._seq + 1
+
+    def latest(self) -> tuple[int, bytes | None]:
+        with self._lock:
+            return self._seq, self._jpeg
+
+    def request_calibration(self) -> None:
+        with self._lock:
+            self._calibrate = True
+
+    def take_calibration(self) -> bool:
+        with self._lock:
+            flag, self._calibrate = self._calibrate, False
+            return flag
 
 
 def _r(v: float | None, nd: int = 3) -> str:

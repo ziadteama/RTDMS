@@ -27,6 +27,7 @@ import pygame
 from pygame._sdl2 import controller as sdl_controller
 
 from .bridge import PiBridge, pi_urls, vehicle_url_for
+from .camera_view import DriverCam
 from .controller import RawInput
 from .drive import Drive, Sim, StepOut
 from .hud import Banner, Hud, alert_banner
@@ -73,6 +74,7 @@ class Args:
     break_after_s: float
     scripted_driver: bool
     fullscreen: bool
+    no_cam: bool
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -82,6 +84,11 @@ def parse_args(argv: list[str] | None = None) -> Args:
     p.add_argument("--map", default="Town04_Opt", help="Town04 = highway loop (default)")
     p.add_argument("--res", default="1280x720")
     p.add_argument("--fullscreen", action="store_true", help="full screen at the desktop size")
+    p.add_argument(
+        "--no-cam",
+        action="store_true",
+        help="hide the driver-cam panel (camera stream, Calibrate / Reset buttons)",
+    )
     p.add_argument("--hz", type=int, default=30, help="simulation and display rate")
     p.add_argument("--spawn", type=int, help="spawn point index (default: an inner highway lane)")
     p.add_argument("--vehicle", default="vehicle.tesla.model3")
@@ -168,6 +175,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
         a.break_after_s,
         a.scripted_driver,
         a.fullscreen,
+        a.no_cam,
     )
 
 
@@ -347,6 +355,7 @@ def main(argv: list[str] | None = None) -> None:
     screen = pygame.display.set_mode((a.width, a.height), flags)
     pygame.display.set_caption("RTDMS driving sim")
     pad, hud, clock = Pad(), Hud(), pygame.time.Clock()
+    pygame.mouse.set_visible(True)  # the driver-cam buttons are clickable
     sim = Sim(a.host, a.port, a.map, a.hz, a.spawn, a.vehicle, (a.width, a.height))
     try:  # any setup failure must still hand the server back unfrozen and empty
         night = set_weather(sim.world, a.weather) if a.weather else False
@@ -372,6 +381,16 @@ def main(argv: list[str] | None = None) -> None:
         robot = ScriptedDriver(drive, cruise_kmh=100.0)
     map_name = sim.map.name.split("/")[-1]
     reverse, n, took_over_until, fps_sum = False, 0, 0.0, 0.0
+
+    def reset_all() -> None:
+        nonlocal reverse, crash_until, took_over_until
+        drive.reset()
+        reverse, crash_until, took_over_until = False, 0.0, 0.0
+
+    cam = None
+    if not a.no_cam and bridge is not None and bridge.camera_url:
+        base = bridge.camera_url.rsplit("/", 1)[0]
+        cam = DriverCam(f"{base}/stream.mjpg", f"{base}/calibrate", reset_all)
     log_meta = {"pad": pad.name, "fake_pi": a.fake_pi, "pi": a.pi or a.alert_url}
 
     def toggle_log() -> None:
@@ -398,8 +417,14 @@ def main(argv: list[str] | None = None) -> None:
                 elif pad_btn == pygame.CONTROLLER_BUTTON_Y or key == pygame.K_c:
                     sim.toggle_view()
                 elif pad_btn == pygame.CONTROLLER_BUTTON_START or key == pygame.K_r:
-                    drive.reset()
-                    reverse = False
+                    if cam is not None:
+                        cam.do_reset()
+                    else:
+                        reset_all()
+                elif (pad_btn == pygame.CONTROLLER_BUTTON_X or key == pygame.K_k) and cam:
+                    cam.start_calibration()
+                elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and cam is not None:
+                    cam.click(e.pos)
                 elif pad_btn == pygame.CONTROLLER_BUTTON_BACK or key == pygame.K_l:
                     toggle_log()
                 elif key in DRIVER_KEYS:
@@ -443,6 +468,8 @@ def main(argv: list[str] | None = None) -> None:
                     RED,
                 )
             hud.draw_banner(screen, banner)
+            if cam is not None:
+                cam.draw(screen, out.pi, bridge.camera_info if bridge is not None else {})
             pygame.display.flip()
             clock.tick(a.hz)  # pace sim time to wall-clock time
 
@@ -454,6 +481,8 @@ def main(argv: list[str] | None = None) -> None:
             pygame.image.save(screen, a.screenshot)
         print(f"{n} frames, average {fps_sum / max(n, 1):.1f} fps at {a.width}x{a.height}")
     finally:
+        if cam is not None:
+            cam.close()
         drive.stop_log()
         if bridge is not None:
             bridge.stop()

@@ -103,6 +103,7 @@ class PiBridge:
         self._outbox: dict[str, Any] | None = None
         self._last_report: dict[str, Any] = {"quality": "insufficient"}
         self._crash_until = -1.0
+        self.camera_info: dict[str, Any] = {}  # latest raw camera /status (display only)
         self.vehicle_sent = 0
         self.vehicle_failed = 0
         self._alert: tuple[float, tuple[str, tuple[str, ...], bool, int]] | None = None
@@ -144,13 +145,16 @@ class PiBridge:
             if url is None:
                 continue
             try:
-                parsed = parse(self.fetch(url))
+                raw = self.fetch(url)
+                parsed = parse(raw)
             except (OSError, ValueError):
                 continue
             if parsed is None or (slot == "_camera" and parsed[0] is None):
                 continue
             with self._lock:
                 setattr(self, slot, (self.clock(), parsed))
+                if slot == "_camera":
+                    self.camera_info = raw
 
     def state(self) -> PiState:
         now = self.clock()
