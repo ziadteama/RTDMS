@@ -101,6 +101,8 @@ class PiBridge:
         self.fetch, self.clock = fetch, clock
         self.vehicle_url, self.send = vehicle_url, send
         self._outbox: dict[str, Any] | None = None
+        self._last_report: dict[str, Any] = {"quality": "insufficient"}
+        self._crash_until = -1.0
         self.vehicle_sent = 0
         self.vehicle_failed = 0
         self._alert: tuple[float, tuple[str, tuple[str, ...], bool, int]] | None = None
@@ -114,7 +116,17 @@ class PiBridge:
         and it goes out on the next poll, never blocking the drive loop."""
         if self.vehicle_url is not None:
             with self._lock:
-                self._outbox = report
+                self._last_report = report
+                crash = self.clock() < self._crash_until
+                self._outbox = {**report, "crash": True} if crash else report
+
+    def report_crash(self, hold_s: float = 5.0) -> None:
+        """A hard collision: send it now, and flag every report for `hold_s` (the Pi keeps a
+        report 3 s), so fusion raises the crash emergency and the phone starts its crash SOS."""
+        if self.vehicle_url is not None:
+            with self._lock:
+                self._crash_until = self.clock() + hold_s
+                self._outbox = {**self._last_report, "crash": True}
 
     def poll_once(self) -> None:
         with self._lock:

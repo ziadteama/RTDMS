@@ -20,7 +20,7 @@ class AlertPattern(StrEnum):
 class FusionDecision:
     pattern: AlertPattern
     reasons: list[str] = field(default_factory=list)
-    emergency: str | None = None  # "unresponsive" once the emergency monitor fires
+    emergency: str | None = None  # "unresponsive" (emergency monitor) or "crash" (vehicle)
 
 
 def decide(
@@ -87,6 +87,14 @@ def decide(
         reasons.insert(0, emergency.reason or "driver not responding")
         if emergency.stage is EmergencyStage.EMERGENCY:
             flag = "unresponsive"
+
+    # A crash reported by the vehicle (collision sensor; the CARLA simulator today) is an
+    # emergency at once, whatever the driver's state: the phone starts its crash SOS. It skips
+    # the quality gate on purpose: a crash needs no driving baseline.
+    if vehicle and vehicle.get("crash") is True:
+        pattern = AlertPattern.MAX
+        reasons.insert(0, "vehicle crash")
+        flag = "crash"
 
     return FusionDecision(pattern=pattern, reasons=reasons, emergency=flag)
 

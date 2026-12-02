@@ -42,7 +42,8 @@ function downsample(motion: MotionSample[]): [number, number][] {
 export function triggerSos(kind: 'crash' | 'manual' | 'unresponsive', e?: CrashEvent, motion: MotionSample[] = []): number {
   const live = useLive.getState();
   const tripId = currentTripId();
-  const at = e?.tImpact ?? (kind === 'unresponsive' && live.alert ? payloadTime(live.alert) : Date.now());
+  // Without the phone's own crash event, a Pi emergency (unresponsive or vehicle crash) is timed by the Pi's alert.
+  const at = e?.tImpact ?? (kind !== 'manual' && live.alert?.emergency ? payloadTime(live.alert) : Date.now());
   const id = db.addIncident({
     tripId,
     t: at,

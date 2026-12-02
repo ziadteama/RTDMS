@@ -45,6 +45,11 @@ def vehicle_report(body: object) -> dict[str, object]:
             out[key] = float(v)
         else:
             raise ValueError(f"{key} must be a number")
+    crash = body.get("crash", False)
+    if not isinstance(crash, bool):
+        raise ValueError("crash must be a boolean")
+    if crash:
+        out["crash"] = True  # a collision: fusion raises the crash emergency
     return out
 
 

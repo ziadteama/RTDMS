@@ -416,6 +416,8 @@ def main(argv: list[str] | None = None) -> None:
                 seen_crashes = len(collisions.events)
                 if collisions.events[-1][2] > CRASH_IMPULSE:
                     crash_until = out.t + 5.0
+                    if bridge is not None:
+                        bridge.report_crash()  # Pi: crash emergency -> the phone's crash SOS
             if out.frame is not None:
                 pygame.surfarray.blit_array(screen, out.frame.swapaxes(0, 1))
             source = "scripted driver" if robot is not None else pad.name

@@ -83,3 +83,25 @@ def test_post_vehicle_endpoint() -> None:
     finally:
         server.stop()
         player.close()
+
+
+def test_crash_report_raises_the_crash_emergency_then_clears(clock: Clock) -> None:
+    from rtdms_pi.clock import PhoneClock
+    from rtdms_pi.payloads import alert_payload
+
+    assert vehicle_report({"quality": "insufficient", "crash": True})["crash"] is True
+    assert "crash" not in vehicle_report({"quality": "good", "crash": False})
+    with pytest.raises(ValueError):
+        vehicle_report({"quality": "good", "crash": 1})
+    state = RuntimeState(clock=clock)
+    runtime = Runtime(ScriptedFrameSource([]), NullPhysioSource(),
+                      PatternPlayer(RecordingBuzzer(), autostart=False), state, clock)
+    state.update_vehicle(vehicle_report({"quality": "insufficient", "crash": True}))
+    runtime.tick()
+    d = state.snapshot().decision
+    assert d.pattern is AlertPattern.MAX and d.emergency == "crash"
+    assert alert_payload(d, clock(), PhoneClock())["emergency"] == "crash"
+    clock.advance(3.5)  # the sim stops flagging the crash; the report goes stale
+    runtime.tick()
+    assert state.snapshot().decision.emergency is None
+    runtime.stop()

@@ -32,8 +32,10 @@
     },
     "emergency": {
       "enum": [
-        "unresponsive"
-      ]
+        "unresponsive",
+        "crash"
+      ],
+      "description": "unresponsive: driver not responding (fusion emergency monitor); crash: a collision reported by the vehicle (v1.6)"
     },
     "t_src": {
       "enum": [

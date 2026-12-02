@@ -113,6 +113,25 @@ def test_vehicle_report_is_sent_once_newest_only_and_failures_counted() -> None:
     assert b.vehicle_failed == 1 and b.state().online
 
 
+def test_crash_goes_out_at_once_and_flags_reports_for_a_while() -> None:
+    clock = Clock()
+    sent: list[dict[str, Any]] = []
+    b = PiBridge("A", None, fetch=lambda u: {"pattern": "none"}, clock=clock, vehicle_url="V",
+                 send=lambda u, p: sent.append(p))
+    b.send_vehicle({"quality": "good", "n": 1})
+    b.poll_once()
+    b.report_crash(hold_s=5.0)
+    b.poll_once()  # sent at once, without waiting for the next driving report
+    b.send_vehicle({"quality": "insufficient", "n": 2})
+    b.poll_once()
+    clock.t += 5.1
+    b.send_vehicle({"quality": "insufficient", "n": 3})
+    b.poll_once()
+    assert sent == [{"quality": "good", "n": 1}, {"quality": "good", "n": 1, "crash": True},
+                    {"quality": "insufficient", "n": 2, "crash": True},
+                    {"quality": "insufficient", "n": 3}]
+
+
 def test_no_vehicle_url_sends_nothing() -> None:
     sent: list[Any] = []
     b = PiBridge("A", None, fetch=lambda u: {"pattern": "none"}, send=lambda u, p: sent.append(p))

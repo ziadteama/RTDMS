@@ -39,8 +39,8 @@ def alert_payload(
         "t": round(t, 3),
         "t_src": t_src,
     }
-    if decision.emergency == "unresponsive":
-        d["emergency"] = "unresponsive"
+    if decision.emergency in ("unresponsive", "crash"):
+        d["emergency"] = decision.emergency
     episode = getattr(decision, "episode", 0)
     if episode:
         d["episode"] = episode

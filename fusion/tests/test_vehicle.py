@@ -68,3 +68,11 @@ def test_vehicle_does_not_mask_phone_or_emergency() -> None:
 def test_no_vehicle_report_keeps_old_behaviour() -> None:
     assert decide(face={"state": "drowsy"}).pattern is AlertPattern.REPEATED
     assert decide(face={"state": "distracted"}).pattern is AlertPattern.SHORT_BEEP
+
+
+def test_vehicle_crash_is_an_emergency_at_once() -> None:
+    d = decide(vehicle={"quality": "insufficient", "crash": True})  # no baseline needed
+    assert d.pattern is AlertPattern.MAX and d.emergency == "crash"
+    assert d.reasons[0] == "vehicle crash"
+    assert decide(vehicle={**STEADY, "crash": False}).emergency is None
+    assert decide(vehicle={**STEADY, "crash": "yes"}).emergency is None  # only a real True
