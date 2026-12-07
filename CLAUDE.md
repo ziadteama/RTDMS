@@ -163,6 +163,10 @@ new model must follow (including **ownership zones for parallel work**).
   2026-08-28 from `Z:\Programming\Grad\HR&HRV` (standalone repo `ziadteama/HR-HRV`, commit
   `3339d58`); stray unrelated files (a physics-textbook audit, two mockup PNGs) were dropped in the
   copy. Notes: [Subsystems/Physiology Subsystem.md](Subsystems/Physiology%20Subsystem.md).
+  **Pivot 2026-11-23:** heart rate is *not* a fatigue detector (MPD-DF: no gain beyond drive
+  time). Live roles are vital signs + a quality gate; the fatigue score is shadow only. The Garmin
+  FR265 is the wearable and the wrist vibration. Plan and sync design:
+  [Subsystems/Physiology New Approach.md](Subsystems/Physiology%20New%20Approach.md).
 - `models/face/` — EAR / blink / PERCLOS / gaze / head pose from one MediaPipe inference.
   **Implemented** (core suite + demo `run.py`). Adopted 2026-09-20 from
   `github.com/youssefmedhat4/dms-face` commit `65e3afd`. Phone detection stays a future
@@ -179,8 +183,29 @@ new model must follow (including **ownership zones for parallel work**).
   NCNN models in `models/distraction/models/action_v2/`, `scripts/stream.py --hybrid`) for call and
   texting alerts. Notes:
   [Subsystems/Distraction Subsystem.md](Subsystems/Distraction%20Subsystem.md).
-- `fusion/` — decision stub (`decide()` → alert patterns). GPIO wiring still pending.
-- Wearable firmware and the app: not yet created.
+- `fusion/` — `decide()` → alert patterns; accepts the IR pipeline's debounced `call` / `texting` flags;
+  now runs per frame inside `pi/`. Thresholds still fixed; GPIO buzzer is wired in `pi/`.
+- `app/` — **Sahi**, the driver's Android app (Expo SDK 58, React Native, TypeScript strict, dev
+  build + a local Kotlin module for SMS / call / background sensors). **An end-user product, English
+  only**: tabs Drive / Trips / Settings, hidden Diagnostics. Runs on a real phone (realme GT 6T) and
+  has talked to the Pi's camera server; SOS = WhatsApp first via the relay + link-free SMS. Bluetooth
+  transport (BLE first, HTTP fallback, dev open pairing) merged and partly checked on the phone;
+  Wi-Fi-only-for-video and UI polish not built. Gates:
+  `cd app && npx tsc --noEmit && npx eslint . && npx jest`. Notes:
+  [Subsystems/Mobile App.md](Subsystems/Mobile%20App.md), [Mobile App End-User Scope](Subsystems/Mobile%20App%20End-User%20Scope.md), code docs in `app/docs/`.
+- `pi/` — **Pi runtime** (per-frame fusion, buzzer patterns, Bluetooth phone service, incident
+  recording, hotspot and systemd scripts, health/settings). Merged; 207 Docker tests. **The Bluetooth
+  part runs on the Pi** (user service `rtdms-pi-user`, dev open mode, bench numbers in the Phone-Pi
+  Link note); camera, buzzer and hotspot parts never run on the Pi. Notes: [Subsystems/Pi Runtime.md](Subsystems/Pi%20Runtime.md).
+- `relay/` — **SOS relay**: Node service that sends the crash SOS over WhatsApp (unofficial
+  Baileys library, ban risk accepted by the user). Verified end to end with real messages. Notes:
+  [Subsystems/WhatsApp SOS Relay.md](Subsystems/WhatsApp%20SOS%20Relay.md).
+- `contracts/` — `pi-link/` (phone↔Pi GATT layout, JSON Schemas, fixtures, `validate.py`) and
+  `sos-relay/` (app↔relay API). Coordinator-owned; change only through a CR on the coordination board.
+- Where things stand and what is next: [Subsystems/Open Items and Next Steps.md](Subsystems/Open%20Items%20and%20Next%20Steps.md);
+  decisions and lessons: [Subsystems/Project Log 2026-11.md](Subsystems/Project%20Log%202026-11.md);
+  how the agents work: [Subsystems/Orchestration Playbook.md](Subsystems/Orchestration%20Playbook.md).
+- Wearable firmware: not yet created.
 
 Verify physiology with `cd models/physiology && docker compose run --rm verify` (Docker is
 canonical — no Python 3.11 on this machine).
@@ -195,8 +220,18 @@ running concurrently on the Pi.
 
 ## Repo skills available
 
-Copied from `Z:\Plegmo\.agents\skills\` into `.claude/skills/`:
+All in `.claude/skills/` (sources and commits: `.claude/skills/SOURCES.md`).
+
+Copied from `Z:\Plegmo\.agents\skills\`:
 - `obsidian-bases`, `obsidian-cli`, `obsidian-markdown` — Obsidian vault/notes tooling
 - `faithful-brief` — lossless delegation-brief writing/verification against source plans
 - `find-skills` — discover/install more skills via the Skills CLI
 - `ponytail` — minimal/YAGNI-biased coding discipline (default "full" intensity)
+
+For the mobile app (`app/`), from `expo/skills`, `emilkowalski/skills`, `callstackincubator/agent-skills`:
+- `expo-design-system`, `expo-native-ui`, `expo-ui` — tokens and components, platform styling, `@expo/ui` native controls (load first for UI work)
+- `expo-animation`, `gestures` — motion and gestures (every animation); `review-animations`, `improve-animations` — motion review / audit; `apple-design` — motion and feedback principles
+- `codex-delegate`, `agy-delegate` — hand implementation to Codex / Antigravity and review the diff yourself; `ui-ux-pro-max` (design guidance and design-system generator), `wireframe-spec` (wireframe specs), `obsidian-documentation` (vault docs); `competitive-brief`, `competitor-analysis` — competitor studies
+- `taste-design` (Google Stitch DESIGN.md anti-generic standards), `impeccable` (design critique/polish; its launcher downloads a verified binary from GitHub releases on first run) — use to avoid generic AI-looking UI
+- `expo-router`, `expo-project-structure`, `expo-data-fetching`, `expo-dev-client`, `expo-module` — navigation, layout, data loading, dev builds, native modules
+- `react-native-best-practices` — FPS, re-renders, bundle size (before finishing app work)

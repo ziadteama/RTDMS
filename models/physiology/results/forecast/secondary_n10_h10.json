@@ -1,0 +1,169 @@
+{
+  "analysis": "SECONDARY pooled out-of-fold (not the pre-registered rule)",
+  "arms": {
+    "e2_resid": {
+      "lead_time": {
+        "median_lead_s": 494.0,
+        "n_detected": 17,
+        "n_events": 64
+      },
+      "pooled_auroc": 0.5041166927355744,
+      "pooled_bootstrap_vs_logreg_time": {
+        "ci_diff": [
+          -0.3217942996598561,
+          -0.03588841226695452
+        ],
+        "mean_diff": -0.17801107567012422
+      },
+      "recall_at_5pct_far": {
+        "actual_far": 0.05117912694430507,
+        "recall": 0.030025020850708923,
+        "threshold": 0.5263834976132696,
+        "threshold_rule": "per held-out subject, from other subjects' out-of-fold negatives"
+      }
+    },
+    "e2_resid_time": {
+      "lead_time": {
+        "median_lead_s": 594.0,
+        "n_detected": 26,
+        "n_events": 64
+      },
+      "pooled_auroc": 0.6663737314685357,
+      "pooled_bootstrap_vs_logreg_time": {
+        "ci_diff": [
+          -0.027769319506170863,
+          0.0010400930083170486
+        ],
+        "mean_diff": -0.010666437927352888
+      },
+      "recall_at_5pct_far": {
+        "actual_far": 0.050175614651279475,
+        "recall": 0.3094245204336947,
+        "threshold": 0.6881030676730684,
+        "threshold_rule": "per held-out subject, from other subjects' out-of-fold negatives"
+      }
+    },
+    "hgb_hr": {
+      "lead_time": {
+        "median_lead_s": 397.5,
+        "n_detected": 18,
+        "n_events": 64
+      },
+      "pooled_auroc": 0.5425211946752937,
+      "pooled_bootstrap_vs_hgb_time": {
+        "ci_diff": [
+          -0.23992055479879706,
+          0.02590400830788257
+        ],
+        "mean_diff": -0.10212086797631646
+      },
+      "recall_at_5pct_far": {
+        "actual_far": 0.0517923844567096,
+        "recall": 0.05004170141784821,
+        "threshold": 0.6834106110580183,
+        "threshold_rule": "per held-out subject, from other subjects' out-of-fold negatives"
+      }
+    },
+    "hgb_hr_time": {
+      "lead_time": {
+        "median_lead_s": 592.0,
+        "n_detected": 33,
+        "n_events": 64
+      },
+      "pooled_auroc": 0.6851555971802523,
+      "pooled_bootstrap_vs_hgb_time": {
+        "ci_diff": [
+          -0.029990530362183698,
+          0.12478924624671901
+        ],
+        "mean_diff": 0.04521031671547193
+      },
+      "recall_at_5pct_far": {
+        "actual_far": 0.05140212967608853,
+        "recall": 0.33694745621351124,
+        "threshold": 0.6500352236724467,
+        "threshold_rule": "per held-out subject, from other subjects' out-of-fold negatives"
+      }
+    },
+    "hgb_time": {
+      "lead_time": {
+        "median_lead_s": 594.0,
+        "n_detected": 28,
+        "n_events": 64
+      },
+      "pooled_auroc": 0.640557817433764,
+      "recall_at_5pct_far": {
+        "actual_far": 0.05006411328538775,
+        "recall": 0.347789824854045,
+        "threshold": 0.6577542907646954,
+        "threshold_rule": "per held-out subject, from other subjects' out-of-fold negatives"
+      }
+    },
+    "logreg_hr": {
+      "lead_time": {
+        "median_lead_s": 358.5,
+        "n_detected": 6,
+        "n_events": 64
+      },
+      "pooled_auroc": 0.5591494984554178,
+      "pooled_bootstrap_vs_logreg_time": {
+        "ci_diff": [
+          -0.25664799849201686,
+          0.012442451770982611
+        ],
+        "mean_diff": -0.12209096383889471
+      },
+      "recall_at_5pct_far": {
+        "actual_far": 0.053799409042760774,
+        "recall": 0.04837364470391994,
+        "threshold": 0.6702427230783645,
+        "threshold_rule": "per held-out subject, from other subjects' out-of-fold negatives"
+      }
+    },
+    "logreg_hr_time": {
+      "lead_time": {
+        "median_lead_s": 540.0,
+        "n_detected": 17,
+        "n_events": 64
+      },
+      "pooled_auroc": 0.6548464059385312,
+      "pooled_bootstrap_vs_logreg_time": {
+        "ci_diff": [
+          -0.059705796782905704,
+          0.010456839238836396
+        ],
+        "mean_diff": -0.022658426054590144
+      },
+      "recall_at_5pct_far": {
+        "actual_far": 0.052795896749735186,
+        "recall": 0.14929107589658047,
+        "threshold": 0.7200836376726166,
+        "threshold_rule": "per held-out subject, from other subjects' out-of-fold negatives"
+      }
+    },
+    "logreg_time": {
+      "lead_time": {
+        "median_lead_s": 594.0,
+        "n_detected": 27,
+        "n_events": 64
+      },
+      "pooled_auroc": 0.6769668262047553,
+      "recall_at_5pct_far": {
+        "actual_far": 0.05023136533422534,
+        "recall": 0.34612176814011675,
+        "threshold": 0.684539752692307,
+        "threshold_rule": "per held-out subject, from other subjects' out-of-fold negatives"
+      }
+    }
+  },
+  "clean_upper_bound": false,
+  "horizon_min": 10,
+  "metadata": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "python": "3.12.3",
+    "seeds": {},
+    "sklearn": "1.9.1"
+  },
+  "tag": "n10"
+}

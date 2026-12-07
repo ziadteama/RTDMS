@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "alert",
+  "type": "object",
+  "required": [
+    "pattern",
+    "reasons",
+    "t"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "pattern": {
+      "enum": [
+        "none",
+        "short_beep",
+        "repeated",
+        "continuous",
+        "max"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 48
+      },
+      "maxItems": 4
+    },
+    "t": {
+      "type": "number",
+      "description": "UTC epoch seconds in phone time (v1.3)"
+    },
+    "emergency": {
+      "enum": [
+        "unresponsive"
+      ]
+    },
+    "t_src": {
+      "enum": [
+        "phone",
+        "pi"
+      ]
+    },
+    "episode": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "alert policy episode: starts once per value (v1.5)"
+    }
+  }
+}

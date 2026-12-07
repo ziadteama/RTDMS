@@ -20,13 +20,32 @@ Project 2 (the build phase this repo is for).
 
 ## Implementation (Project 2)
 
+- [[Presentation 2026-11-24]] — **24 Nov demo — start here** (tag `Final Blow`; checkup + what must be ON)
+- [[Handoff 2026-11-23 Demo]] — 23 Nov history / soft spots (superseded by Presentation note)
+- [[Open Items and Next Steps]] — **what is not done yet** (hardware, app, SOS, product questions)
+- [[MVP Readiness]] — is what we have enough for an MVP? (22 Nov: phone-side yes, full chain no; the gaps and the order to close them)
+- [[Project Log 2026-11]] — decisions, evidence and lessons of 21–22 Nov 2026
+- [[Demo Prep 2026-11-23]] — live demo dashboard, distraction/calibration fixes from recorded Pi sessions, report audit (23 Nov evening)
+- [[Orchestration Playbook]] · [[Dev Environment and Test Devices]] · [[Coordination Board 2026-11]] — how the agents work, how to run and test everything, the raw trail
 - [[Agent Guide]] — **start here if you're an agent about to dev, explore, or delegate work**
 - [[Models Index]] — status of all models + fusion/alert/firmware
   - [[Physiology Subsystem]] — HR/PRV fatigue inference · `models/physiology/` · **implemented**
+    - [[Physiology Decision Log]] — Nov 2026: is the HR/HRV fatigue model usable? MPD-DF results, Codex reviews, next steps
+    - [[Physiology New Approach]] — **current plan (23 Nov)**: HR from the Garmin, vital signs + shadow score, watch–Pi–phone sync
+    - [[Physiology Fusion Approach]] — superseded: Garmin confirm role + training tiers for fusion
+    - [[Physiology Repo Review 2026-11-29]] — 10 public HR/HRV repos checked against our Garmin path: nothing to adopt, 3 ideas, 1 dataset
+    - [[Fatigue Forecast v1 Plan]] — **proposed**: hazard model warning 5/10/15 min ahead from clock + time of day + sleep check-in + camera trends; HR/HRV off-by-default switches; vendor-neutral
+    - [[HR Forecast Experiment 2026-11-29]] — **can Garmin HR forecast fatigue 5–15 min ahead?** Pass rules fixed in advance; forecasting, detrended and sequence models
   - [[Face Subsystem]] — EAR/PERCLOS/gaze/head-pose · `models/face/` · **implemented (core)** · live on the Pi via LiteRT, 2026-10-10 ([[Face Subsystem#Running on the Pi|status]])
   - [[Phone Subsystem]] — phone/eating distraction · `models/phone/` · **ONNX wired**
+- [[Mobile App End-User Scope]] — Sahi is an end-user product (not admin): audience, needs, audit, target tabs, open product questions · **decided**
+- [[Mobile App]] — **Sahi**, the React Native driver app (live view, alerts, crash detection, incident clip) · `app/` · **MVP built** (mock Pi + demo mode; not yet on a phone, Pi endpoints pending)
 - [[Raspberry Pi 5 Target]] — the deployment device, surveyed live over SSH
 - [[Pi Setup Plan]] — researched optimal configuration + the blockers to resolve first
+- [[Competitor App Study]] — dashcam, fleet/driver-monitoring and crash-detection apps studied for Sahi: patterns to copy, mistakes to avoid, gaps · **research (web only, no hands-on teardown yet)**
+- [[WhatsApp SOS Relay]] — crash SOS over WhatsApp (unofficial lib) + link-free SMS backup · `relay/` · **verified end to end with real messages**
+- [[Pi Runtime]] — the Pi-side runtime (`pi/`): fusion loop, buzzer, BLE phone service, incidents, hotspot · **built, Docker-verified only, not run on the Pi**
+- [[Phone-Pi Link]] — Sahi app ↔ Pi transport: research, dashcam reference pattern, recommended BLE + Wi-Fi hybrid, bench-spike plan · **proposed, nothing measured**
 
 > [!warning] Working principle
 > The report is a **starting point, not a spec**. Prefer the better/optimal technical option, then

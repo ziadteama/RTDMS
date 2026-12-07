@@ -8,6 +8,8 @@
     python scripts/stream.py --drowsiness --hybrid --no-detect --mesh
         # v2 phone alerts (action classifier + phone checks, hybrid.py), no box detector,
         # face mesh drawn on the view
+    python scripts/stream.py --drowsiness --hybrid --held --no-detect --mesh
+        # + drinking: hand at the mouth + cup (held_live.py). The phone path is unchanged.
 
 Open http://<pi address>:8080 on any computer on the same network: the camera view with the
 detector's boxes and the alert state, plus /status (JSON: fps, per-stage ms, CPU temperature,
@@ -38,6 +40,7 @@ import cv2  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from drowsiness import parse_phone_calibration  # noqa: E402
 from run import apply_overrides  # noqa: E402
 
 from rtdms_distraction.capture import open_source  # noqa: E402
@@ -69,6 +72,9 @@ const y=s.hybrid;if(y){for(const k of ['call','texting'])h+=`<tr><td>${k==='call
 `<td class="${y[k]?'alert':''}">${y[k]?'ALERT':'none'}</td></tr>`;
 h+=`<tr><td>action</td><td>${y.action ?? '-'} ${y.p ?? ''}</td></tr>`+
 `<tr><td>phone at ear / lap</td><td>${y.ear ?? '-'} / ${y.lap ?? '-'}</td></tr>`;}
+const g=s.held;if(g){h+=`<tr><td>DRINKING</td>`+
+`<td class="${g.eating_drinking&&g.kind==='drinking'?'alert':''}">${g.eating_drinking&&g.kind==='drinking'?'ALERT':'none'}</td></tr>`+
+`<tr><td>hand at mouth</td><td>${g.near?'yes':'no'}</td></tr>`;}
 const d=s.drowsiness;if(d){const c=d.state==='drowsy'?'alert':(d.state==='warning'?'warning':'');
 h+=`<tr><td>DROWSINESS</td><td class="${c}">${d.state.toUpperCase()}</td></tr>`+
 `<tr><td>PERCLOS</td><td>${d.perclos==null?'-':Math.round(d.perclos*100)+'%'}`+
@@ -99,7 +105,20 @@ class Shared:
         self.viewers = 0
         self.status: dict = {"fps": 0, "face": False, "baseline": 0, "levels": {}, "ms": {}}
         self.running = True
+        self.exit_code = 0  # non-zero when the pipeline thread died (camera missing, crash)
         self.calibrate = False  # set by POST /calibrate, consumed by the pipeline thread
+
+        self.phone_calibration: dict | None = None  # guarded by cond
+        self.calibration_error: str | None = None  # guarded by cond
+
+    def submit_phone_calibration(self, payload: dict) -> None:
+        """Validate and queue a snapshot; the latest submission wins."""
+        from dms_face.calibration import DriverProfile, profile_from_phone
+
+        profile_from_phone(payload, DriverProfile())
+        with self.cond:
+            self.phone_calibration = dict(payload)
+            self.calibration_error = None
 
 
 ROTATE = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
@@ -148,10 +167,15 @@ def pipeline_loop(args, shared: Shared) -> None:
         from hybrid import Hybrid
 
         hybrid = Hybrid(resolve_path(args.hybrid_models))
+    held = None
+    if args.held:
+        from held_live import HeldLive
+
+        held = HeldLive(resolve_path(args.held_models), pcfg.pose.weights)
     det_name = "off" if args.no_detect else pcfg.detector.weights
     print(f"[stream] {src.describe()} -> view {pipe.roi.out_w}x{pipe.roi.out_h}; "
           f"detector {det_name}; v2 phone {'on' if hybrid else 'off'}; "
-          f"drowsiness {'on' if drowsy else 'off'}; "
+          f"drowsiness {'on' if drowsy else 'off'}; drinking {'on' if held else 'off'}; "
           f"texting rule {'on' if rcfg.simple.texting else 'off'}; log {log.path}", flush=True)
     n, fps, t0, last_enc = 0, 0.0, time.perf_counter(), 0.0
     try:
@@ -173,6 +197,15 @@ def pipeline_loop(args, shared: Shared) -> None:
                 if shared.calibrate:
                     shared.calibrate = False
                     drowsy.start_calibration()
+                with shared.cond:
+                    payload = shared.phone_calibration
+                    error = shared.calibration_error
+                    shared.phone_calibration = None
+                    shared.calibration_error = None
+                if payload is not None:
+                    drowsy.apply_phone_calibration(payload)
+                elif error is not None:
+                    drowsy.message = f"calibration failed: {error}"
                 dz = drowsy.feed(t, res.face.landmarks if res.face is not None else None)
             hy = None
             if hybrid is not None:
@@ -180,6 +213,23 @@ def pipeline_loop(args, shared: Shared) -> None:
                 hy = hybrid.feed(t, v, res.face.landmarks if res.face is not None else None)
                 for a in hy.get("onsets", []):
                     print(f"[event] t={t:.2f} v2 {a} ALERT", flush=True)
+            hl = None
+            if held is not None:
+                v = res.view if res.view.ndim == 2 else cv2.cvtColor(res.view, cv2.COLOR_BGR2GRAY)
+                # Veto drinking if call is latched OR the ear crop already sees a phone (phone at
+                # cheek often tops as "drinking", so waiting for the 2 s call latch is too late).
+                ear = None if hy is None else hy.get("ear")
+                phone_on = bool(
+                    hy is not None and (
+                        hy["call"] or hy["texting"]
+                        or (isinstance(ear, (int, float)) and float(ear) > 0.5)
+                    )
+                )
+                hl = held.feed(t, v, res.face.landmarks if res.face is not None else None,
+                               res.face.pitch_deg if res.face is not None else None,
+                               phone_on)
+                for a in hl["onsets"]:
+                    print(f"[event] t={t:.2f} {a} ALERT", flush=True)
             if n % 15 == 0:
                 now = time.perf_counter()
                 fps, t0 = 15 / (now - t0), now
@@ -197,11 +247,16 @@ def pipeline_loop(args, shared: Shared) -> None:
             if args.no_detect:  # the release box rules have no input: hide them
                 status["levels"] = {}
                 res.behaviours = {}
-                res.level = "alert" if hy is not None and (hy["call"] or hy["texting"]) else "none"
+                phone_alert = hy is not None and (hy["call"] or hy["texting"])
+                held_alert = hl is not None and hl["eating_drinking"]
+                res.level = "alert" if phone_alert or held_alert else "none"
                 status["ms"].pop("detect", None)
             if hy is not None:
                 status["hybrid"] = {k: v for k, v in hy.items() if k not in ("onsets", "ms")}
                 status["ms"]["v2_phone"] = hy["ms"]
+            if hl is not None:
+                status["held"] = {k: v for k, v in hl.items() if k not in ("onsets", "ms")}
+                status["ms"]["held"] = hl["ms"]
             jpeg = None
             now = time.perf_counter()
             if shared.viewers and now - last_enc >= 1.0 / args.stream_fps:
@@ -226,12 +281,22 @@ def pipeline_loop(args, shared: Shared) -> None:
                                 f"lap {hy['lap'] if hy['lap'] is not None else '-'}")
                     if alerts:
                         banner = (banner + "  |  " if banner else "") +                             " + ".join(alerts) + " ALERT"
+                if hl is not None:
+                    obj = "-" if hl["object"] is None else hl["object"]
+                    alert = f"{hl['kind'].upper()} ALERT" if hl["eating_drinking"] else "none"
+                    info.append(f"DRINKING: {alert}  hand at mouth "
+                                f"{'yes' if hl['near'] else 'no'}  object {obj} {hl['seen'] or ''}")
+                    if hl["eating_drinking"]:
+                        banner = (banner + "  |  " if banner else "") + alert
                 frame = render(res, fps, rcfg.phone_in_hand.holder_zones, debug=args.debug,
-                               info=info, banner=banner)
+                               info=None if args.no_panel else info, banner=banner,
+                               panel=not args.no_panel)
                 if args.mesh and res.face is not None:
                     draw_mesh(frame, res.face.landmarks)
                 if hybrid is not None:
                     hybrid.draw(frame)
+                if held is not None:
+                    held.draw(frame)
                 if frame.shape[1] > args.max_width:
                     s = args.max_width / frame.shape[1]
                     frame = cv2.resize(frame, (args.max_width, round(frame.shape[0] * s)),
@@ -251,13 +316,26 @@ def pipeline_loop(args, shared: Shared) -> None:
         print(f"[stream] stopped after {n} frames; events in {log.path}", flush=True)
 
 
+def pipeline_worker(args, shared: Shared) -> None:
+    """pipeline_loop in the worker thread: any failure (no camera, no frames in 5 s, a crash)
+    is logged and turned into a non-zero process exit, so systemd backs off instead of the
+    process lingering with a dead pipeline."""
+    try:
+        pipeline_loop(args, shared)
+    except Exception as e:  # noqa: BLE001
+        print(f"[stream] FATAL: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        shared.exit_code = 1
+    finally:
+        shared.running = False
+
+
 def make_handler(shared: Shared):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):  # keep the console for events
             pass
 
-        def _send(self, body: bytes, ctype: str) -> None:
-            self.send_response(200)
+        def _send(self, body: bytes, ctype: str, status: int = 200) -> None:
+            self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -266,7 +344,24 @@ def make_handler(shared: Shared):
 
         def do_POST(self):  # noqa: N802 (http.server API)
             if self.path.startswith("/calibrate"):
-                shared.calibrate = True
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length < 0:
+                        raise ValueError("invalid Content-Length")
+                    if length > 0:
+                        body = self.rfile.read(min(length, 4096))
+                        if length > 4096:
+                            raise ValueError("calibration body too large")
+                        shared.submit_phone_calibration(parse_phone_calibration(body))
+                    else:
+                        shared.calibrate = True
+                except ValueError as e:
+                    reason = str(e)
+                    with shared.cond:
+                        shared.calibration_error = reason
+                    self._send(json.dumps({"ok": False, "error": reason}).encode(),
+                               "application/json", 400)
+                    return
                 self._send(b'{"ok": true}', "application/json")
             else:
                 self.send_error(404)
@@ -323,6 +418,8 @@ def parse_args(argv=None):
     p.add_argument("--weights", help="override detector.weights (e.g. the INT8 model)")
     p.add_argument("--detect-every", type=int, help="run the detector every Nth frame")
     p.add_argument("--debug", action="store_true", help="draw face mesh, zones and timings")
+    p.add_argument("--no-panel", action="store_true",
+                   help="omit the right-hand debug status column (presentation / dashboard)")
     p.add_argument("--stream-fps", type=float, default=10.0, help="max frames sent per second")
     p.add_argument("--max-width", type=int, default=640, help="downscale the stream to this")
     p.add_argument("--jpeg-quality", type=int, default=70)
@@ -338,6 +435,10 @@ def parse_args(argv=None):
                    help="v2 phone alerts: action classifier + ear / lap phone checks (hybrid.py)")
     p.add_argument("--hybrid-models", default="models/action_v2",
                    help="folder with the three INT8 NCNN classifiers for --hybrid")
+    p.add_argument("--held", action="store_true",
+                   help="drinking: hand at the mouth + cup in hand (held_live.py); phone path unchanged")
+    p.add_argument("--held-models", default="models/held_v1",
+                   help="folder with held_food3.onnx, yolo26n_coco_320.onnx, held_params.json, mouth_fit.json")
     p.add_argument("--no-detect", action="store_true",
                    help="do not run the phone / drink / food box detector at all")
     p.add_argument("--mesh", action="store_true", help="draw every face-mesh point on the view")
@@ -366,7 +467,7 @@ class DualStackServer(ThreadingHTTPServer):
 def main(argv=None) -> int:
     args = parse_args(argv)
     shared = Shared()
-    worker = threading.Thread(target=pipeline_loop, args=(args, shared), daemon=True)
+    worker = threading.Thread(target=pipeline_worker, args=(args, shared), daemon=True)
     worker.start()
     srv = DualStackServer((args.host, args.port), make_handler(shared))
     print(f"[stream] open http://<this machine>:{args.port}  (Ctrl-C to stop)", flush=True)
@@ -379,7 +480,7 @@ def main(argv=None) -> int:
     shared.running = False
     srv.shutdown()
     worker.join(5)
-    return 0
+    return shared.exit_code
 
 
 if __name__ == "__main__":
