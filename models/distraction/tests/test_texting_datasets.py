@@ -15,7 +15,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import texting_convert_dmd as dmd  # noqa: E402
-from texting_build_dataset import balance, is_val, parse_map  # noqa: E402
+from texting_build_dataset import balance, is_val, parse_map, spread  # noqa: E402
 from texting_common import load_timeline, source_of, subject_of  # noqa: E402
 from texting_train import merge  # noqa: E402
 
@@ -161,3 +161,12 @@ def test_merge_prefixes_by_source(tmp_path):
     names = sorted(p.name for p in (out / "train" / "phone").iterdir())
     assert names == ["dmd_a.png", "own_a.png"]
     assert not (out / "review").exists()
+
+
+def test_spread_takes_evenly_spaced_images_per_folder():
+    a = [Path(f"d0/c1/{i:03d}.jpg") for i in range(75)]
+    b = [Path(f"d1/c1/{i:03d}.jpg") for i in range(5)]
+    out = spread(a + b, 25)
+    picked = sorted(p for p in out if p.parts[0] == "d0")
+    assert len(picked) == 25 and picked[0].name == "000.jpg" and picked[-1].name == "074.jpg"
+    assert sum(p.parts[0] == "d1" for p in out) == 5  # fewer than n: all kept

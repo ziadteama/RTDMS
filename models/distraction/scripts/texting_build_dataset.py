@@ -84,6 +84,9 @@ def parse_args(argv=None):
     p.add_argument("--source", help="dataset name for the manifest (default: from the clip's "
                                     ".json, else 'own'; images: required)")
     p.add_argument("--subject-regex", help="images: regex whose group 1 is the driver id")
+    p.add_argument("--max-per-folder", type=int,
+                   help="images: at most this many per folder, evenly spaced (consecutive "
+                        "frames are near duplicates; saves hours on large sets)")
     p.add_argument("--out", default="data/texting_hands/own")
     p.add_argument("--val-subjects", help="comma-separated subjects for val")
     p.add_argument("--val-frac", type=float, default=0.2,
@@ -159,6 +162,22 @@ def from_videos(args, cfg, est) -> list[dict]:
     return rows
 
 
+def spread(paths: list[Path], n: int) -> list[Path]:
+    """At most n paths per folder, evenly spaced through the folder's sorted list."""
+    by_dir: dict[Path, list[Path]] = {}
+    for p in paths:
+        by_dir.setdefault(p.parent, []).append(p)
+    out = []
+    for files in by_dir.values():
+        files.sort()
+        if len(files) <= n:
+            out += files
+        else:
+            out += [files[round(i * (len(files) - 1) / (n - 1))] if n > 1 else files[0]
+                    for i in range(n)]
+    return out
+
+
 def from_images(args, cfg, est) -> list[dict]:
     if not args.source:
         raise SystemExit("--images needs --source (dataset name)")
@@ -166,6 +185,8 @@ def from_images(args, cfg, est) -> list[dict]:
     root = Path(args.images)
     rx = re.compile(args.subject_regex) if args.subject_regex else None
     imgs = [p for p in find_images(root) if p.parent.name in mapping]
+    if args.max_per_folder:
+        imgs = spread(imgs, args.max_per_folder)
     skipped = sorted({p.parent.name for p in find_images(root)} - set(mapping))
     if skipped:
         print("folders not in --map (skipped):", skipped)
