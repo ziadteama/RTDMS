@@ -48,13 +48,13 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from texting_common import (  # noqa: E402
+    ImageFaces,
     add_view_args,
     face_center,
     find_images,
     find_videos,
     frames,
     has_phone,
-    image_face,
     label_at,
     load_timeline,
     source_of,
@@ -214,22 +214,27 @@ def from_images(args, cfg, est) -> list[dict]:
         print("folders not in --map (skipped):", skipped)
     rows: list[dict] = []
     no_face = 0
-    for k, path in enumerate(imgs):
-        lab, subj = mapping[path.parent.name], subject(path)
-        gray, face = image_face(path, args)
-        if face is None:
-            no_face += 1
-            continue
-        kp = est(gray, face_center(face))
-        for i, (cls, crop) in enumerate(hand_rows(gray, face, kp, lab, cfg, args.pair_dist)):
-            uid = hashlib.sha1(path.as_posix().encode()).hexdigest()[:8]  # same names in 2 dirs
-            rows.append(dict(file=f"{args.source}_{path.parent.name}_{path.stem}_{uid}_{i}.png",
-                             split="val" if is_val(subj, args) else "train", cls=cls,
-                             label=lab, source=args.source, subject=subj or "",
-                             video=path.name, t="", hand=i, crop=crop))
-        if (k + 1) % 200 == 0 or k + 1 == len(imgs):
-            print(f"[{k + 1}/{len(imgs)}] images, {len(rows)} hand crops, {no_face} without a "
-                  "face", flush=True)
+    faces = ImageFaces(args)  # one face mesh for all images (see ImageFaces)
+    try:
+        for k, path in enumerate(imgs):
+            lab, subj = mapping[path.parent.name], subject(path)
+            gray, face = faces(path)
+            if face is None:
+                no_face += 1
+                continue
+            kp = est(gray, face_center(face))
+            for i, (cls, crop) in enumerate(hand_rows(gray, face, kp, lab, cfg, args.pair_dist)):
+                uid = hashlib.sha1(path.as_posix().encode()).hexdigest()[:8]  # same stem, 2 dirs
+                name = f"{args.source}_{path.parent.name}_{path.stem}_{uid}_{i}.png"
+                rows.append(dict(file=name,
+                                 split="val" if is_val(subj, args) else "train", cls=cls,
+                                 label=lab, source=args.source, subject=subj or "",
+                                 video=path.name, t="", hand=i, crop=crop))
+            if (k + 1) % 200 == 0 or k + 1 == len(imgs):
+                print(f"[{k + 1}/{len(imgs)}] images, {len(rows)} hand crops, {no_face} without a "
+                      "face", flush=True)
+    finally:
+        faces.close()
     return rows
 
 

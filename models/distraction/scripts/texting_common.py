@@ -5,7 +5,7 @@ Labels: the recording's .json sidecar from record.py --guided ("timeline": start
 written the same way by texting_convert_dmd.py (plus "source": "dmd"), or a <video>.labels.csv
 next to it with columns start,end,label (seconds) for hand-labelled clips.
 
-Still images (class-folder datasets): image_face() runs the same face mesh on one picture.
+Still images (class-folder datasets): ImageFaces runs the same face mesh on single pictures.
 """
 
 from __future__ import annotations
@@ -142,29 +142,66 @@ def make_pipeline(args, size: tuple[int, int], driver_lock: bool | None = None
     return DistractionPipeline(pcfg, rcfg, size, detector=_NoDetector())
 
 
-def image_face(path: Path, args) -> tuple[np.ndarray | None, FaceObservation | None]:
-    """One still image -> (gray driver view, face). The face cropper searches one tile per
-    frame and the driver lock needs a full cycle, so the image is fed as a short still 'video'
-    to a fresh pipeline until the face mesh returns a face. The lock can refuse a still with
+class ImageFaces:
+    """Face mesh on still images, reusing ONE pipeline per (image size, driver lock) for all of
+    them. Creating and closing a MediaPipe landmarker per image (tens of thousands of times)
+    failed on Windows with "Failed to allocate tensors"; reuse avoids that and is faster.
+
+    Per image: a black frame first (MediaPipe's VIDEO mode would otherwise keep tracking the
+    previous image's face), the cropper / driver lock reset to a fresh search, then the image fed
+    as a short still 'video' until the face mesh returns a face. The lock can refuse a still with
     two faces in it; then the search is repeated without the lock (first face found)."""
-    img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-    if img is None:
-        return None, None
-    h, w = img.shape[:2]
-    v = img
-    for lock in (None, False):
-        pipe = make_pipeline(args, (w, h), lock)
-        try:
+
+    def __init__(self, args):
+        self.args = args
+        self.pipes: dict[tuple, DistractionPipeline] = {}
+        self.t = 0.0
+
+    def _pipe(self, size: tuple[int, int], lock: bool | None) -> DistractionPipeline:
+        key = (size, lock)
+        if key not in self.pipes:
+            self.pipes[key] = make_pipeline(self.args, size, lock)
+        return self.pipes[key]
+
+    def _step(self, pipe: DistractionPipeline, img: np.ndarray):
+        self.t += 1 / 15
+        return pipe.process(img, self.t)
+
+    @staticmethod
+    def _reset(pipe: DistractionPipeline) -> None:
+        fm = pipe.facemesh
+        if fm is None:
+            return
+        c = fm.cropper
+        c.tracking, c._k, c._misses, c.box = False, 0, 0, c.tiles[0]
+        fm._tiles_seen = 0
+        if fm.lock is not None:
+            old = fm.lock
+            fm.lock = type(old)(old.region, old.relock_after_s, old.max_jump, old.max_scale)
+
+    def __call__(self, path: Path) -> tuple[np.ndarray | None, FaceObservation | None]:
+        img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            return None, None
+        h, w = img.shape[:2]
+        v = img
+        for lock in (None, False):
+            pipe = self._pipe((w, h), lock)
+            self._step(pipe, np.zeros_like(img))  # drop MediaPipe's tracking of the last image
+            self._reset(pipe)
             n = 2 * len(pipe.facemesh.cropper.tiles) + 4 if pipe.facemesh is not None else 1
-            for i in range(n):
-                res = pipe.process(img, i / 15)
+            for _ in range(n):
+                res = self._step(pipe, img)
                 v = res.view if res.view.ndim == 2 else cv2.cvtColor(res.view,
                                                                      cv2.COLOR_BGR2GRAY)
                 if res.face is not None:
                     return v, res.face
-        finally:
+        return v, None
+
+    def close(self) -> None:
+        for pipe in self.pipes.values():
             pipe.close()
-    return v, None
+        self.pipes.clear()
 
 
 def find_images(root: Path) -> list[Path]:
