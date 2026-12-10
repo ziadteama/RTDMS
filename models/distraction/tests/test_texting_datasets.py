@@ -66,24 +66,50 @@ def test_dmd_end_to_end_writes_sidecar(tmp_path):
         w.write(np.zeros((48, 64, 3), np.uint8))
     w.release()
     (sess / "gA_5_s1_x_rgb_face.mp4").write_bytes(vid.read_bytes())
-    ann = {"openlabel": {"actions": {"0": {"type": "driver_actions/texting_left",
-                                           "frame_intervals": [{"frame_start": 0,
-                                                                "frame_end": 59}]}}}}
+    ann = {"openlabel": {
+        "streams": sync(body=15, hands=20),  # face started first; body 15 frames later
+        "actions": {"0": {"type": "driver_actions/texting_left",
+                          "frame_intervals": [{"frame_start": 15, "frame_end": 74}]}}}}
     (sess / "gA_5_s1_x_rgb_ann_distraction.json").write_text(json.dumps(ann))
-    restricted = tmp_path / "gA" / "2" / "s1"
-    restricted.mkdir(parents=True)
-    (restricted / "gA_2_s1_x_rgb_ann_distraction.json").write_text(json.dumps(ann))
+    unlisted = tmp_path / "gA" / "2" / "s1"
+    unlisted.mkdir(parents=True)
+    (unlisted / "gA_2_s1_x_rgb_ann_distraction.json").write_text(json.dumps(ann))
+    (unlisted / "gA_2_s1_x_rgb_body.mp4").write_bytes(vid.read_bytes())
 
     assert dmd.main([str(tmp_path), "--dry-run"]) == 0
     assert not vid.with_suffix(".json").exists()
     assert dmd.main([str(tmp_path)]) == 0
     side = json.loads(vid.with_suffix(".json").read_text())
     assert side["subject"] == "dmd_5" and side["source"] == "dmd"
+    # mosaic frames 15..74 = body frames 0..59 = 0-2 s at 30 fps
     assert side["timeline"] == [{"start": 0.0, "end": 2.0, "label": "texting_left"}]
+    assert side["sync_shift_frames"] == 15
     assert load_timeline(vid) == [(0.0, 2.0, "texting_left")]
     assert subject_of(vid) == "dmd_5" and source_of(vid) == "dmd"
     assert not (sess / "gA_5_s1_x_rgb_face.json").exists()  # body camera only
-    assert not (restricted / "gA_2_s1_x_rgb_body.json").exists()
+    assert (unlisted / "gA_2_s1_x_rgb_body.json").exists()  # every downloaded subject...
+    (unlisted / "gA_2_s1_x_rgb_body.json").unlink()
+    dmd.main([str(tmp_path), "--only-listed"])  # ...unless only the README's list is wanted
+    assert not (unlisted / "gA_2_s1_x_rgb_body.json").exists()
+
+
+def sync(body, hands):
+    def cam(shift):
+        return {"stream_properties": {"sync": {"frame_shift": shift}}}
+    return {"face_camera": cam(0), "body_camera": cam(body), "hands_camera": cam(hands)}
+
+
+@pytest.mark.parametrize("body,hands,want_body,want_face,want_hands", [
+    (15, 20, 15, 0, 20),     # face first: body = mosaic - 15
+    (-10, 5, 0, 10, 15),     # body first: body = mosaic, face = mosaic - 10 (DEx: + shift_bf)
+    (-5, -12, 7, 12, 0),     # hands first: body = mosaic + shift_hb = mosaic - 7
+])
+def test_dmd_camera_shift_matches_dex_rule(body, hands, want_body, want_face, want_hands):
+    ann = {"openlabel": {"streams": sync(body, hands)}}
+    assert dmd.camera_shift(ann, "body") == want_body
+    assert dmd.camera_shift(ann, "face") == want_face
+    assert dmd.camera_shift(ann, "hands") == want_hands
+    assert dmd.camera_shift({"openlabel": {}}, "body") is None
 
 
 def test_dmd_never_overwrites_a_foreign_sidecar(tmp_path):

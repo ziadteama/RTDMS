@@ -53,7 +53,7 @@ inside the project).
 
 | Dataset | Use | Get it |
 |---|---|---|
-| DMD (Vicomtech) | Real cars, 37 drivers, frame-level `texting_right` / `texting_left` / `phonecall_*` / `safe_drive` labels. Since 2026 only the RGB real-car streams are distributed | dmd.vicomtech.org; CC BY-NC-ND 4.0, only subjects 1, 5, 6, 7, 9, 10, 13, 14, 23, 28, 29, 33, 36, 37 are unrestricted |
+| DMD (Vicomtech) | Real car, frame-level `texting_right` / `texting_left` / `phonecall_*` / `safe_drive` labels, 1280x720 RGB. Texting is only in session **s2** (car parked); s1 (real driving) and s3 (reach backseat) give negatives. Since 2026 only RGB is distributed and some participants were removed | dmd.vicomtech.org → Download → **Distraction**; CC BY-NC-ND 4.0 |
 | Novel Driver Distractions Dataset (Mendeley, Ain Shams) | Raspberry Pi NoIR camera with IR LEDs (our kind of camera), 70 drivers, 10 classes | data.mendeley.com/datasets/ykmr99nrsg/2 (check that texting is one of the classes) |
 | 100-Driver | 100 drivers, 5 cars, RGB + near-infrared, 22 classes | 100-driver.github.io |
 | SynDD, 3MDAD, DAD, EBDD | Already on the training PC (`D:\rtdms-data`); DAD is real IR | Write a `<video>.labels.csv` (start,end,label) per clip |
@@ -65,10 +65,12 @@ python scripts/texting_convert_dmd.py D:/datasets/dmd --dry-run
 python scripts/texting_convert_dmd.py D:/datasets/dmd
 ```
 
-Then open one body video at a texting segment's start time and check that the driver really is
-texting then. If the labels are early or late, run again with `--offset FRAMES`. The JSON key
-layout and file names were taken from DMD's docs, not from a real file; the converter tells you
-when it finds no driver actions.
+- Labels are made on the 3-camera mosaic. The converter moves them onto the body video with
+  each file's `frame_shift`, the same rule as DMD's own DEx tool.
+- Check one body video by eye at a texting segment's start time: the driver should be texting
+  then. If the labels are still early or late, run again with `--offset FRAMES`.
+- File names and the sync rule come from DMD's README and tool code; the top-level JSON key is
+  matched loosely. The converter says so when a file has no driver actions or no sync info.
 
 **A3. Build one crop folder per source** (image datasets: look up the class folder names first,
 then map them):
@@ -146,8 +148,9 @@ python scripts/stream.py --profile laptop_webcam --no-rectify --roi full --hybri
   the preprocessing matches training.
 - The builder, the evaluator (cache and sweep) and `stream.py --texting-v3` (with and without
   `--held`) were run on a still photo made into a video.
-- Dataset tools: the DMD converter is tested on synthetic annotation files only (no real DMD file
-  was available). Image mode found a face in 6 of 6 test photos, but only after adding a
+- Dataset tools: the DMD converter (labels and the mosaic → body frame shift, all three
+  "which camera started first" cases) is tested on synthetic annotation files only (no real DMD
+  file was available). Image mode found a face in 6 of 6 test photos, but only after adding a
   retry without the driver lock: the lock refused 2 photos that showed two people.
 - Cost on x86: the classifier takes about 6 ms per pose sample for 2 hands. The rest of the
   time it costs nothing.
