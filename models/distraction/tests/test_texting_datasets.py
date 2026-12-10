@@ -15,8 +15,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import texting_convert_dmd as dmd  # noqa: E402
-from texting_build_dataset import balance, is_val, parse_map, spread  # noqa: E402
+from texting_build_dataset import balance, is_val, parse_map, spread, wanted  # noqa: E402
 from texting_common import load_timeline, source_of, subject_of  # noqa: E402
+from texting_test_crops import metrics  # noqa: E402
 from texting_train import merge  # noqa: E402
 
 
@@ -170,3 +171,19 @@ def test_spread_takes_evenly_spaced_images_per_folder():
     picked = sorted(p for p in out if p.parts[0] == "d0")
     assert len(picked) == 25 and picked[0].name == "000.jpg" and picked[-1].name == "074.jpg"
     assert sum(p.parts[0] == "d1" for p in out) == 5  # fewer than n: all kept
+
+
+def test_subject_filters():
+    a = SimpleNamespace(only_subjects=None, skip_subjects="m_d04, m_d08")
+    assert wanted("m_d01", a) and not wanted("m_d04", a) and wanted(None, a)
+    b = SimpleNamespace(only_subjects="m_d04,m_d08", skip_subjects=None)
+    assert wanted("m_d08", b) and not wanted("m_d01", b) and not wanted(None, b)
+
+
+def test_crop_metrics():
+    rows = [("phone", "t", 0.9), ("phone", "t", 0.4), ("no_phone", "n", 0.7),
+            ("no_phone", "n", 0.1)]
+    m = metrics(rows, 0.6)
+    assert (m["tp"], m["fn"], m["fp"], m["tn"]) == (1, 1, 1, 1)
+    assert m["precision"] == 0.5 and m["recall"] == 0.5 and m["accuracy"] == 0.5
+    assert metrics([], 0.5)["accuracy"] is None

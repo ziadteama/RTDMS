@@ -91,6 +91,9 @@ def parse_args(argv=None):
     p.add_argument("--val-subjects", help="comma-separated subjects for val")
     p.add_argument("--val-frac", type=float, default=0.2,
                    help="without --val-subjects: this share of subjects (by name hash) is val")
+    p.add_argument("--skip-subjects", help="comma-separated subjects left out entirely "
+                                           "(e.g. a dataset's test drivers)")
+    p.add_argument("--only-subjects", help="comma-separated: build only these subjects")
     p.add_argument("--trim", type=float, default=1.0, help="skip s at each segment edge")
     p.add_argument("--every", type=float, help="seconds between samples (default pose_dt)")
     p.add_argument("--pair-dist", type=float, default=0.8)
@@ -98,6 +101,18 @@ def parse_args(argv=None):
     p.add_argument("--seed", type=int, default=0)
     add_view_args(p)
     return p.parse_args(argv)
+
+
+def _set(text: str | None) -> set[str]:
+    return {x.strip() for x in text.split(",") if x.strip()} if text else set()
+
+
+def wanted(subject: str | None, args) -> bool:
+    """--only-subjects / --skip-subjects filter (subjects unknown are kept unless --only)."""
+    only, skip = _set(args.only_subjects), _set(args.skip_subjects)
+    if only and subject not in only:
+        return False
+    return subject not in skip
 
 
 def is_val(subject: str | None, args) -> bool:
@@ -142,6 +157,8 @@ def from_videos(args, cfg, est) -> list[dict]:
     rows: list[dict] = []
     for vi, video in enumerate(videos):
         tl, subject = load_timeline(video), subject_of(video)
+        if not wanted(subject, args):
+            continue
         source = args.source or source_of(video)
         split = "val" if is_val(subject, args) else "train"
         sampler = PoseSampler(est, args.every or cfg.pose_dt)
@@ -184,7 +201,12 @@ def from_images(args, cfg, est) -> list[dict]:
     mapping = parse_map(args.map)
     root = Path(args.images)
     rx = re.compile(args.subject_regex) if args.subject_regex else None
-    imgs = [p for p in find_images(root) if p.parent.name in mapping]
+
+    def subject(path: Path) -> str | None:
+        m = rx.search(path.as_posix()) if rx else None
+        return f"{args.source}_{m.group(1)}" if m else None
+
+    imgs = [p for p in find_images(root) if p.parent.name in mapping and wanted(subject(p), args)]
     if args.max_per_folder:
         imgs = spread(imgs, args.max_per_folder)
     skipped = sorted({p.parent.name for p in find_images(root)} - set(mapping))
@@ -193,9 +215,7 @@ def from_images(args, cfg, est) -> list[dict]:
     rows: list[dict] = []
     no_face = 0
     for k, path in enumerate(imgs):
-        lab = mapping[path.parent.name]
-        m = rx.search(path.as_posix()) if rx else None
-        subject = f"{args.source}_{m.group(1)}" if m else None
+        lab, subj = mapping[path.parent.name], subject(path)
         gray, face = image_face(path, args)
         if face is None:
             no_face += 1
@@ -204,8 +224,8 @@ def from_images(args, cfg, est) -> list[dict]:
         for i, (cls, crop) in enumerate(hand_rows(gray, face, kp, lab, cfg, args.pair_dist)):
             uid = hashlib.sha1(path.as_posix().encode()).hexdigest()[:8]  # same names in 2 dirs
             rows.append(dict(file=f"{args.source}_{path.parent.name}_{path.stem}_{uid}_{i}.png",
-                             split="val" if is_val(subject, args) else "train", cls=cls,
-                             label=lab, source=args.source, subject=subject or "",
+                             split="val" if is_val(subj, args) else "train", cls=cls,
+                             label=lab, source=args.source, subject=subj or "",
                              video=path.name, t="", hand=i, crop=crop))
         if (k + 1) % 200 == 0 or k + 1 == len(imgs):
             print(f"[{k + 1}/{len(imgs)}] images, {len(rows)} hand crops, {no_face} without a "
