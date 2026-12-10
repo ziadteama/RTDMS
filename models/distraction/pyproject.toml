@@ -27,7 +27,7 @@ ncnn = ["ncnn>=1.0.20240410"]
 onnx = ["onnxruntime>=1.18"]
 bench = ["psutil>=5.9"]
 # Training / export only. Never installed on the Pi.
-train = ["ultralytics>=8.4"]
+train = ["ultralytics>=8.4", "pnnx", "onnx", "onnxslim"]  # pnnx: NCNN export
 dev = [
   "pytest>=8.3",
   "ruff>=0.8,<1",

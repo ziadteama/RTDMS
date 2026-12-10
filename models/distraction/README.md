@@ -129,6 +129,7 @@ tests/        unit tests (rules, smoothing, ROI, decoding, config, datasets, liv
 | [docs/DATA.md](docs/DATA.md) | datasets, licences, class mapping |
 | [docs/IN_CAR_TEST_PROTOCOL.md](docs/IN_CAR_TEST_PROTOCOL.md) | recording volunteers in the car (the deciding test) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | design, contracts, failure policy |
+| [docs/TEXTING.md](docs/TEXTING.md) | **texting v3** (`stream.py --texting-v3`): phone in a hand below the chin + looking down; record → dataset → train → evaluate, release gate. No trained model yet |
 | [docs/EVIDENCE.md](docs/EVIDENCE.md), [docs/LAPTOP_TESTING.md](docs/LAPTOP_TESTING.md) | earlier measurements and the webcam test |
 
 ## Evaluate a model

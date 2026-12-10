@@ -5,6 +5,8 @@
     python scripts/record.py --camera-index 0 --subject S01 --scenario guided --guided
     # in-car protocol on the Pi over SSH (prompts printed for the operator)
     python scripts/record.py --subject P01 --scenario car_passA --guided car --no-display
+    # texting v3 data on the Pi (docs/TEXTING.md)
+    python scripts/record.py --subject P01 --scenario texting_A --guided texting --no-display
 
     # Pi camera, headless, free-form scenario (grayscale Y plane at 1296x972)
     python scripts/record.py --subject S01 --scenario phone_left_ear --lighting night --seconds 60
@@ -75,7 +77,31 @@ GUIDED_CAR = [
     (340, 350, "neg_passenger_phone", "PASSENGER uses a phone (driver: eyes on road)"),
     (350, 360, "normal", "Normal driving posture"),
 ]
-SCRIPTS = {"desk": GUIDED, "car": GUIDED_CAR}
+# Texting v3 data (docs/TEXTING.md), ~5 min, car parked. Labels starting "texting" are positives;
+# "phone_hold_*" has a phone in the hand but no texting (trains the hand classifier as phone,
+# tests the look-down rule); everything else is a negative for texting.
+GUIDED_TEXTING = [
+    (0, 20, "normal", "Hands on the wheel, eyes on the road (baseline, keep still)"),
+    (20, 40, "texting_lap", "TEXT with the phone LOW in your lap, both hands, look at it"),
+    (40, 50, "normal", "Phone away, hands on the wheel"),
+    (50, 70, "texting_wheel", "TEXT with the phone held UP at the top of the wheel"),
+    (70, 80, "normal", "Phone away"),
+    (80, 100, "texting_one_hand", "TEXT one-handed, other hand on the wheel"),
+    (100, 110, "normal", "Phone away"),
+    (110, 130, "texting_glance", "TEXT in short bursts: look down 2 s, road 2 s, repeat"),
+    (130, 140, "normal", "Phone away"),
+    (140, 155, "phone_hold_no_look", "HOLD the phone in your lap, eyes on the road, no texting"),
+    (155, 165, "normal", "Phone away"),
+    (165, 180, "neg_holder_tap", "Phone in the HOLDER: tap it, glance briefly"),
+    (180, 195, "neg_hands_lap", "Hands empty in your lap, look down at them"),
+    (195, 210, "neg_gear_radio", "Hand on the gear stick, then adjust the radio / AC"),
+    (210, 225, "neg_cup_low", "Hold a CUP or BOTTLE low, look down at it"),
+    (225, 240, "neg_speedo_glance", "Quick glances at the speedometer (x3)"),
+    (240, 255, "phone_call", "Phone call at your ear"),
+    (255, 270, "neg_passenger_phone", "PASSENGER texts (driver: eyes on the road)"),
+    (270, 285, "normal", "Normal driving posture"),
+]
+SCRIPTS = {"desk": GUIDED, "car": GUIDED_CAR, "texting": GUIDED_TEXTING}
 
 
 def main() -> int:
@@ -86,7 +112,8 @@ def main() -> int:
     p.add_argument("--seconds", type=float, default=60.0)
     p.add_argument("--camera-index", type=int)
     p.add_argument("--guided", nargs="?", const="desk", choices=sorted(SCRIPTS),
-                   help="prompt sequence: desk (PC webcam) or car (in-car protocol); prompts "
+                   help="prompt sequence: desk (PC webcam), car (in-car protocol) or texting "
+                        "(texting v3 data, docs/TEXTING.md); prompts "
                         "are shown on screen, or printed to the terminal with --no-display")
     p.add_argument("--no-display", action="store_true")
     p.add_argument("--notes", default="")

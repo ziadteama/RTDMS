@@ -10,6 +10,9 @@
         # face mesh drawn on the view
     python scripts/stream.py --drowsiness --hybrid --held --no-detect --mesh
         # + drinking: hand at the mouth + cup (held_live.py). The phone path is unchanged.
+    python scripts/stream.py --drowsiness --hybrid --held --texting-v3 --no-detect
+        # + texting v3: phone in a hand below the chin + looking down (docs/TEXTING.md);
+        # shares the drinking check's pose model, and sets status.hybrid.texting
 
 Open http://<pi address>:8080 on any computer on the same network: the camera view with the
 detector's boxes and the alert state, plus /status (JSON: fps, per-stage ms, CPU temperature,
@@ -172,10 +175,26 @@ def pipeline_loop(args, shared: Shared) -> None:
         from held_live import HeldLive
 
         held = HeldLive(resolve_path(args.held_models), pcfg.pose.weights)
+    texting, tpose = None, None
+    if args.texting_v3:
+        from rtdms_distraction.texting import (
+            PhoneInHand,
+            PoseSampler,
+            TextingDetector,
+            load_texting_config,
+            ncnn_pose_estimator,
+        )
+
+        tcfg = load_texting_config(args.texting_config)
+        texting = TextingDetector(tcfg, PhoneInHand(tcfg.model, tcfg.pose_threads))
+        if held is None:  # with --held, the drinking check's pose samples are reused
+            tpose = PoseSampler(ncnn_pose_estimator(pcfg.pose.weights, pcfg.pose.imgsz,
+                                                    tcfg.pose_threads), tcfg.pose_dt)
     det_name = "off" if args.no_detect else pcfg.detector.weights
     print(f"[stream] {src.describe()} -> view {pipe.roi.out_w}x{pipe.roi.out_h}; "
           f"detector {det_name}; v2 phone {'on' if hybrid else 'off'}; "
           f"drowsiness {'on' if drowsy else 'off'}; drinking {'on' if held else 'off'}; "
+          f"texting v3 {'on' if texting else 'off'}; "
           f"texting rule {'on' if rcfg.simple.texting else 'off'}; log {log.path}", flush=True)
     n, fps, t0, last_enc = 0, 0.0, time.perf_counter(), 0.0
     try:
@@ -220,16 +239,36 @@ def pipeline_loop(args, shared: Shared) -> None:
                 # cheek often tops as "drinking", so waiting for the 2 s call latch is too late).
                 ear = None if hy is None else hy.get("ear")
                 phone_on = bool(
-                    hy is not None and (
+                    (hy is not None and (
                         hy["call"] or hy["texting"]
                         or (isinstance(ear, (int, float)) and float(ear) > 0.5)
-                    )
+                    ))
+                    # texting v3 runs after this check: last frame's state
+                    or (texting is not None and texting.state.get("texting") is True)
                 )
                 hl = held.feed(t, v, res.face.landmarks if res.face is not None else None,
                                res.face.pitch_deg if res.face is not None else None,
                                phone_on)
                 for a in hl["onsets"]:
                     print(f"[event] t={t:.2f} {a} ALERT", flush=True)
+            tx = None
+            if texting is not None:
+                v = res.view if res.view.ndim == 2 else cv2.cvtColor(res.view, cv2.COLOR_BGR2GRAY)
+                face = res.face
+                if held is not None:  # reuse the drinking check's pose (ran this frame or not)
+                    kp, ran = held.kp, held.last_pose == t
+                else:
+                    fc = None if face is None else (face.landmarks[10] + face.landmarks[152]) / 2
+                    tp0 = time.perf_counter()
+                    kp, ran = tpose.sample(t, v, fc)
+                    pose_ms = (time.perf_counter() - tp0) * 1000
+                tx = texting.feed(t, v, face, kp, ran)
+                if held is None:
+                    tx["ms"] = round(tx["ms"] + pose_ms, 1)  # own pose: count it here
+                for a in tx["onsets"]:
+                    print(f"[event] t={t:.2f} v3 {a} ALERT", flush=True)
+                if hy is not None:  # the Pi runtime and fusion read status.hybrid.texting
+                    hy["texting"] = tx["texting"] is True
             if n % 15 == 0:
                 now = time.perf_counter()
                 fps, t0 = 15 / (now - t0), now
@@ -247,7 +286,8 @@ def pipeline_loop(args, shared: Shared) -> None:
             if args.no_detect:  # the release box rules have no input: hide them
                 status["levels"] = {}
                 res.behaviours = {}
-                phone_alert = hy is not None and (hy["call"] or hy["texting"])
+                phone_alert = (hy is not None and (hy["call"] or hy["texting"])) or (
+                    tx is not None and tx["texting"] is True)
                 held_alert = hl is not None and hl["eating_drinking"]
                 res.level = "alert" if phone_alert or held_alert else "none"
                 status["ms"].pop("detect", None)
@@ -257,6 +297,9 @@ def pipeline_loop(args, shared: Shared) -> None:
             if hl is not None:
                 status["held"] = {k: v for k, v in hl.items() if k not in ("onsets", "ms")}
                 status["ms"]["held"] = hl["ms"]
+            if tx is not None:
+                status["texting"] = {k: v for k, v in tx.items() if k not in ("onsets", "ms")}
+                status["ms"]["texting"] = tx["ms"]
             jpeg = None
             now = time.perf_counter()
             if shared.viewers and now - last_enc >= 1.0 / args.stream_fps:
@@ -288,6 +331,13 @@ def pipeline_loop(args, shared: Shared) -> None:
                                 f"{'yes' if hl['near'] else 'no'}  object {obj} {hl['seen'] or ''}")
                     if hl["eating_drinking"]:
                         banner = (banner + "  |  " if banner else "") + alert
+                if tx is not None:
+                    pf = "-" if tx["phone_frac"] is None else tx["phone_frac"]
+                    lf = "-" if tx["look_frac"] is None else tx["look_frac"]
+                    info.append(f"TEXTING v3: {'ALERT' if tx['texting'] else 'none'} "
+                                f"({tx['quality']})  phone {pf}  look {lf}")
+                    if tx["texting"] and not (hy is not None and hy["texting"]):
+                        banner = (banner + "  |  " if banner else "") + "TEXTING ALERT"
                 frame = render(res, fps, rcfg.phone_in_hand.holder_zones, debug=args.debug,
                                info=None if args.no_panel else info, banner=banner,
                                panel=not args.no_panel)
@@ -297,6 +347,8 @@ def pipeline_loop(args, shared: Shared) -> None:
                     hybrid.draw(frame)
                 if held is not None:
                     held.draw(frame)
+                if texting is not None:
+                    texting.draw(frame)
                 if frame.shape[1] > args.max_width:
                     s = args.max_width / frame.shape[1]
                     frame = cv2.resize(frame, (args.max_width, round(frame.shape[0] * s)),
@@ -430,7 +482,8 @@ def parse_args(argv=None):
                    help="landmarker for --drowsiness (litert on the Pi)")
     p.add_argument("--face-profile", default="default", help="drowsiness calibration profile name")
     p.add_argument("--no-texting", action="store_true",
-                   help="drop the head-down texting rule (and with it the pose model)")
+                   help="drop the release model's head-down texting rule (and its pose model); "
+                        "unrelated to --texting-v3")
     p.add_argument("--hybrid", action="store_true",
                    help="v2 phone alerts: action classifier + ear / lap phone checks (hybrid.py)")
     p.add_argument("--hybrid-models", default="models/action_v2",
@@ -439,6 +492,10 @@ def parse_args(argv=None):
                    help="drinking: hand at the mouth + cup in hand (held_live.py); phone path unchanged")
     p.add_argument("--held-models", default="models/held_v1",
                    help="folder with held_food3.onnx, yolo26n_coco_320.onnx, held_params.json, mouth_fit.json")
+    p.add_argument("--texting-v3", action="store_true",
+                   help="texting v3: phone in a hand below the chin + looking down "
+                        "(docs/TEXTING.md; needs a trained model in configs/texting.yaml's model)")
+    p.add_argument("--texting-config", help="texting v3 config (default configs/texting.yaml)")
     p.add_argument("--no-detect", action="store_true",
                    help="do not run the phone / drink / food box detector at all")
     p.add_argument("--mesh", action="store_true", help="draw every face-mesh point on the view")

@@ -1,0 +1,27 @@
+# Texting v3 (src/rtdms_distraction/texting.py, docs/TEXTING.md). Distances are in face heights.
+# Defaults are starting values: tune p_phone / on_frac / look_frac with
+# scripts/texting_eval.py --sweep on held-out drivers recorded with this camera.
+model: models/texting_v3
+pose_dt: 0.15            # pose + hand check ~6.7 / s (shared with --held when both run)
+pose_threads: 1
+min_kpt_conf: 0.3
+hand_extend: 0.35
+crop_side_fh: 1.4
+crop_px: 128
+zone_below_chin_fh: 0.25
+zone_max_below_fh: 5.0
+zone_half_width_fh: 2.5
+min_mouth_dist_fh: 1.0
+p_phone: 0.6
+window_s: 1.5
+min_samples: 4
+on_frac: 0.6
+off_frac: 0.3
+look_frac: 0.25
+max_gap_s: 1.0
+refractory_s: 3.0
+pitch_down_deg: 12.0
+gaze_down_blendshape: 0.20
+gaze_down_iris: 0.10
+baseline_s: 10.0
+baseline_min: 30
