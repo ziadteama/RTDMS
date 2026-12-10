@@ -3,10 +3,13 @@
 TRAINING ENV ONLY (pip install -e ".[train]"; a GPU helps but a 128 px nano classifier also
 trains on a laptop CPU in well under an hour for a few thousand crops).
 
-    python scripts/texting_train.py data/texting_hands
+    python scripts/texting_train.py data/texting_hands/own
+    # several sources (one folder each from texting_build_dataset.py) are merged:
+    python scripts/texting_train.py data/texting_hands/dmd data/texting_hands/mendeley
     python scripts/texting_train.py data/texting_hands --epochs 80 --out models/texting_v3b
 
-Input: the folder from texting_build_dataset.py (train/ val/ with phone/ no_phone/).
+Input: one or more folders from texting_build_dataset.py (train/ val/ with phone/ no_phone/);
+with several, they are linked (or copied) into runs/texting/<name>/data first.
 Model: YOLO26n-cls at 128 px (the crop size). Augmentation suits IR hand crops: no hue /
 saturation (gray), brightness, rotation, shift, scale, horizontal flip (left / right hand),
 random erasing (fingers over the phone). Output: <out>/ (NCNN: model.ncnn.param / .bin /
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -27,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("data", help="dataset folder with train/ and val/")
+    p.add_argument("data", nargs="+", help="dataset folder(s) with train/ and val/")
     p.add_argument("--model", default="yolo26n-cls.pt")
     p.add_argument("--imgsz", type=int, default=128)
     p.add_argument("--epochs", type=int, default=60)
@@ -38,11 +42,35 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
+def merge(folders: list[Path], dst: Path) -> Path:
+    """Hard-link (copy if linking fails) every crop of several datasets into one folder."""
+    if dst.exists():
+        shutil.rmtree(dst)
+    for src in folders:
+        for f in src.glob("*/*/*.png"):
+            split, cls = f.parent.parent.name, f.parent.name
+            if split not in ("train", "val"):
+                continue
+            out = dst / split / cls / f"{src.name}_{f.name}"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(f, out)
+            except OSError:
+                shutil.copy2(f, out)
+    return dst
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
     from ultralytics import YOLO
 
-    data = Path(args.data).resolve()
+    folders = [Path(d).resolve() for d in args.data]
+    data = folders[0] if len(folders) == 1 else \
+        merge(folders, ROOT / "runs" / "texting" / args.name / "data")
+    for split in ("train", "val"):
+        for cls in ("phone", "no_phone"):
+            n = len(list((data / split / cls).glob("*.png")))
+            print(f"{split}/{cls}: {n} crops")
     for split in ("train", "val"):
         for cls in ("phone", "no_phone"):
             if not any((data / split / cls).glob("*.png")):

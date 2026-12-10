@@ -43,81 +43,96 @@ is set from v3, so the Pi runtime and fusion need no change.
 
 ## Step by step
 
-### 1. Record (Pi camera, car parked, 10+ drivers)
+Plan: **phase A** trains on public datasets and is tested on a PC; **phase B** adds 3–5 people
+recorded with the Pi camera and is tested on the Pi.
+
+### Phase A: public datasets, test on a PC
+
+**A1. Get the data** (licences: research / education only; keep crops and models made from them
+inside the project).
+
+| Dataset | Use | Get it |
+|---|---|---|
+| DMD (Vicomtech) | Real cars, 37 drivers, frame-level `texting_right` / `texting_left` / `phonecall_*` / `safe_drive` labels. Since 2026 only the RGB real-car streams are distributed | dmd.vicomtech.org; CC BY-NC-ND 4.0, only subjects 1, 5, 6, 7, 9, 10, 13, 14, 23, 28, 29, 33, 36, 37 are unrestricted |
+| Novel Driver Distractions Dataset (Mendeley, Ain Shams) | Raspberry Pi NoIR camera with IR LEDs (our kind of camera), 70 drivers, 10 classes | data.mendeley.com/datasets/ykmr99nrsg/2 (check that texting is one of the classes) |
+| 100-Driver | 100 drivers, 5 cars, RGB + near-infrared, 22 classes | 100-driver.github.io |
+| SynDD, 3MDAD, DAD, EBDD | Already on the training PC (`D:\rtdms-data`); DAD is real IR | Write a `<video>.labels.csv` (start,end,label) per clip |
+
+**A2. Convert DMD labels** (writes `<video>.json` next to each RGB body-camera video):
 
 ```bash
-python scripts/record.py --subject P01 --scenario texting_A --guided texting --no-display
+python scripts/texting_convert_dmd.py D:/datasets/dmd --dry-run
+python scripts/texting_convert_dmd.py D:/datasets/dmd
 ```
 
-- About 5 minutes per pass.
-- Do 2 passes per driver: one by day and one at night (`--lighting night`).
-- Vary drivers by age, gender, glasses and left / right hand.
-- The camera must sit where it will be used, at eye level.
-- Each pass covers texting in the lap, at the wheel, one-handed and in bursts. It also covers
-  the hard negatives:
-  - phone held without looking at it;
-  - phone in the holder;
-  - empty hands in the lap;
-  - gear stick and radio;
-  - a cup held low;
-  - glances at the speedometer;
-  - a phone call;
-  - a passenger texting.
-- The `.json` sidecar holds the label timeline. For other clips, write `<video>.labels.csv`
-  (`start,end,label`). Labels starting `texting` are positives. `phone_hold*` means a phone in
-  the hand but not texting.
+Then open one body video at a texting segment's start time and check that the driver really is
+texting then. If the labels are early or late, run again with `--offset FRAMES`. The JSON key
+layout and file names were taken from DMD's docs, not from a real file; the converter tells you
+when it finds no driver actions.
 
-### 2. Build the hand-crop dataset (training PC)
+**A3. Build one crop folder per source** (image datasets: look up the class folder names first,
+then map them):
 
 ```bash
-python scripts/texting_build_dataset.py data/recordings --val-subjects P04,P09 --out data/texting_hands
+python scripts/texting_build_dataset.py D:/datasets/dmd --val-subjects dmd_33,dmd_36 --out data/texting_hands/dmd
+python scripts/texting_build_dataset.py --images D:/datasets/mendeley --map c0=normal,c1=texting_right,c3=texting_left,c2=phone_call --source mendeley --out data/texting_hands/mendeley
 ```
 
-- The split is by driver, never by frame.
-- Sort `data/texting_hands/review/` by hand (two hands apart in a phone segment). Then look
-  through a sample of every folder: weak labels are the usual cause of a bad model.
+- The `c0=...` map above is only an example: the real folder names are in each dataset's readme.
+- Add `--subject-regex` when image paths carry a driver id. Without it, every image goes to
+  train.
+- Sort `review/`, then look through each folder.
 
-### 3. Train and export
+**A4. Train on all sources together**
 
 ```bash
 pip install -e ".[train]"
+python scripts/texting_train.py data/texting_hands/dmd data/texting_hands/mendeley
 ```
+
+**A5. Evaluate on the held-out DMD drivers** (videos; image datasets only give the classifier's
+val accuracy in A4):
 
 ```bash
-python scripts/texting_train.py data/texting_hands
+python scripts/texting_eval.py <folder with the val drivers' videos> --cache runs/texting/dmd_val.jsonl
+python scripts/texting_eval.py --cache runs/texting/dmd_val.jsonl --sweep p_phone=0.5,0.6,0.7 on_frac=0.5,0.6,0.7 look_frac=0,0.25,0.4
 ```
 
-- Trains YOLO26n-cls at 128 px.
-- Prints val accuracy and the confusion matrix.
-- Exports NCNN + ONNX to `models/texting_v3/`.
-
-### 4. Evaluate on held-out drivers (alert level) and tune
+**A6. Live test on the PC webcam**
 
 ```bash
-python scripts/texting_eval.py data/recordings_val --cache runs/texting/val.jsonl
+python scripts/stream.py --profile laptop_webcam --no-rectify --roi full --hybrid --held --texting-v3 --no-detect --host 0.0.0.0
 ```
 
-```bash
-python scripts/texting_eval.py --cache runs/texting/val.jsonl --sweep p_phone=0.5,0.6,0.7 on_frac=0.5,0.6,0.7 look_frac=0,0.25,0.4
-```
+- Open http://localhost:8080 and sit normally for 10 s (baseline).
+- Then text: the alert should come on within about 1.5 s.
+- Check that each of these does **not** alert: holding the phone while looking ahead, looking
+  down with empty hands, a phone call, drinking.
 
-Put the chosen values in `configs/texting.yaml`. Only tune on validation drivers. Keep some
-drivers that are never used for tuning, and report the final numbers on them.
+### Phase B: Pi camera, 3–5 people
 
-### 5. Run live
-
-```bash
-python scripts/stream.py --no-rectify --roi full --drowsiness --hybrid --held --texting-v3 --no-detect
-```
-
-The Pi's camera service arguments live in `pi/src/rtdms_pi/sources.py` (`CAMERA_ARGS`). Adding
-`--texting-v3` there is a separate `pi/` change.
+1. Record on the Pi, at the final camera position:
+   ```bash
+   python scripts/record.py --subject P01 --scenario texting_A --guided texting --no-display
+   ```
+   Do 2 passes per person, by day and at night.
+2. Build `data/texting_hands/own`. Keep 1–2 of these people for val only.
+3. Retrain on everything:
+   ```bash
+   python scripts/texting_train.py data/texting_hands/dmd data/texting_hands/mendeley data/texting_hands/own
+   ```
+4. Evaluate on the held-out Pi people (the release gate below) and tune.
+5. Ship the model:
+   - Add `!models/texting_v3/` to `.gitignore` and commit the model folder and
+     `configs/texting.yaml`.
+   - Add `--texting-v3` to `CAMERA_ARGS` in `pi/src/rtdms_pi/sources.py` (a `pi/` change).
+   - Measure FPS on the Pi with everything running.
 
 ## Release gate
 
 | Check | Target |
 |---|---|
-| Texting segments caught, held-out drivers | ≥ 85 % (report: 85–90 %) |
+| Texting segments caught, held-out drivers **recorded with the Pi camera** (phase B; DMD val is the phase A check) | ≥ 85 % (report: 85–90 %) |
 | False alarms on non-texting segments | ≤ 2 / h, and **0** on `phone_hold_no_look`, `neg_hands_lap` and `neg_passenger_phone` in the by-label list |
 | Median onset latency | ≤ 1.5 s |
 | Recall by driver | no driver below 60 % (fairness: check across age, gender, glasses) |
@@ -131,6 +146,9 @@ The Pi's camera service arguments live in `pi/src/rtdms_pi/sources.py` (`CAMERA_
   the preprocessing matches training.
 - The builder, the evaluator (cache and sweep) and `stream.py --texting-v3` (with and without
   `--held`) were run on a still photo made into a video.
+- Dataset tools: the DMD converter is tested on synthetic annotation files only (no real DMD file
+  was available). Image mode found a face in 6 of 6 test photos, but only after adding a
+  retry without the driver lock: the lock refused 2 photos that showed two people.
 - Cost on x86: the classifier takes about 6 ms per pose sample for 2 hands. The rest of the
   time it costs nothing.
 - **No accuracy number exists yet.** Every gate above is open until steps 1–4 are done with

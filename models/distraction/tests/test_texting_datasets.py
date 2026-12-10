@@ -1,0 +1,137 @@
+"""Texting v3 public-dataset tools: DMD conversion, builder helpers, multi-source merge."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import texting_convert_dmd as dmd  # noqa: E402
+from texting_build_dataset import balance, is_val, parse_map  # noqa: E402
+from texting_common import load_timeline, source_of, subject_of  # noqa: E402
+from texting_train import merge  # noqa: E402
+
+
+def test_dmd_label_mapping():
+    assert dmd.map_label("driver_actions/texting_right") == "texting_right"
+    assert dmd.map_label("texting_left") == "texting_left"
+    assert dmd.map_label("driver_actions/safe_drive") == "normal"
+    assert dmd.map_label("phonecall_left") == "phone_call"
+    assert dmd.map_label("driver_actions/reach_backseat") == "neg_reach_backseat"
+    for skip in ("unclassified", "NAN", "--"):
+        assert dmd.map_label(skip) is None
+
+
+@pytest.mark.parametrize("root_key", ["openlabel", "vcd", None])
+def test_dmd_actions_any_root_and_other_levels_ignored(root_key):
+    body = {"actions": {
+        "0": {"type": "driver_actions/safe_drive", "frame_intervals": [
+            {"frame_start": 0, "frame_end": 29}, {"frame_start": 90, "frame_end": 119}]},
+        "1": {"type": "driver_actions/texting_right",
+              "frame_intervals": [{"frame_start": 30, "frame_end": 89}]},
+        "2": {"type": "gaze_on_road/not_looking_road",
+              "frame_intervals": [{"frame_start": 30, "frame_end": 89}]},
+        "3": {"type": "looking_road", "frame_intervals": [{"frame_start": 0, "frame_end": 9}]},
+    }}
+    ann = {root_key: body} if root_key else body
+    acts = dmd.read_actions(ann)
+    assert [a[2].split("/")[-1] for a in acts] == ["safe_drive", "texting_right", "safe_drive"]
+    tl = dmd.to_timeline(acts, 30.0, 0)
+    assert tl == [{"start": 0.0, "end": 1.0, "label": "normal"},
+                  {"start": 1.0, "end": 3.0, "label": "texting_right"},
+                  {"start": 3.0, "end": 4.0, "label": "normal"}]
+    shifted = dmd.to_timeline(acts, 30.0, -15)  # labels 0.5 s late -> move earlier
+    assert shifted[1] == {"start": 0.5, "end": 2.5, "label": "texting_right"}
+
+
+def test_dmd_adjacent_same_label_merges():
+    acts = [(0, 9, "safe_drive"), (10, 19, "safe_drive"), (20, 29, "radio")]
+    assert [s["label"] for s in dmd.to_timeline(acts, 10.0, 0)] == ["normal", "neg_radio"]
+
+
+def test_dmd_end_to_end_writes_sidecar(tmp_path):
+    sess = tmp_path / "gA" / "5" / "s1"
+    sess.mkdir(parents=True)
+    vid = sess / "gA_5_s1_x_rgb_body.mp4"
+    w = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+    for _ in range(10):
+        w.write(np.zeros((48, 64, 3), np.uint8))
+    w.release()
+    (sess / "gA_5_s1_x_rgb_face.mp4").write_bytes(vid.read_bytes())
+    ann = {"openlabel": {"actions": {"0": {"type": "driver_actions/texting_left",
+                                           "frame_intervals": [{"frame_start": 0,
+                                                                "frame_end": 59}]}}}}
+    (sess / "gA_5_s1_x_rgb_ann_distraction.json").write_text(json.dumps(ann))
+    restricted = tmp_path / "gA" / "2" / "s1"
+    restricted.mkdir(parents=True)
+    (restricted / "gA_2_s1_x_rgb_ann_distraction.json").write_text(json.dumps(ann))
+
+    assert dmd.main([str(tmp_path), "--dry-run"]) == 0
+    assert not vid.with_suffix(".json").exists()
+    assert dmd.main([str(tmp_path)]) == 0
+    side = json.loads(vid.with_suffix(".json").read_text())
+    assert side["subject"] == "dmd_5" and side["source"] == "dmd"
+    assert side["timeline"] == [{"start": 0.0, "end": 2.0, "label": "texting_left"}]
+    assert load_timeline(vid) == [(0.0, 2.0, "texting_left")]
+    assert subject_of(vid) == "dmd_5" and source_of(vid) == "dmd"
+    assert not (sess / "gA_5_s1_x_rgb_face.json").exists()  # body camera only
+    assert not (restricted / "gA_2_s1_x_rgb_body.json").exists()
+
+
+def test_dmd_never_overwrites_a_foreign_sidecar(tmp_path):
+    vid = tmp_path / "7" / "s1" / "a_rgb_body.mp4"
+    vid.parent.mkdir(parents=True)
+    w = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+    w.write(np.zeros((48, 64, 3), np.uint8))
+    w.release()
+    vid.with_suffix(".json").write_text('{"subject": "mine"}')
+    ann = {"actions": {"0": {"type": "texting_right",
+                             "frame_intervals": [{"frame_start": 0, "frame_end": 9}]}}}
+    (vid.parent / "a_rgb_ann_distraction.json").write_text(json.dumps(ann))
+    dmd.main([str(tmp_path)])
+    assert json.loads(vid.with_suffix(".json").read_text()) == {"subject": "mine"}
+
+
+def test_subject_regex_default_matches_dmd_layout():
+    rx = re.compile(dmd.parse_args(["x"]).subject_regex)
+    assert dmd.subject_id(Path("D:/dmd/gB/23/s4/a.json"), rx) == 23
+    assert dmd.subject_id(Path("D:/dmd/a.json"), rx) is None
+
+
+def test_parse_map_and_val_split():
+    assert parse_map("c0=normal, c1=texting_right") == {"c0": "normal", "c1": "texting_right"}
+    with pytest.raises(SystemExit):
+        parse_map("c0")
+    args = SimpleNamespace(val_subjects="dmd_33,dmd_36", val_frac=0.2)
+    assert is_val("dmd_33", args) and not is_val("dmd_5", args)
+    assert not is_val(None, args)  # images without a driver id always go to train
+
+
+def test_balance_keeps_hard_negatives_and_cuts_plain_normals():
+    rows = ([dict(split="train", cls="phone", label="texting_left")] * 10
+            + [dict(split="train", cls="no_phone", label="neg_radio")] * 5
+            + [dict(split="train", cls="no_phone", label="normal", i=i) for i in range(100)])
+    keep = balance(rows, 2.0, 0)
+    assert sum(r["label"] == "neg_radio" for r in keep) == 5
+    assert sum(r["label"] == "normal" for r in keep) == 15  # 2 x 10 positives - 5 hard
+
+
+def test_merge_prefixes_by_source(tmp_path):
+    for src in ("dmd", "own"):
+        d = tmp_path / src / "train" / "phone"
+        d.mkdir(parents=True)
+        cv2.imwrite(str(d / "a.png"), np.zeros((8, 8), np.uint8))
+        (tmp_path / src / "review").mkdir()
+        cv2.imwrite(str(tmp_path / src / "review" / "r.png"), np.zeros((8, 8), np.uint8))
+    out = merge([tmp_path / "dmd", tmp_path / "own"], tmp_path / "merged")
+    names = sorted(p.name for p in (out / "train" / "phone").iterdir())
+    assert names == ["dmd_a.png", "own_a.png"]
+    assert not (out / "review").exists()

@@ -2,7 +2,10 @@
 face per frame, with the same view settings the Pi stream uses (no fisheye rectify, full frame).
 
 Labels: the recording's .json sidecar from record.py --guided ("timeline": start / end / label),
-or a <video>.labels.csv next to it with columns start,end,label (seconds) for hand-labelled clips.
+written the same way by texting_convert_dmd.py (plus "source": "dmd"), or a <video>.labels.csv
+next to it with columns start,end,label (seconds) for hand-labelled clips.
+
+Still images (class-folder datasets): image_face() runs the same face mesh on one picture.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from rtdms_distraction.pipeline import DistractionPipeline  # noqa: E402
 from rtdms_distraction.types import FaceObservation  # noqa: E402
 
 VIDEO_EXT = (".mp4", ".avi", ".mkv", ".mov")
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".bmp")
 
 
 def is_texting(label: str) -> bool:
@@ -77,13 +81,19 @@ def load_timeline(video: Path) -> list[tuple[float, float, str]]:
     return []
 
 
-def subject_of(video: Path) -> str:
+def _sidecar(video: Path) -> dict:
     meta = video.with_suffix(".json")
-    if meta.is_file():
-        s = json.loads(meta.read_text(encoding="utf8")).get("subject")
-        if s:
-            return str(s)
-    return video.stem.split("_")[0]
+    return json.loads(meta.read_text(encoding="utf8")) if meta.is_file() else {}
+
+
+def subject_of(video: Path) -> str:
+    s = _sidecar(video).get("subject")
+    return str(s) if s else video.stem.split("_")[0]
+
+
+def source_of(video: Path) -> str:
+    """Where a clip comes from (dmd, own, ...): own recordings have no "source" key."""
+    return str(_sidecar(video).get("source") or "own")
 
 
 def label_at(timeline: list[tuple[float, float, str]], t: float, trim: float) -> str | None:
@@ -97,19 +107,13 @@ def label_at(timeline: list[tuple[float, float, str]], t: float, trim: float) ->
 
 def frames(video: Path, args) -> Iterator[tuple[float, np.ndarray, FaceObservation | None]]:
     """(t in video seconds, gray driver view, face) per frame."""
-    pcfg = load_pipeline_config(args.config, args.profile)
-    rcfg = load_rules_config(args.rules)
-    rcfg.simple.texting = False  # no release head-down rule: its pose model is not needed
-    if not args.rectify:
-        pcfg.rectify.enabled = False
-        pcfg.roi.rect = None
-    c = pcfg.capture
+    c = load_pipeline_config(args.config, args.profile).capture
     src = open_source(c.width, c.height, c.fps, video=str(video), realtime=False)
     src.start()
     rot = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180,
            270: cv2.ROTATE_90_COUNTERCLOCKWISE}.get(args.rotate)
     size = src.size[::-1] if args.rotate in (90, 270) else src.size
-    pipe = DistractionPipeline(pcfg, rcfg, size, detector=_NoDetector())
+    pipe = make_pipeline(args, size)  # no release head-down rule, no box detector
     try:
         while True:
             gray, t = src.read()
@@ -122,6 +126,49 @@ def frames(video: Path, args) -> Iterator[tuple[float, np.ndarray, FaceObservati
             yield t, v, res.face
     finally:
         src.stop()
+        pipe.close()
+
+
+def make_pipeline(args, size: tuple[int, int], driver_lock: bool | None = None
+                  ) -> DistractionPipeline:
+    pcfg = load_pipeline_config(args.config, args.profile)
+    rcfg = load_rules_config(args.rules)
+    rcfg.simple.texting = False
+    if not args.rectify:
+        pcfg.rectify.enabled = False
+        pcfg.roi.rect = None
+    if driver_lock is not None:
+        pcfg.facemesh.driver_lock = driver_lock
+    return DistractionPipeline(pcfg, rcfg, size, detector=_NoDetector())
+
+
+def image_face(path: Path, args) -> tuple[np.ndarray | None, FaceObservation | None]:
+    """One still image -> (gray driver view, face). The face cropper searches one tile per
+    frame and the driver lock needs a full cycle, so the image is fed as a short still 'video'
+    to a fresh pipeline until the face mesh returns a face. The lock can refuse a still with
+    two faces in it; then the search is repeated without the lock (first face found)."""
+    img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        return None, None
+    h, w = img.shape[:2]
+    v = img
+    for lock in (None, False):
+        pipe = make_pipeline(args, (w, h), lock)
+        try:
+            n = 2 * len(pipe.facemesh.cropper.tiles) + 4 if pipe.facemesh is not None else 1
+            for i in range(n):
+                res = pipe.process(img, i / 15)
+                v = res.view if res.view.ndim == 2 else cv2.cvtColor(res.view,
+                                                                     cv2.COLOR_BGR2GRAY)
+                if res.face is not None:
+                    return v, res.face
+        finally:
+            pipe.close()
+    return v, None
+
+
+def find_images(root: Path) -> list[Path]:
+    return sorted(q for q in root.rglob("*") if q.suffix.lower() in IMAGE_EXT)
 
 
 def face_center(face: FaceObservation | None) -> np.ndarray | None:

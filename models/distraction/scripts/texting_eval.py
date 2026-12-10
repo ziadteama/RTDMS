@@ -39,6 +39,7 @@ from texting_common import (  # noqa: E402
     frames,
     is_texting,
     load_timeline,
+    source_of,
     subject_of,
 )
 
@@ -81,6 +82,7 @@ def run_models(videos, args, cfg: TextingConfig) -> list[dict]:
             look, p, ran = det.last_obs
             obs.append((round(t, 3), look, None if p is None else round(p, 4), ran))
         out.append({"video": video.name, "subject": subject_of(video),
+                    "source": source_of(video),
                     "timeline": load_timeline(video), "obs": obs})
         print(f"[{i + 1}/{len(videos)}] {video.name}: {len(obs)} frames", flush=True)
     return out
@@ -167,6 +169,13 @@ def main(argv=None) -> int:
         return 2
 
     if not args.sweep:
+        sources = sorted({r.get("source", "own") for r in recs})
+        if len(sources) > 1:  # each source on its own first; the gate is on all of them
+            for src in sources:
+                print(f"--- {src}")
+                report(score([r for r in recs if r.get("source", "own") == src], cfg,
+                             args.grace), args)
+            print("--- all")
         return 0 if report(score(recs, cfg, args.grace), args) else 1
     grid = {}
     for item in args.sweep:
