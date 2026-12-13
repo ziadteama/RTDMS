@@ -12,6 +12,16 @@ under `D:/rtdms-data/fair_eval/` (not committed); scores go to `out/` (committed
   `part2_images.py`, `bench.py` and `make_results.py` (13 Dec 2026) ran in
   `C:\Users\youss\rtdms-scratch\lean` (numpy 2.4.6, PyYAML, opencv 5.0.0, ncnn), which is
   enough for them: they read the cached outputs, and the bench calls NCNN / OpenCV DNN directly.
+- Added 13 Dec 2026 (face, heart rate, models/eating, confusion matrices): venv
+  `C:\Users\youss\venvs\fair-eval` (Python 3.11.9; mediapipe 1.4.0, opencv-python 5.1.0,
+  scikit-learn, pandas, mne, neurokit2, matplotlib, onnxruntime). `eating_pkg_eval.py` also runs
+  in the lean venv.
+- Data downloaded 13 Dec 2026 (not committed): CEW 100x100 faces (official page's Google Drive
+  link) -> `D:/rtdms-data/cew`; MPD-DF PSG .edf + annotations (figshare 28455737) ->
+  `D:/rtdms-data/mpddf`; BIDMC CSVs (PhysioNet) -> `D:/rtdms-data/bidmc`. The models/eating
+  source is extracted read-only from branch `phone/eating-mnv3` to
+  `D:/rtdms-data/fair_eval/eating_src`:
+  `git archive phone/eating-mnv3 models/eating/src | tar -x -C D:/rtdms-data/fair_eval/eating_src`.
 - GPU: RTX 4060 Laptop (YOLO models in the frame pass); everything else on the CPU.
 - Code: this branch (`docs/task6-fair-eval`, from `origin/main` 5a26506). Gitignored weights read
   from the main checkout `C:\Users\youss\projects\RTDMS\models\distraction\models` (stock
@@ -50,7 +60,31 @@ $py = "C:\Users\youss\venvs\rtdms-train\Scripts\python.exe"   # any venv with th
 ```
 
 ```powershell
-& $py make_results.py        # results.md + results.json from out/*.json
+$fe = "C:\Users\youss\venvs\fair-eval\Scripts\python.exe"
+```
+
+```powershell
+& $fe face_eval.py           # Part 1: CEW, MediaPipe + EAR / eyeBlink / Haar, before and after -> out/face.json
+```
+
+```powershell
+& $fe bidmc_eval.py          # Part 3: heart-rate error of the Pi pipeline on every BIDMC record -> out/bidmc.json
+```
+
+```powershell
+& $fe physio_eval.py         # Part 3: MPD-DF drowsiness, LODO, every row -> out/physio.json (builds the windows first)
+```
+
+```powershell
+& $fe eating_pkg_eval.py     # models/eating v2 / v3 / v6 on the same 276 SynDD clips + 3x3 frame confusion -> out/eating_pkg.json
+```
+
+```powershell
+& $fe confusion.py           # every confusion matrix as a figure + the Action v2 7x7 -> figures/, out/action_confusion.json
+```
+
+```powershell
+& $fe make_results.py        # results.md + results.json from out/*.json
 ```
 
 ## Files
@@ -64,5 +98,15 @@ $py = "C:\Users\youss\venvs\rtdms-train\Scripts\python.exe"   # any venv with th
 | `score_part2.py` | Every model to alert intervals, thresholds from validation, the per-alert tables |
 | `part2_images.py` | The one frozen per-image set and its table |
 | `bench.py` | Single-image CPU latency (NCNN 4 threads, OpenCV DNN) |
+| `face_eval.py` | Part 1: CEW split (same sizes as Task 6), MediaPipe + EAR / eyeBlink, Haar, before and after threshold tuning |
+| `bidmc_eval.py` | Part 3: replays every BIDMC record through the Pi physiology service, HR error vs ECG |
+| `physio_eval.py` | Part 3: MPD-DF windows (repo's mpddf_pilot), LODO rows: WESAD model, time, HR, HR + time, HRV LR, random forest |
+| `eating_pkg_eval.py` | models/eating v2 / v3 / v6: saved test outputs through its own timing filter, scored with `common.score` |
+| `confusion.py` | Confusion-matrix figures (`figures/`) and the Action v2 7-class confusion |
+| `md_to_docx.py` | `results.md` -> `results.docx` (Word copy for the supervisor) |
 | `make_results.py` | Writes `results.md` (per model: dataset, training, before vs after, result) and `results.json` |
-| `out/` | `part2_alerts.json`, `part2_images.json`, `bench.json`: every measured number |
+| `out/` | `part2_alerts.json`, `part2_images.json`, `bench.json`, `face.json`, `bidmc.json`, `physio.json`, `eating_pkg.json`, `action_confusion.json`: every measured number |
+| `figures/` | Confusion-matrix PNGs |
+
+Then `& $fe md_to_docx.py` for the Word copy. Note: Windows App Control blocks scikit-learn's
+histogram-GBM DLL; `physio_eval.py` stubs that module (the random forest does not use it).

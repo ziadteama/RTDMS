@@ -1,20 +1,144 @@
 {
  "part1_face": {
-  "status": "NOT FOUND",
-  "test_set": "CEW (Closed Eyes in the Wild), test split 1,696 photos (834 closed, 862 open), tuning split 727",
-  "checked": [
-   "C:/Users/youss (recursive, depth 6: *cew*, ClosedFace, OpenFace, dataset_B_Eye*)",
-   "D:/ (recursive, depth 6, same patterns)",
-   "D:/rtdms-data",
-   "D:/grad/dataset",
-   "models/face (only face_landmarker.task + canonical_face_model.obj)"
-  ],
-  "models_present": [
-   "MediaPipe face landmarker + EAR: models/face/models/face_landmarker.task"
-  ],
-  "models_not_found": [
-   "Haar cascade eye model (haarcascade_eye.xml is not in this OpenCV build)",
-   "YuNet face detector + MRL eye-state CNN (no *yunet* / *mrl* / eye-CNN weights under C:/Users/youss/projects, D:/rtdms-data, D:/grad)"
+  "data": "D:\\rtdms-data\\cew\\f100\\dataset_B_FacialImages",
+  "split": {
+   "seed": 0,
+   "tuning": 727,
+   "tuning_closed": 358,
+   "test": 1696,
+   "test_closed": 834
+  },
+  "ear_test_mean": {
+   "closed": 0.0595,
+   "open": 0.2844
+  },
+  "rows": [
+   {
+    "model": "never alert (always 'open')",
+    "stage": "baseline",
+    "threshold": "-",
+    "threshold_source": "-",
+    "latency_ms": "-",
+    "images": 1696,
+    "TP": 0,
+    "FP": 0,
+    "FN": 834,
+    "TN": 862,
+    "accuracy": 0.508,
+    "precision": null,
+    "recall": 0.0,
+    "F1": 0.0,
+    "false_alarm_rate": 0.0,
+    "detection_failures": 0
+   },
+   {
+    "model": "MediaPipe + EAR",
+    "stage": "before calibration",
+    "threshold": 0.14,
+    "threshold_source": "face package default profile (ear_open 0.30, ear_closed 0.10, openness < 0.20)",
+    "latency_ms": 6.62,
+    "images": 1696,
+    "TP": 773,
+    "FP": 43,
+    "FN": 61,
+    "TN": 819,
+    "accuracy": 0.939,
+    "precision": 0.947,
+    "recall": 0.927,
+    "F1": 0.937,
+    "false_alarm_rate": 0.05,
+    "detection_failures": 13
+   },
+   {
+    "model": "MediaPipe + EAR",
+    "stage": "after calibration",
+    "threshold": 0.16,
+    "threshold_source": "best F1 on the 727 tuning photos (F1 0.951)",
+    "latency_ms": 6.62,
+    "images": 1696,
+    "TP": 794,
+    "FP": 61,
+    "FN": 40,
+    "TN": 801,
+    "accuracy": 0.94,
+    "precision": 0.929,
+    "recall": 0.952,
+    "F1": 0.94,
+    "false_alarm_rate": 0.071,
+    "detection_failures": 13
+   },
+   {
+    "model": "MediaPipe eyeBlink blendshape",
+    "stage": "before (default 0.5)",
+    "threshold": 0.5,
+    "threshold_source": "score midpoint, no tuning",
+    "latency_ms": 6.62,
+    "images": 1696,
+    "TP": 699,
+    "FP": 8,
+    "FN": 135,
+    "TN": 854,
+    "accuracy": 0.916,
+    "precision": 0.989,
+    "recall": 0.838,
+    "F1": 0.907,
+    "false_alarm_rate": 0.009,
+    "detection_failures": 13
+   },
+   {
+    "model": "MediaPipe eyeBlink blendshape",
+    "stage": "after (tuned)",
+    "threshold": 0.36,
+    "threshold_source": "best F1 on the 727 tuning photos (F1 0.949)",
+    "latency_ms": 6.62,
+    "images": 1696,
+    "TP": 789,
+    "FP": 47,
+    "FN": 45,
+    "TN": 815,
+    "accuracy": 0.946,
+    "precision": 0.944,
+    "recall": 0.946,
+    "F1": 0.945,
+    "false_alarm_rate": 0.055,
+    "detection_failures": 13
+   },
+   {
+    "model": "Haar cascades (OpenCV haarcascade_eye)",
+    "stage": "before (minNeighbors 3, OpenCV default)",
+    "threshold": "closed if 0 eyes",
+    "threshold_source": "OpenCV default",
+    "latency_ms": 2.47,
+    "images": 1696,
+    "TP": 174,
+    "FP": 8,
+    "FN": 660,
+    "TN": 854,
+    "accuracy": 0.606,
+    "precision": 0.956,
+    "recall": 0.209,
+    "F1": 0.343,
+    "false_alarm_rate": 0.009,
+    "detection_failures": 0
+   },
+   {
+    "model": "Haar cascades (OpenCV haarcascade_eye)",
+    "stage": "after (tuned)",
+    "threshold": "minNeighbors 10",
+    "threshold_source": "best F1 on the 727 tuning photos (F1 0.592)",
+    "latency_ms": 2.42,
+    "images": 1696,
+    "TP": 358,
+    "FP": 28,
+    "FN": 476,
+    "TN": 834,
+    "accuracy": 0.703,
+    "precision": 0.927,
+    "recall": 0.429,
+    "F1": 0.587,
+    "false_alarm_rate": 0.032,
+    "detection_failures": 0
+   }
   ]
  },
  "part2_per_alert": {
@@ -4069,22 +4193,1776 @@
    ]
   }
  },
- "part3_heart_rate": {
-  "status": "NOT FOUND",
-  "test_set": "MPD-DF, 47 usable drivers, 60 s windows (mpddf_windows.csv from tools/mpddf_pilot.py)",
-  "checked": [
-   "models/physiology/data/ (folder does not exist)",
-   "default path in tools/mpddf_score.py: /home/teamacs/RTDMS/models/physiology/data/mpddf_windows.csv (another machine)",
-   "C:/Users/youss and D:/ (recursive, depth 7: mpddf_windows*.csv, MPDDF_raw_*, mpddf)",
-   "git branches origin/physio/mpddf-pilot, origin/physio/hr-forecast (no data files)"
+ "part2_eating_package": {
+  "clips": 276,
+  "tables": {
+   "drinking | SynDD test (276 clips)": [
+    {
+     "model": "Eating pkg v2 (frame + GRU), before",
+     "threshold": 0.6,
+     "threshold_source": "frozen on validation (package EVIDENCE.md)",
+     "videos_missing": [],
+     "clips": 276,
+     "positives": 18,
+     "negatives": 258,
+     "hours": 0.954,
+     "TP": 13,
+     "FP": 4,
+     "FN": 5,
+     "TN": 254,
+     "accuracy": 0.967,
+     "precision": 0.765,
+     "recall": 0.722,
+     "F1": 0.743,
+     "false_alarms": 5,
+     "false_alarms_per_h": 5.24,
+     "false_alarms_by_label": {
+      "neg_singing": 2,
+      "neg_talking": 1,
+      "neg_yawning": 1,
+      "neg_reaching": 1
+     },
+     "missed": [
+      "Rear_view_user_id_25077_NoAudio_5_003",
+      "Rear_view_user_id_25077_NoAudio_7_003",
+      "Rear_view_user_id_35418_NoAudio_5_008",
+      "Rear_view_user_id_60768_NoAudio_7_009",
+      "Rearview_user_id_99635_NoAudio_7_005"
+     ]
+    },
+    {
+     "model": "Eating pkg v3 (product)",
+     "threshold": 0.6,
+     "threshold_source": "frozen on validation (package EVIDENCE.md)",
+     "videos_missing": [],
+     "clips": 276,
+     "positives": 18,
+     "negatives": 258,
+     "hours": 0.954,
+     "TP": 12,
+     "FP": 2,
+     "FN": 6,
+     "TN": 256,
+     "accuracy": 0.971,
+     "precision": 0.857,
+     "recall": 0.667,
+     "F1": 0.75,
+     "false_alarms": 2,
+     "false_alarms_per_h": 2.1,
+     "false_alarms_by_label": {
+      "phone_left_ear": 1,
+      "neg_singing": 1
+     },
+     "missed": [
+      "Rear_view_user_id_25077_NoAudio_5_003",
+      "Rear_view_user_id_25077_NoAudio_7_003",
+      "Rear_view_user_id_30932_NoAudio_5_009",
+      "Rear_view_user_id_30932_NoAudio_7_009",
+      "Rear_view_user_id_35418_NoAudio_5_008",
+      "Rearview_user_id_99635_NoAudio_7_005"
+     ]
+    },
+    {
+     "model": "Eating pkg v6 (mirror NIR)",
+     "threshold": 0.7,
+     "threshold_source": "frozen on validation (package EVIDENCE.md)",
+     "videos_missing": [],
+     "clips": 276,
+     "positives": 18,
+     "negatives": 258,
+     "hours": 0.954,
+     "TP": 13,
+     "FP": 3,
+     "FN": 5,
+     "TN": 255,
+     "accuracy": 0.971,
+     "precision": 0.812,
+     "recall": 0.722,
+     "F1": 0.765,
+     "false_alarms": 4,
+     "false_alarms_per_h": 4.19,
+     "false_alarms_by_label": {
+      "neg_hand_on_head": 2,
+      "neg_yawning": 1,
+      "eating": 1
+     },
+     "missed": [
+      "Rear_view_user_id_25077_NoAudio_5_003",
+      "Rear_view_user_id_35418_NoAudio_5_008",
+      "Rear_view_user_id_60167_NoAudio_5_004",
+      "Rear_view_user_id_60167_NoAudio_7_004",
+      "Rearview_user_id_99635_NoAudio_7_005"
+     ]
+    }
+   ],
+   "eating | SynDD test (276 clips)": [
+    {
+     "model": "Eating pkg v2 (frame + GRU), before",
+     "threshold": 0.7,
+     "threshold_source": "frozen on validation (package EVIDENCE.md)",
+     "videos_missing": [],
+     "clips": 276,
+     "positives": 19,
+     "negatives": 257,
+     "hours": 0.954,
+     "TP": 14,
+     "FP": 84,
+     "FN": 5,
+     "TN": 173,
+     "accuracy": 0.678,
+     "precision": 0.143,
+     "recall": 0.737,
+     "F1": 0.239,
+     "false_alarms": 100,
+     "false_alarms_per_h": 104.77,
+     "false_alarms_by_label": {
+      "neg_talking": 19,
+      "phone_in_hand": 17,
+      "neg_control_panel": 8,
+      "phone_right_ear": 8,
+      "neg_yawning": 8,
+      "neg_singing": 8,
+      "neg_hand_on_head": 8,
+      "neg_reaching": 8,
+      "drinking": 6,
+      "normal": 5,
+      "phone_left_ear": 5
+     },
+     "missed": [
+      "Rear_view_user_id_25077_NoAudio_7_004",
+      "Rear_view_user_id_57207_NoAudio_1_005",
+      "Rear_view_user_id_57207_NoAudio_3_005",
+      "Rear_view_user_id_60167_NoAudio_5_010",
+      "Rearview_user_id_53307_NoAudio_5_013"
+     ]
+    },
+    {
+     "model": "Eating pkg v3 (product)",
+     "threshold": 0.7,
+     "threshold_source": "frozen on validation (package EVIDENCE.md)",
+     "videos_missing": [],
+     "clips": 276,
+     "positives": 19,
+     "negatives": 257,
+     "hours": 0.954,
+     "TP": 3,
+     "FP": 7,
+     "FN": 16,
+     "TN": 250,
+     "accuracy": 0.917,
+     "precision": 0.3,
+     "recall": 0.158,
+     "F1": 0.207,
+     "false_alarms": 9,
+     "false_alarms_per_h": 9.43,
+     "false_alarms_by_label": {
+      "neg_yawning": 4,
+      "neg_talking": 1,
+      "neg_singing": 1,
+      "neg_hand_on_head": 1,
+      "phone_in_hand": 1,
+      "neg_reaching": 1
+     },
+     "missed": [
+      "Rear_view_user_id_20507_NoAudio_7_003",
+      "Rear_view_user_id_25077_NoAudio_5_004",
+      "Rear_view_user_id_25077_NoAudio_7_004",
+      "Rear_view_user_id_30932_NoAudio_7_007",
+      "Rear_view_user_id_35418_NoAudio_5_003",
+      "Rear_view_user_id_35418_NoAudio_7_003",
+      "Rear_view_user_id_57207_NoAudio_1_005",
+      "Rear_view_user_id_57207_NoAudio_3_005",
+      "Rear_view_user_id_60167_NoAudio_5_010",
+      "Rear_view_user_id_60768_NoAudio_5_001",
+      "Rear_view_user_id_60768_NoAudio_7_001",
+      "Rear_view_user_id_83323_NoAudio_5_006",
+      "Rearview_user_id_53307_NoAudio_5_013",
+      "Rearview_user_id_53307_NoAudio_7_013",
+      "Rearview_user_id_99635_NoAudio_5_003",
+      "Rearview_user_id_99635_NoAudio_7_003"
+     ]
+    },
+    {
+     "model": "Eating pkg v6 (mirror NIR)",
+     "threshold": 0.9,
+     "threshold_source": "frozen on validation (package EVIDENCE.md)",
+     "videos_missing": [],
+     "clips": 276,
+     "positives": 19,
+     "negatives": 257,
+     "hours": 0.954,
+     "TP": 1,
+     "FP": 3,
+     "FN": 18,
+     "TN": 254,
+     "accuracy": 0.924,
+     "precision": 0.25,
+     "recall": 0.053,
+     "F1": 0.087,
+     "false_alarms": 3,
+     "false_alarms_per_h": 3.14,
+     "false_alarms_by_label": {
+      "drinking": 1,
+      "neg_hand_on_head": 1,
+      "neg_control_panel": 1
+     },
+     "missed": [
+      "Rear_view_user_id_20507_NoAudio_5_003",
+      "Rear_view_user_id_20507_NoAudio_7_003",
+      "Rear_view_user_id_25077_NoAudio_5_004",
+      "Rear_view_user_id_25077_NoAudio_7_004",
+      "Rear_view_user_id_30932_NoAudio_7_007",
+      "Rear_view_user_id_35418_NoAudio_5_003",
+      "Rear_view_user_id_35418_NoAudio_7_003",
+      "Rear_view_user_id_57207_NoAudio_1_005",
+      "Rear_view_user_id_57207_NoAudio_3_005",
+      "Rear_view_user_id_60167_NoAudio_5_010",
+      "Rear_view_user_id_60768_NoAudio_5_001",
+      "Rear_view_user_id_60768_NoAudio_7_001",
+      "Rear_view_user_id_83323_NoAudio_3_006",
+      "Rear_view_user_id_83323_NoAudio_5_006",
+      "Rearview_user_id_53307_NoAudio_5_013",
+      "Rearview_user_id_53307_NoAudio_7_013",
+      "Rearview_user_id_99635_NoAudio_5_003",
+      "Rearview_user_id_99635_NoAudio_7_003"
+     ]
+    }
+   ]
+  },
+  "frame_confusion_test": {
+   "Eating pkg v2 (frame + GRU), before": {
+    "syndd": {
+     "frames": 34580,
+     "accuracy": 0.824,
+     "macro_F1": 0.618,
+     "classes": [
+      "NORMAL",
+      "EATING",
+      "DRINKING"
+     ],
+     "matrix": [
+      [
+       26787,
+       4496,
+       127
+      ],
+      [
+       1142,
+       1314,
+       4
+      ],
+      [
+       238,
+       75,
+       397
+      ]
+     ],
+     "per_class": {
+      "NORMAL": {
+       "support": 31410,
+       "TP": 26787,
+       "FP": 1380,
+       "FN": 4623,
+       "precision": 0.951,
+       "recall": 0.853,
+       "F1": 0.899
+      },
+      "EATING": {
+       "support": 2460,
+       "TP": 1314,
+       "FP": 4571,
+       "FN": 1146,
+       "precision": 0.223,
+       "recall": 0.534,
+       "F1": 0.315
+      },
+      "DRINKING": {
+       "support": 710,
+       "TP": 397,
+       "FP": 131,
+       "FN": 313,
+       "precision": 0.752,
+       "recall": 0.559,
+       "F1": 0.641
+      }
+     }
+    },
+    "dad": {
+     "frames": 44272,
+     "accuracy": 0.838,
+     "macro_F1": 0.456,
+     "classes": [
+      "NORMAL",
+      "EATING",
+      "DRINKING"
+     ],
+     "matrix": [
+      [
+       37088,
+       3662,
+       2982
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       538,
+       2,
+       0
+      ]
+     ],
+     "per_class": {
+      "NORMAL": {
+       "support": 43732,
+       "TP": 37088,
+       "FP": 538,
+       "FN": 6644,
+       "precision": 0.986,
+       "recall": 0.848,
+       "F1": 0.912
+      },
+      "DRINKING": {
+       "support": 540,
+       "TP": 0,
+       "FP": 2982,
+       "FN": 540,
+       "precision": 0.0,
+       "recall": 0.0,
+       "F1": 0.0
+      }
+     }
+    }
+   },
+   "Eating pkg v3 (product)": {
+    "syndd": {
+     "frames": 34580,
+     "accuracy": 0.906,
+     "macro_F1": 0.558,
+     "classes": [
+      "NORMAL",
+      "EATING",
+      "DRINKING"
+     ],
+     "matrix": [
+      [
+       30728,
+       532,
+       150
+      ],
+      [
+       2187,
+       268,
+       5
+      ],
+      [
+       341,
+       33,
+       336
+      ]
+     ],
+     "per_class": {
+      "NORMAL": {
+       "support": 31410,
+       "TP": 30728,
+       "FP": 2528,
+       "FN": 682,
+       "precision": 0.924,
+       "recall": 0.978,
+       "F1": 0.95
+      },
+      "EATING": {
+       "support": 2460,
+       "TP": 268,
+       "FP": 565,
+       "FN": 2192,
+       "precision": 0.322,
+       "recall": 0.109,
+       "F1": 0.163
+      },
+      "DRINKING": {
+       "support": 710,
+       "TP": 336,
+       "FP": 155,
+       "FN": 374,
+       "precision": 0.684,
+       "recall": 0.473,
+       "F1": 0.56
+      }
+     }
+    },
+    "dad": {
+     "frames": 45999,
+     "accuracy": 0.911,
+     "macro_F1": 0.587,
+     "classes": [
+      "NORMAL",
+      "EATING",
+      "DRINKING"
+     ],
+     "matrix": [
+      [
+       41758,
+       3065,
+       576
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       448,
+       6,
+       146
+      ]
+     ],
+     "per_class": {
+      "NORMAL": {
+       "support": 45399,
+       "TP": 41758,
+       "FP": 448,
+       "FN": 3641,
+       "precision": 0.989,
+       "recall": 0.92,
+       "F1": 0.953
+      },
+      "DRINKING": {
+       "support": 600,
+       "TP": 146,
+       "FP": 576,
+       "FN": 454,
+       "precision": 0.202,
+       "recall": 0.243,
+       "F1": 0.221
+      }
+     }
+    },
+    "eatsense": {
+     "frames": 2958,
+     "accuracy": 0.901,
+     "macro_F1": 0.797,
+     "classes": [
+      "NORMAL",
+      "EATING",
+      "DRINKING"
+     ],
+     "matrix": [
+      [
+       2391,
+       29,
+       2
+      ],
+      [
+       262,
+       273,
+       1
+      ],
+      [
+       0,
+       0,
+       0
+      ]
+     ],
+     "per_class": {
+      "NORMAL": {
+       "support": 2422,
+       "TP": 2391,
+       "FP": 262,
+       "FN": 31,
+       "precision": 0.901,
+       "recall": 0.987,
+       "F1": 0.942
+      },
+      "EATING": {
+       "support": 536,
+       "TP": 273,
+       "FP": 29,
+       "FN": 263,
+       "precision": 0.904,
+       "recall": 0.509,
+       "F1": 0.652
+      }
+     }
+    }
+   },
+   "Eating pkg v6 (mirror NIR)": {
+    "syndd": {
+     "frames": 34580,
+     "accuracy": 0.893,
+     "macro_F1": 0.58,
+     "classes": [
+      "NORMAL",
+      "EATING",
+      "DRINKING"
+     ],
+     "matrix": [
+      [
+       29918,
+       1337,
+       155
+      ],
+      [
+       1744,
+       585,
+       131
+      ],
+      [
+       252,
+       94,
+       364
+      ]
+     ],
+     "per_class": {
+      "NORMAL": {
+       "support": 31410,
+       "TP": 29918,
+       "FP": 1996,
+       "FN": 1492,
+       "precision": 0.937,
+       "recall": 0.952,
+       "F1": 0.945
+      },
+      "EATING": {
+       "support": 2460,
+       "TP": 585,
+       "FP": 1431,
+       "FN": 1875,
+       "precision": 0.29,
+       "recall": 0.238,
+       "F1": 0.261
+      },
+      "DRINKING": {
+       "support": 710,
+       "TP": 364,
+       "FP": 286,
+       "FN": 346,
+       "precision": 0.56,
+       "recall": 0.513,
+       "F1": 0.535
+      }
+     }
+    },
+    "dad": {
+     "frames": 45999,
+     "accuracy": 0.963,
+     "macro_F1": 0.536,
+     "classes": [
+      "NORMAL",
+      "EATING",
+      "DRINKING"
+     ],
+     "matrix": [
+      [
+       44245,
+       853,
+       301
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       555,
+       2,
+       43
+      ]
+     ],
+     "per_class": {
+      "NORMAL": {
+       "support": 45399,
+       "TP": 44245,
+       "FP": 555,
+       "FN": 1154,
+       "precision": 0.988,
+       "recall": 0.975,
+       "F1": 0.981
+      },
+      "DRINKING": {
+       "support": 600,
+       "TP": 43,
+       "FP": 301,
+       "FN": 557,
+       "precision": 0.125,
+       "recall": 0.072,
+       "F1": 0.091
+      }
+     }
+    },
+    "eatsense": {
+     "frames": 2958,
+     "accuracy": 0.931,
+     "macro_F1": 0.874,
+     "classes": [
+      "NORMAL",
+      "EATING",
+      "DRINKING"
+     ],
+     "matrix": [
+      [
+       2367,
+       55,
+       0
+      ],
+      [
+       150,
+       386,
+       0
+      ],
+      [
+       0,
+       0,
+       0
+      ]
+     ],
+     "per_class": {
+      "NORMAL": {
+       "support": 2422,
+       "TP": 2367,
+       "FP": 150,
+       "FN": 55,
+       "precision": 0.94,
+       "recall": 0.977,
+       "F1": 0.958
+      },
+      "EATING": {
+       "support": 536,
+       "TP": 386,
+       "FP": 55,
+       "FN": 150,
+       "precision": 0.875,
+       "recall": 0.72,
+       "F1": 0.79
+      }
+     }
+    },
+    "dna_mirror": {
+     "frames": 18029,
+     "accuracy": 0.896,
+     "macro_F1": 0.468,
+     "classes": [
+      "NORMAL",
+      "EATING",
+      "DRINKING"
+     ],
+     "matrix": [
+      [
+       15879,
+       143,
+       311
+      ],
+      [
+       1079,
+       20,
+       11
+      ],
+      [
+       339,
+       0,
+       247
+      ]
+     ],
+     "per_class": {
+      "NORMAL": {
+       "support": 16333,
+       "TP": 15879,
+       "FP": 1418,
+       "FN": 454,
+       "precision": 0.918,
+       "recall": 0.972,
+       "F1": 0.944
+      },
+      "EATING": {
+       "support": 1110,
+       "TP": 20,
+       "FP": 143,
+       "FN": 1090,
+       "precision": 0.123,
+       "recall": 0.018,
+       "F1": 0.031
+      },
+      "DRINKING": {
+       "support": 586,
+       "TP": 247,
+       "FP": 322,
+       "FN": 339,
+       "precision": 0.434,
+       "recall": 0.422,
+       "F1": 0.428
+      }
+     }
+    }
+   }
+  }
+ },
+ "part2_action_confusion": {
+  "syndd_test": {
+   "frames": 7374,
+   "accuracy": 0.672,
+   "macro_F1": 0.637,
+   "classes": [
+    "normal",
+    "call",
+    "texting",
+    "drinking",
+    "eating",
+    "hand_on_face",
+    "other"
+   ],
+   "matrix": [
+    [
+     593,
+     42,
+     137,
+     0,
+     35,
+     19,
+     37
+    ],
+    [
+     11,
+     1018,
+     32,
+     2,
+     7,
+     5,
+     20
+    ],
+    [
+     138,
+     2,
+     729,
+     0,
+     112,
+     9,
+     123
+    ],
+    [
+     6,
+     3,
+     20,
+     70,
+     7,
+     5,
+     8
+    ],
+    [
+     143,
+     19,
+     131,
+     3,
+     106,
+     88,
+     74
+    ],
+    [
+     33,
+     1,
+     25,
+     2,
+     6,
+     737,
+     38
+    ],
+    [
+     385,
+     52,
+     373,
+     7,
+     170,
+     92,
+     1699
+    ]
+   ],
+   "per_class": {
+    "normal": {
+     "support": 863,
+     "TP": 593,
+     "FP": 716,
+     "FN": 270,
+     "precision": 0.453,
+     "recall": 0.687,
+     "F1": 0.546
+    },
+    "call": {
+     "support": 1095,
+     "TP": 1018,
+     "FP": 119,
+     "FN": 77,
+     "precision": 0.895,
+     "recall": 0.93,
+     "F1": 0.912
+    },
+    "texting": {
+     "support": 1113,
+     "TP": 729,
+     "FP": 718,
+     "FN": 384,
+     "precision": 0.504,
+     "recall": 0.655,
+     "F1": 0.57
+    },
+    "drinking": {
+     "support": 119,
+     "TP": 70,
+     "FP": 14,
+     "FN": 49,
+     "precision": 0.833,
+     "recall": 0.588,
+     "F1": 0.69
+    },
+    "eating": {
+     "support": 564,
+     "TP": 106,
+     "FP": 337,
+     "FN": 458,
+     "precision": 0.239,
+     "recall": 0.188,
+     "F1": 0.211
+    },
+    "hand_on_face": {
+     "support": 842,
+     "TP": 737,
+     "FP": 218,
+     "FN": 105,
+     "precision": 0.772,
+     "recall": 0.875,
+     "F1": 0.82
+    },
+    "other": {
+     "support": 2778,
+     "TP": 1699,
+     "FP": 300,
+     "FN": 1079,
+     "precision": 0.85,
+     "recall": 0.612,
+     "F1": 0.711
+    }
+   }
+  },
+  "3mdad_test": {
+   "frames": 28544,
+   "accuracy": 0.679,
+   "macro_F1": 0.65,
+   "classes": [
+    "normal",
+    "call",
+    "texting",
+    "drinking",
+    "eating",
+    "hand_on_face",
+    "other"
+   ],
+   "matrix": [
+    [
+     891,
+     16,
+     139,
+     304,
+     0,
+     52,
+     500
+    ],
+    [
+     16,
+     3030,
+     52,
+     231,
+     0,
+     75,
+     314
+    ],
+    [
+     196,
+     7,
+     2524,
+     448,
+     0,
+     22,
+     425
+    ],
+    [
+     128,
+     15,
+     90,
+     2466,
+     3,
+     146,
+     511
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     123,
+     63,
+     214,
+     508,
+     0,
+     2034,
+     938
+    ],
+    [
+     548,
+     158,
+     429,
+     1688,
+     14,
+     801,
+     8425
+    ]
+   ],
+   "per_class": {
+    "normal": {
+     "support": 1902,
+     "TP": 891,
+     "FP": 1011,
+     "FN": 1011,
+     "precision": 0.468,
+     "recall": 0.468,
+     "F1": 0.468
+    },
+    "call": {
+     "support": 3718,
+     "TP": 3030,
+     "FP": 259,
+     "FN": 688,
+     "precision": 0.921,
+     "recall": 0.815,
+     "F1": 0.865
+    },
+    "texting": {
+     "support": 3622,
+     "TP": 2524,
+     "FP": 924,
+     "FN": 1098,
+     "precision": 0.732,
+     "recall": 0.697,
+     "F1": 0.714
+    },
+    "drinking": {
+     "support": 3359,
+     "TP": 2466,
+     "FP": 3179,
+     "FN": 893,
+     "precision": 0.437,
+     "recall": 0.734,
+     "F1": 0.548
+    },
+    "hand_on_face": {
+     "support": 3880,
+     "TP": 2034,
+     "FP": 1096,
+     "FN": 1846,
+     "precision": 0.65,
+     "recall": 0.524,
+     "F1": 0.58
+    },
+    "other": {
+     "support": 12063,
+     "TP": 8425,
+     "FP": 2688,
+     "FN": 3638,
+     "precision": 0.758,
+     "recall": 0.698,
+     "F1": 0.727
+    }
+   }
+  },
+  "dad_test": {
+   "frames": 11349,
+   "accuracy": 0.091,
+   "macro_F1": 0.267,
+   "classes": [
+    "normal",
+    "call",
+    "texting",
+    "drinking",
+    "eating",
+    "hand_on_face",
+    "other"
+   ],
+   "matrix": [
+    [
+     119,
+     265,
+     8,
+     45,
+     15,
+     2533,
+     6888
+    ],
+    [
+     0,
+     196,
+     4,
+     0,
+     0,
+     18,
+     142
+    ],
+    [
+     16,
+     13,
+     156,
+     0,
+     1,
+     46,
+     197
+    ],
+    [
+     0,
+     15,
+     0,
+     18,
+     10,
+     44,
+     33
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     7,
+     1,
+     1,
+     0,
+     0,
+     14,
+     544
+    ]
+   ],
+   "per_class": {
+    "normal": {
+     "support": 9873,
+     "TP": 119,
+     "FP": 23,
+     "FN": 9754,
+     "precision": 0.838,
+     "recall": 0.012,
+     "F1": 0.024
+    },
+    "call": {
+     "support": 360,
+     "TP": 196,
+     "FP": 294,
+     "FN": 164,
+     "precision": 0.4,
+     "recall": 0.544,
+     "F1": 0.461
+    },
+    "texting": {
+     "support": 429,
+     "TP": 156,
+     "FP": 13,
+     "FN": 273,
+     "precision": 0.923,
+     "recall": 0.364,
+     "F1": 0.522
+    },
+    "drinking": {
+     "support": 120,
+     "TP": 18,
+     "FP": 45,
+     "FN": 102,
+     "precision": 0.286,
+     "recall": 0.15,
+     "F1": 0.197
+    },
+    "other": {
+     "support": 567,
+     "TP": 544,
+     "FP": 7260,
+     "FN": 23,
+     "precision": 0.07,
+     "recall": 0.959,
+     "F1": 0.13
+    }
+   }
+  }
+ },
+ "part3_heart_rate_accuracy_bidmc": {
+  "data": "D:\\rtdms-data\\bidmc",
+  "records_on_disk": 53,
+  "records_scored": 53,
+  "outputs": 22037,
+  "withheld": 3399,
+  "mae_bpm": 1.749,
+  "median_abs_err_bpm": 0.704,
+  "p95_bpm": 6.265,
+  "within_3_bpm": 19224,
+  "over_3_bpm": 2813,
+  "share_within_3_bpm": 0.872,
+  "records_mae_le_3": 45,
+  "record_01": [
+   {
+    "record": 1,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.508,
+    "p95_bpm": 1.707,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   }
   ],
-  "rows_planned": [
-   "never alert",
-   "drive time only",
-   "HR only (LR)",
-   "HR + time",
-   "HRV features LR",
-   "random forest"
+  "per_record": [
+   {
+    "record": 1,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.508,
+    "p95_bpm": 1.707,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 2,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.107,
+    "p95_bpm": 2.68,
+    "within_3_bpm": 416,
+    "over_3_bpm": 4
+   },
+   {
+    "record": 3,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.127,
+    "p95_bpm": 3.698,
+    "within_3_bpm": 397,
+    "over_3_bpm": 23
+   },
+   {
+    "record": 4,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.048,
+    "p95_bpm": 2.822,
+    "within_3_bpm": 402,
+    "over_3_bpm": 18
+   },
+   {
+    "record": 5,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.635,
+    "p95_bpm": 1.523,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 6,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.585,
+    "p95_bpm": 1.006,
+    "within_3_bpm": 411,
+    "over_3_bpm": 9
+   },
+   {
+    "record": 7,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.265,
+    "p95_bpm": 0.693,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 8,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.331,
+    "p95_bpm": 0.844,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 9,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.519,
+    "p95_bpm": 1.847,
+    "within_3_bpm": 419,
+    "over_3_bpm": 1
+   },
+   {
+    "record": 10,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.848,
+    "p95_bpm": 2.295,
+    "within_3_bpm": 414,
+    "over_3_bpm": 6
+   },
+   {
+    "record": 11,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.931,
+    "p95_bpm": 5.158,
+    "within_3_bpm": 339,
+    "over_3_bpm": 81
+   },
+   {
+    "record": 12,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.256,
+    "p95_bpm": 3.851,
+    "within_3_bpm": 378,
+    "over_3_bpm": 42
+   },
+   {
+    "record": 13,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.314,
+    "p95_bpm": 0.69,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 14,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.514,
+    "p95_bpm": 1.23,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 15,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.545,
+    "p95_bpm": 1.237,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 16,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.568,
+    "p95_bpm": 1.019,
+    "within_3_bpm": 414,
+    "over_3_bpm": 6
+   },
+   {
+    "record": 17,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 3.186,
+    "p95_bpm": 8.949,
+    "within_3_bpm": 254,
+    "over_3_bpm": 166
+   },
+   {
+    "record": 18,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.315,
+    "p95_bpm": 1.132,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 19,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.932,
+    "p95_bpm": 2.675,
+    "within_3_bpm": 415,
+    "over_3_bpm": 5
+   },
+   {
+    "record": 20,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.643,
+    "p95_bpm": 1.517,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 21,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.036,
+    "p95_bpm": 2.486,
+    "within_3_bpm": 410,
+    "over_3_bpm": 10
+   },
+   {
+    "record": 22,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.59,
+    "p95_bpm": 3.444,
+    "within_3_bpm": 368,
+    "over_3_bpm": 52
+   },
+   {
+    "record": 23,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.691,
+    "p95_bpm": 7.658,
+    "within_3_bpm": 347,
+    "over_3_bpm": 73
+   },
+   {
+    "record": 24,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 3.244,
+    "p95_bpm": 7.488,
+    "within_3_bpm": 226,
+    "over_3_bpm": 194
+   },
+   {
+    "record": 25,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.393,
+    "p95_bpm": 9.087,
+    "within_3_bpm": 385,
+    "over_3_bpm": 35
+   },
+   {
+    "record": 26,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 2.241,
+    "p95_bpm": 6.687,
+    "within_3_bpm": 330,
+    "over_3_bpm": 90
+   },
+   {
+    "record": 27,
+    "outputs": 416,
+    "withheld": 60,
+    "mae_bpm": 0.72,
+    "p95_bpm": 1.711,
+    "within_3_bpm": 409,
+    "over_3_bpm": 7
+   },
+   {
+    "record": 28,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 4.286,
+    "p95_bpm": 11.062,
+    "within_3_bpm": 181,
+    "over_3_bpm": 239
+   },
+   {
+    "record": 29,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.924,
+    "p95_bpm": 2.243,
+    "within_3_bpm": 416,
+    "over_3_bpm": 4
+   },
+   {
+    "record": 30,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.852,
+    "p95_bpm": 2.008,
+    "within_3_bpm": 413,
+    "over_3_bpm": 7
+   },
+   {
+    "record": 31,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.646,
+    "p95_bpm": 1.906,
+    "within_3_bpm": 418,
+    "over_3_bpm": 2
+   },
+   {
+    "record": 32,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.257,
+    "p95_bpm": 0.851,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 33,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 3.004,
+    "p95_bpm": 8.034,
+    "within_3_bpm": 253,
+    "over_3_bpm": 167
+   },
+   {
+    "record": 34,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.716,
+    "p95_bpm": 4.984,
+    "within_3_bpm": 357,
+    "over_3_bpm": 63
+   },
+   {
+    "record": 35,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 2.6,
+    "p95_bpm": 7.06,
+    "within_3_bpm": 280,
+    "over_3_bpm": 140
+   },
+   {
+    "record": 36,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.006,
+    "p95_bpm": 2.629,
+    "within_3_bpm": 406,
+    "over_3_bpm": 14
+   },
+   {
+    "record": 37,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.47,
+    "p95_bpm": 1.283,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 38,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 2.27,
+    "p95_bpm": 6.078,
+    "within_3_bpm": 315,
+    "over_3_bpm": 105
+   },
+   {
+    "record": 39,
+    "outputs": 244,
+    "withheld": 236,
+    "mae_bpm": 34.058,
+    "p95_bpm": 37.262,
+    "within_3_bpm": 0,
+    "over_3_bpm": 244
+   },
+   {
+    "record": 40,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.659,
+    "p95_bpm": 1.845,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 41,
+    "outputs": 377,
+    "withheld": 103,
+    "mae_bpm": 4.351,
+    "p95_bpm": 11.927,
+    "within_3_bpm": 175,
+    "over_3_bpm": 202
+   },
+   {
+    "record": 42,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.431,
+    "p95_bpm": 1.057,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 43,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 2.572,
+    "p95_bpm": 7.51,
+    "within_3_bpm": 287,
+    "over_3_bpm": 133
+   },
+   {
+    "record": 44,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.448,
+    "p95_bpm": 0.939,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 45,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 5.821,
+    "p95_bpm": 11.585,
+    "within_3_bpm": 94,
+    "over_3_bpm": 326
+   },
+   {
+    "record": 46,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.022,
+    "p95_bpm": 2.382,
+    "within_3_bpm": 409,
+    "over_3_bpm": 11
+   },
+   {
+    "record": 47,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.635,
+    "p95_bpm": 1.719,
+    "within_3_bpm": 416,
+    "over_3_bpm": 4
+   },
+   {
+    "record": 48,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 2.156,
+    "p95_bpm": 5.274,
+    "within_3_bpm": 357,
+    "over_3_bpm": 63
+   },
+   {
+    "record": 49,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.693,
+    "p95_bpm": 1.773,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 50,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.711,
+    "p95_bpm": 1.765,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 51,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 1.293,
+    "p95_bpm": 3.05,
+    "within_3_bpm": 397,
+    "over_3_bpm": 23
+   },
+   {
+    "record": 52,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 0.351,
+    "p95_bpm": 1.007,
+    "within_3_bpm": 420,
+    "over_3_bpm": 0
+   },
+   {
+    "record": 53,
+    "outputs": 420,
+    "withheld": 60,
+    "mae_bpm": 4.179,
+    "p95_bpm": 9.359,
+    "within_3_bpm": 176,
+    "over_3_bpm": 244
+   }
+  ]
+ },
+ "part3_drowsiness_mpddf": {
+  "data": "D:\\rtdms-data\\mpddf",
+  "drivers_in_data": 49,
+  "drivers_scored": 47,
+  "windows": 47504,
+  "positives": 3154,
+  "hours": 65.98,
+  "rows": [
+   {
+    "model": "never alert",
+    "stage": "baseline",
+    "windows": 47504,
+    "TP": 0,
+    "FP": 0,
+    "FN": 3154,
+    "TN": 44350,
+    "accuracy": 0.934,
+    "precision": null,
+    "recall": 0.0,
+    "F1": 0.0,
+    "false_alarm_rate": 0.0,
+    "false_alarms": 0,
+    "hours": 65.98,
+    "false_alarms_per_h": 0.0,
+    "per_driver_auroc_mean": null,
+    "drivers_auroc": 0,
+    "threshold": 0.5,
+    "threshold_source": "-"
+   },
+   {
+    "model": "WESAD stress model (7 HRV features)",
+    "stage": "BEFORE (model the project started with)",
+    "windows": 47504,
+    "TP": 684,
+    "FP": 8444,
+    "FN": 2470,
+    "TN": 35906,
+    "accuracy": 0.77,
+    "precision": 0.075,
+    "recall": 0.217,
+    "F1": 0.111,
+    "false_alarm_rate": 0.19,
+    "false_alarms": 995,
+    "hours": 65.98,
+    "false_alarms_per_h": 15.08,
+    "per_driver_auroc_mean": 0.545,
+    "drivers_auroc": 34,
+    "threshold": 0.5,
+    "threshold_source": "shipped with the model"
+   },
+   {
+    "model": "drive time only (LR)",
+    "stage": "control",
+    "windows": 47504,
+    "TP": 989,
+    "FP": 3010,
+    "FN": 2165,
+    "TN": 41340,
+    "accuracy": 0.891,
+    "precision": 0.247,
+    "recall": 0.314,
+    "F1": 0.277,
+    "false_alarm_rate": 0.068,
+    "false_alarms": 41,
+    "hours": 65.98,
+    "false_alarms_per_h": 0.62,
+    "per_driver_auroc_mean": 0.824,
+    "drivers_auroc": 34,
+    "threshold": 0.7,
+    "threshold_source": "shipped 0.7"
+   },
+   {
+    "model": "HR only (LR) = hr_shadow_mpddf_v1",
+    "stage": "AFTER (shipped, shadow only)",
+    "windows": 47504,
+    "TP": 555,
+    "FP": 2690,
+    "FN": 2599,
+    "TN": 41660,
+    "accuracy": 0.889,
+    "precision": 0.171,
+    "recall": 0.176,
+    "F1": 0.173,
+    "false_alarm_rate": 0.061,
+    "false_alarms": 182,
+    "hours": 65.98,
+    "false_alarms_per_h": 2.76,
+    "per_driver_auroc_mean": 0.761,
+    "drivers_auroc": 34,
+    "threshold": 0.7,
+    "threshold_source": "shipped 0.7"
+   },
+   {
+    "model": "HR + drive time (LR)",
+    "stage": "after",
+    "windows": 47504,
+    "TP": 956,
+    "FP": 4533,
+    "FN": 2198,
+    "TN": 39817,
+    "accuracy": 0.858,
+    "precision": 0.174,
+    "recall": 0.303,
+    "F1": 0.221,
+    "false_alarm_rate": 0.102,
+    "false_alarms": 235,
+    "hours": 65.98,
+    "false_alarms_per_h": 3.56,
+    "per_driver_auroc_mean": 0.835,
+    "drivers_auroc": 34,
+    "threshold": 0.7,
+    "threshold_source": "shipped 0.7"
+   },
+   {
+    "model": "HRV features (LR)",
+    "stage": "after",
+    "windows": 47504,
+    "TP": 680,
+    "FP": 2867,
+    "FN": 2474,
+    "TN": 41483,
+    "accuracy": 0.888,
+    "precision": 0.192,
+    "recall": 0.216,
+    "F1": 0.203,
+    "false_alarm_rate": 0.065,
+    "false_alarms": 327,
+    "hours": 65.98,
+    "false_alarms_per_h": 4.96,
+    "per_driver_auroc_mean": 0.715,
+    "drivers_auroc": 34,
+    "threshold": 0.7,
+    "threshold_source": "shipped 0.7"
+   },
+   {
+    "model": "HRV features (random forest)",
+    "stage": "after",
+    "windows": 47504,
+    "TP": 165,
+    "FP": 459,
+    "FN": 2989,
+    "TN": 43891,
+    "accuracy": 0.927,
+    "precision": 0.264,
+    "recall": 0.052,
+    "F1": 0.087,
+    "false_alarm_rate": 0.01,
+    "false_alarms": 232,
+    "hours": 65.98,
+    "false_alarms_per_h": 3.52,
+    "per_driver_auroc_mean": 0.629,
+    "drivers_auroc": 34,
+    "threshold": 0.7,
+    "threshold_source": "shipped 0.7"
+   }
   ]
  },
  "latency": {

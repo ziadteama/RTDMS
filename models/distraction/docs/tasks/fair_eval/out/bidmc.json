@@ -1,0 +1,504 @@
+{
+ "data": "D:\\rtdms-data\\bidmc",
+ "records_on_disk": 53,
+ "records_scored": 53,
+ "outputs": 22037,
+ "withheld": 3399,
+ "mae_bpm": 1.749,
+ "median_abs_err_bpm": 0.704,
+ "p95_bpm": 6.265,
+ "within_3_bpm": 19224,
+ "over_3_bpm": 2813,
+ "share_within_3_bpm": 0.872,
+ "records_mae_le_3": 45,
+ "record_01": [
+  {
+   "record": 1,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.508,
+   "p95_bpm": 1.707,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  }
+ ],
+ "per_record": [
+  {
+   "record": 1,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.508,
+   "p95_bpm": 1.707,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 2,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.107,
+   "p95_bpm": 2.68,
+   "within_3_bpm": 416,
+   "over_3_bpm": 4
+  },
+  {
+   "record": 3,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.127,
+   "p95_bpm": 3.698,
+   "within_3_bpm": 397,
+   "over_3_bpm": 23
+  },
+  {
+   "record": 4,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.048,
+   "p95_bpm": 2.822,
+   "within_3_bpm": 402,
+   "over_3_bpm": 18
+  },
+  {
+   "record": 5,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.635,
+   "p95_bpm": 1.523,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 6,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.585,
+   "p95_bpm": 1.006,
+   "within_3_bpm": 411,
+   "over_3_bpm": 9
+  },
+  {
+   "record": 7,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.265,
+   "p95_bpm": 0.693,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 8,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.331,
+   "p95_bpm": 0.844,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 9,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.519,
+   "p95_bpm": 1.847,
+   "within_3_bpm": 419,
+   "over_3_bpm": 1
+  },
+  {
+   "record": 10,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.848,
+   "p95_bpm": 2.295,
+   "within_3_bpm": 414,
+   "over_3_bpm": 6
+  },
+  {
+   "record": 11,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.931,
+   "p95_bpm": 5.158,
+   "within_3_bpm": 339,
+   "over_3_bpm": 81
+  },
+  {
+   "record": 12,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.256,
+   "p95_bpm": 3.851,
+   "within_3_bpm": 378,
+   "over_3_bpm": 42
+  },
+  {
+   "record": 13,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.314,
+   "p95_bpm": 0.69,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 14,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.514,
+   "p95_bpm": 1.23,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 15,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.545,
+   "p95_bpm": 1.237,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 16,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.568,
+   "p95_bpm": 1.019,
+   "within_3_bpm": 414,
+   "over_3_bpm": 6
+  },
+  {
+   "record": 17,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 3.186,
+   "p95_bpm": 8.949,
+   "within_3_bpm": 254,
+   "over_3_bpm": 166
+  },
+  {
+   "record": 18,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.315,
+   "p95_bpm": 1.132,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 19,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.932,
+   "p95_bpm": 2.675,
+   "within_3_bpm": 415,
+   "over_3_bpm": 5
+  },
+  {
+   "record": 20,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.643,
+   "p95_bpm": 1.517,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 21,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.036,
+   "p95_bpm": 2.486,
+   "within_3_bpm": 410,
+   "over_3_bpm": 10
+  },
+  {
+   "record": 22,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.59,
+   "p95_bpm": 3.444,
+   "within_3_bpm": 368,
+   "over_3_bpm": 52
+  },
+  {
+   "record": 23,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.691,
+   "p95_bpm": 7.658,
+   "within_3_bpm": 347,
+   "over_3_bpm": 73
+  },
+  {
+   "record": 24,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 3.244,
+   "p95_bpm": 7.488,
+   "within_3_bpm": 226,
+   "over_3_bpm": 194
+  },
+  {
+   "record": 25,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.393,
+   "p95_bpm": 9.087,
+   "within_3_bpm": 385,
+   "over_3_bpm": 35
+  },
+  {
+   "record": 26,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 2.241,
+   "p95_bpm": 6.687,
+   "within_3_bpm": 330,
+   "over_3_bpm": 90
+  },
+  {
+   "record": 27,
+   "outputs": 416,
+   "withheld": 60,
+   "mae_bpm": 0.72,
+   "p95_bpm": 1.711,
+   "within_3_bpm": 409,
+   "over_3_bpm": 7
+  },
+  {
+   "record": 28,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 4.286,
+   "p95_bpm": 11.062,
+   "within_3_bpm": 181,
+   "over_3_bpm": 239
+  },
+  {
+   "record": 29,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.924,
+   "p95_bpm": 2.243,
+   "within_3_bpm": 416,
+   "over_3_bpm": 4
+  },
+  {
+   "record": 30,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.852,
+   "p95_bpm": 2.008,
+   "within_3_bpm": 413,
+   "over_3_bpm": 7
+  },
+  {
+   "record": 31,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.646,
+   "p95_bpm": 1.906,
+   "within_3_bpm": 418,
+   "over_3_bpm": 2
+  },
+  {
+   "record": 32,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.257,
+   "p95_bpm": 0.851,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 33,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 3.004,
+   "p95_bpm": 8.034,
+   "within_3_bpm": 253,
+   "over_3_bpm": 167
+  },
+  {
+   "record": 34,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.716,
+   "p95_bpm": 4.984,
+   "within_3_bpm": 357,
+   "over_3_bpm": 63
+  },
+  {
+   "record": 35,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 2.6,
+   "p95_bpm": 7.06,
+   "within_3_bpm": 280,
+   "over_3_bpm": 140
+  },
+  {
+   "record": 36,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.006,
+   "p95_bpm": 2.629,
+   "within_3_bpm": 406,
+   "over_3_bpm": 14
+  },
+  {
+   "record": 37,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.47,
+   "p95_bpm": 1.283,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 38,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 2.27,
+   "p95_bpm": 6.078,
+   "within_3_bpm": 315,
+   "over_3_bpm": 105
+  },
+  {
+   "record": 39,
+   "outputs": 244,
+   "withheld": 236,
+   "mae_bpm": 34.058,
+   "p95_bpm": 37.262,
+   "within_3_bpm": 0,
+   "over_3_bpm": 244
+  },
+  {
+   "record": 40,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.659,
+   "p95_bpm": 1.845,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 41,
+   "outputs": 377,
+   "withheld": 103,
+   "mae_bpm": 4.351,
+   "p95_bpm": 11.927,
+   "within_3_bpm": 175,
+   "over_3_bpm": 202
+  },
+  {
+   "record": 42,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.431,
+   "p95_bpm": 1.057,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 43,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 2.572,
+   "p95_bpm": 7.51,
+   "within_3_bpm": 287,
+   "over_3_bpm": 133
+  },
+  {
+   "record": 44,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.448,
+   "p95_bpm": 0.939,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 45,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 5.821,
+   "p95_bpm": 11.585,
+   "within_3_bpm": 94,
+   "over_3_bpm": 326
+  },
+  {
+   "record": 46,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.022,
+   "p95_bpm": 2.382,
+   "within_3_bpm": 409,
+   "over_3_bpm": 11
+  },
+  {
+   "record": 47,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.635,
+   "p95_bpm": 1.719,
+   "within_3_bpm": 416,
+   "over_3_bpm": 4
+  },
+  {
+   "record": 48,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 2.156,
+   "p95_bpm": 5.274,
+   "within_3_bpm": 357,
+   "over_3_bpm": 63
+  },
+  {
+   "record": 49,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.693,
+   "p95_bpm": 1.773,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 50,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.711,
+   "p95_bpm": 1.765,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 51,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 1.293,
+   "p95_bpm": 3.05,
+   "within_3_bpm": 397,
+   "over_3_bpm": 23
+  },
+  {
+   "record": 52,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 0.351,
+   "p95_bpm": 1.007,
+   "within_3_bpm": 420,
+   "over_3_bpm": 0
+  },
+  {
+   "record": 53,
+   "outputs": 420,
+   "withheld": 60,
+   "mae_bpm": 4.179,
+   "p95_bpm": 9.359,
+   "within_3_bpm": 176,
+   "over_3_bpm": 244
+  }
+ ]
+}

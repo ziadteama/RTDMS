@@ -17,6 +17,13 @@ What the supervisor asked for (voice note, 9 Dec 2026): for **each model**, how 
 | Eating, GRU | eating, SynDD test (276 clips) | det_v2d (release rules) | 0.0 / 0.0 / 0.0 | 0.634 / 0.684 / 9.43 | no |
 | Temporal model B (drinking) | drinking, SynDD test (276 clips) | det_v2d (release rules) | 0.941 / 0.889 / 0.0 | 0.971 / 0.944 / 0.0 | yes |
 
+| Model | Test | Before | Before F1 / recall / accuracy | After | After F1 / recall / accuracy | Meets target after |
+|---|---|---|---|---|---|---|
+| Face mesh + EAR (eyes closed) | CEW test, 1,696 photos | default threshold 0.14 | 0.937 / 0.927 / 0.939 | calibrated 0.16 | 0.94 / 0.952 / 0.94 | yes (accuracy >= 85 %) |
+| models/eating drinking (MobileNetV3) | drinking, SynDD 276 | v2 | 0.743 / 0.722 / 0.967 | v3 (product) | 0.75 / 0.667 / 0.971 | no |
+| HR / HRV drowsiness | MPD-DF, 47 drivers, LODO | WESAD model | 0.111 / 0.217 / 0.77 | HR shadow (shipped) | 0.173 / 0.176 / 0.889 | no |
+| Heart-rate accuracy | BIDMC, 53 records | - | - | Pi HR pipeline | MAE 1.749 bpm, 87.2% of outputs <= 3 bpm | yes (<= 3 bpm) |
+
 ## Metrics and counting rule (every table)
 
 - A clip is one annotated span (SynDD: the untrimmed annotation; 3MDAD / DAD: the clip folder). An alert **onset** inside the clip counts for it. An alert already on when a positive clip starts counts once. An alert already on when a **negative** clip starts counts as a false alarm if it stays on more than 1 s into the clip (without this, a model whose alert never switches off scored a perfect table; State Farm did exactly that).
@@ -27,18 +34,27 @@ What the supervisor asked for (voice note, 9 Dec 2026): for **each model**, how 
 
 ## Part 1: Face model (MediaPipe face mesh + EAR / PERCLOS)
 
-**What it is.** One pretrained MediaPipe face mesh; eye closure from the eye aspect ratio (EAR), PERCLOS, head pose and gaze by geometry. **How it was trained:** it was not; the face mesh is used as shipped and only the EAR thresholds are tuned (on the 727-photo CEW tuning split).
+**What it is.** One pretrained MediaPipe face landmarker (478 points); eye closure from the eye aspect ratio (EAR = eye height / eye width from 6 points per eye, mean of both eyes), then blink / PERCLOS / microsleep timing; head pose and gaze by geometry.
 
-**Fair test: NOT FOUND.** Test set: CEW (Closed Eyes in the Wild), test split 1,696 photos (834 closed, 862 open), tuning split 727. Checked:
-- C:/Users/youss (recursive, depth 6: *cew*, ClosedFace, OpenFace, dataset_B_Eye*)
-- D:/ (recursive, depth 6, same patterns)
-- D:/rtdms-data
-- D:/grad/dataset
-- models/face (only face_landmarker.task + canonical_face_model.obj)
+**How it was trained.** The network is **not** trained by us: it is Google's face landmarker as shipped. What we tune is the eye-closed threshold. **Before** = the face package's default profile (EAR open 0.30, closed 0.10, closed below openness 0.20, so EAR < 0.14). **After** = threshold calibrated on the 727 tuning photos (best F1). The live system calibrates per driver (2 s eyes open + 2 s closed) instead.
 
-Models present: MediaPipe face landmarker + EAR: models/face/models/face_landmarker.task. Not found: Haar cascade eye model (haarcascade_eye.xml is not in this OpenCV build); YuNet face detector + MRL eye-state CNN (no *yunet* / *mrl* / eye-CNN weights under C:/Users/youss/projects, D:/rtdms-data, D:/grad).
+**Dataset.** CEW, Closed Eyes in the Wild (Song et al. 2014): 2,423 faces, 1,192 eyes closed (from the Internet) and 1,231 open (from LFW), the 100x100 face version, downloaded again on 13 Dec 2026 from the dataset's official page (the Task 6 copy was lost in the PC reset). Split rebuilt with the **same sizes as Task 6**, stratified, seed 0: tuning 727 (358 closed), test 1696 (834 closed). Same sizes, not necessarily the same photos. Each face is padded 50 px and resized to 400x400 so the detector sees a margin. Positive = eyes closed. Mean EAR on test: closed 0.0595, open 0.2844.
 
-> Earlier figures (Task 6 v3 report, from the v2 reports; **not re-measured here**, the CEW files were lost in the PC reset): MediaPipe + EAR F1 0.945, accuracy 94.6 %, 5.1 % false alarms; YuNet + MRL CNN F1 0.933; Haar cascades F1 0.817.
+**Before vs after (one frozen test, 1,696 photos):**
+
+| Model | Stage | TP | FP | FN | TN | Accuracy | Precision | Recall | F1 | False-alarm rate (FP / open eyes) | No face found | PC ms / image | Threshold (source) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| never alert (always 'open') | baseline | 0 | 0 | 834 | 862 | 0.508 | - | 0.0 | 0.0 | 0.0 | 0 | - | - (-) |
+| MediaPipe + EAR | before calibration | 773 | 43 | 61 | 819 | 0.939 | 0.947 | 0.927 | 0.937 | 0.05 | 13 | 6.62 | 0.14 (face package default profile (ear_open 0.30, ear_closed 0.10, openness < 0.20)) |
+| MediaPipe + EAR | after calibration | 794 | 61 | 40 | 801 | 0.94 | 0.929 | 0.952 | 0.94 | 0.071 | 13 | 6.62 | 0.16 (best F1 on the 727 tuning photos (F1 0.951)) |
+| MediaPipe eyeBlink blendshape | before (default 0.5) | 699 | 8 | 135 | 854 | 0.916 | 0.989 | 0.838 | 0.907 | 0.009 | 13 | 6.62 | 0.5 (score midpoint, no tuning) |
+| MediaPipe eyeBlink blendshape | after (tuned) | 789 | 47 | 45 | 815 | 0.946 | 0.944 | 0.946 | 0.945 | 0.055 | 13 | 6.62 | 0.36 (best F1 on the 727 tuning photos (F1 0.949)) |
+| Haar cascades (OpenCV haarcascade_eye) | before (minNeighbors 3, OpenCV default) | 174 | 8 | 660 | 854 | 0.606 | 0.956 | 0.209 | 0.343 | 0.009 | 0 | 2.47 | closed if 0 eyes (OpenCV default) |
+| Haar cascades (OpenCV haarcascade_eye) | after (tuned) | 358 | 28 | 476 | 834 | 0.703 | 0.927 | 0.429 | 0.587 | 0.032 | 0 | 2.42 | minNeighbors 10 (best F1 on the 727 tuning photos (F1 0.592)) |
+
+![Face confusion matrices](figures/cm_face.png)
+
+**Result.** MediaPipe + EAR: F1 0.937 before -> 0.94 after calibration (recall 0.927 -> 0.952, accuracy 0.939 -> 0.94): the default threshold is already close, calibration trades a few false alarms for more closed eyes caught. Meets the >= 85 % accuracy target. The landmarker's own eyeBlink score is about as good once tuned. The classic Haar eye cascade (OpenCV) is far behind (F1 0.587 even tuned): it often finds an 'eye' in a closed eye too. The earlier Task 6 figures (MediaPipe + EAR F1 0.945, Haar 0.817) were on the lost split; the YuNet + MRL CNN eye model weights are not on disk (NOT FOUND), so that row is not re-measured.
 
 ## Part 2: Phone, drink, eat
 
@@ -260,6 +276,156 @@ Per image (one frozen set of SynDD-test frames, see 2B below):
 
 **Result.** On the gray mirror view it outputs about the same phone probability (~0.35) on every frame, so no threshold separates phone from normal driving. SynDD-val search (threshold, recall, false alarms / h): 0.3: 1.0, 201.53; 0.4: 0.282, 56.22; 0.5: 0.0, 0.0. Picked P(phone) 0.5: no alerts on test. Dropped.
 
+### 2.9 Eating / drinking package: models/eating (MobileNetV3 frame classifier)
+
+**What it is.** A separate eating / drinking model: MobileNetV3 on a 224 px gray crop of the driver's face area, 3 classes (NORMAL / EATING / DRINKING), then a timing filter (EMA 0.3 s, enter threshold, >= 0.4 s on). Eating is **disabled** in its product config.
+
+**Dataset.** v1/v2: SynDD mirror view (train 70,723 normal / 6,335 eating / 2,158 drinking frames); v3: + EatSense (meal videos, red-weighted gray as a near-IR stand-in); v6: + Drive&Act inner-mirror NIR clips with 2 held-out drivers for validation. Test: SynDD 10 test drivers, DAD true IR 3 drivers, EatSense test, Drive&Act mirror test. (models/eating on branch phone/eating-mnv3: `docs/EVIDENCE.md`, run folders `models/eating/runs/mnv3_*` (untracked in the main checkout))
+
+**How it was trained.** ImageNet-pretrained MobileNetV3, fine-tuned per version; v2 adds a GRU over frame features (out-of-fold); v4 / v5 were rejected on test. Thresholds frozen on validation: v2/v3 drinking 0.6, eating 0.7; v6 drinking 0.7, eating 0.9. **Before** = v2 (first full model with the GRU), **after** = v3 (product) and v6.
+
+**Same 276 SynDD-test clips and counting rule as Part 2** (its saved per-frame test outputs, through its own timing filter; DAD clips cannot be mapped to its stream windows):
+
+Drinking:
+
+| Model | TP | FP | FN | TN | accuracy | precision | recall | F1 | false alarms | false alarms / h | threshold (source) | PC latency |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Eating pkg v2 (frame + GRU), before | 13 | 4 | 5 | 254 | 0.967 | 0.765 | 0.722 | 0.743 | 5 | 5.24 | 0.6 (frozen on validation (package EVIDENCE.md)) |  |
+| Eating pkg v3 (product) | 12 | 2 | 6 | 256 | 0.971 | 0.857 | 0.667 | 0.75 | 2 | 2.1 | 0.6 (frozen on validation (package EVIDENCE.md)) |  |
+| Eating pkg v6 (mirror NIR) | 13 | 3 | 5 | 255 | 0.971 | 0.812 | 0.722 | 0.765 | 4 | 4.19 | 0.7 (frozen on validation (package EVIDENCE.md)) |  |
+
+Eating (diagnostic: eating is off in the product):
+
+| Model | TP | FP | FN | TN | accuracy | precision | recall | F1 | false alarms | false alarms / h | threshold (source) | PC latency |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Eating pkg v2 (frame + GRU), before | 14 | 84 | 5 | 173 | 0.678 | 0.143 | 0.737 | 0.239 | 100 | 104.77 | 0.7 (frozen on validation (package EVIDENCE.md)) |  |
+| Eating pkg v3 (product) | 3 | 7 | 16 | 250 | 0.917 | 0.3 | 0.158 | 0.207 | 9 | 9.43 | 0.7 (frozen on validation (package EVIDENCE.md)) |  |
+| Eating pkg v6 (mirror NIR) | 1 | 3 | 18 | 254 | 0.924 | 0.25 | 0.053 | 0.087 | 3 | 3.14 | 0.9 (frozen on validation (package EVIDENCE.md)) |  |
+
+**Frame level, no filter (3x3 confusion on the labelled test frames each run saved):**
+
+*Eating pkg v2 (frame + GRU), before, syndd: 34580 frames, accuracy 0.824, macro-F1 0.618*
+
+| actual (rows) vs predicted (columns) | NORMAL | EATING | DRINKING |
+|---|---|---|---|
+| **NORMAL** | 26787 | 4496 | 127 |
+| **EATING** | 1142 | 1314 | 4 |
+| **DRINKING** | 238 | 75 | 397 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 31410 | 26787 | 1380 | 4623 | 0.951 | 0.853 | 0.899 |
+| EATING | 2460 | 1314 | 4571 | 1146 | 0.223 | 0.534 | 0.315 |
+| DRINKING | 710 | 397 | 131 | 313 | 0.752 | 0.559 | 0.641 |
+
+*Eating pkg v2 (frame + GRU), before, dad: 44272 frames, accuracy 0.838, macro-F1 0.456*
+
+| actual (rows) vs predicted (columns) | NORMAL | EATING | DRINKING |
+|---|---|---|---|
+| **NORMAL** | 37088 | 3662 | 2982 |
+| **EATING** | 0 | 0 | 0 |
+| **DRINKING** | 538 | 2 | 0 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 43732 | 37088 | 538 | 6644 | 0.986 | 0.848 | 0.912 |
+| DRINKING | 540 | 0 | 2982 | 540 | 0.0 | 0.0 | 0.0 |
+
+*Eating pkg v3 (product), syndd: 34580 frames, accuracy 0.906, macro-F1 0.558*
+
+| actual (rows) vs predicted (columns) | NORMAL | EATING | DRINKING |
+|---|---|---|---|
+| **NORMAL** | 30728 | 532 | 150 |
+| **EATING** | 2187 | 268 | 5 |
+| **DRINKING** | 341 | 33 | 336 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 31410 | 30728 | 2528 | 682 | 0.924 | 0.978 | 0.95 |
+| EATING | 2460 | 268 | 565 | 2192 | 0.322 | 0.109 | 0.163 |
+| DRINKING | 710 | 336 | 155 | 374 | 0.684 | 0.473 | 0.56 |
+
+*Eating pkg v3 (product), dad: 45999 frames, accuracy 0.911, macro-F1 0.587*
+
+| actual (rows) vs predicted (columns) | NORMAL | EATING | DRINKING |
+|---|---|---|---|
+| **NORMAL** | 41758 | 3065 | 576 |
+| **EATING** | 0 | 0 | 0 |
+| **DRINKING** | 448 | 6 | 146 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 45399 | 41758 | 448 | 3641 | 0.989 | 0.92 | 0.953 |
+| DRINKING | 600 | 146 | 576 | 454 | 0.202 | 0.243 | 0.221 |
+
+*Eating pkg v3 (product), eatsense: 2958 frames, accuracy 0.901, macro-F1 0.797*
+
+| actual (rows) vs predicted (columns) | NORMAL | EATING | DRINKING |
+|---|---|---|---|
+| **NORMAL** | 2391 | 29 | 2 |
+| **EATING** | 262 | 273 | 1 |
+| **DRINKING** | 0 | 0 | 0 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 2422 | 2391 | 262 | 31 | 0.901 | 0.987 | 0.942 |
+| EATING | 536 | 273 | 29 | 263 | 0.904 | 0.509 | 0.652 |
+
+*Eating pkg v6 (mirror NIR), syndd: 34580 frames, accuracy 0.893, macro-F1 0.58*
+
+| actual (rows) vs predicted (columns) | NORMAL | EATING | DRINKING |
+|---|---|---|---|
+| **NORMAL** | 29918 | 1337 | 155 |
+| **EATING** | 1744 | 585 | 131 |
+| **DRINKING** | 252 | 94 | 364 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 31410 | 29918 | 1996 | 1492 | 0.937 | 0.952 | 0.945 |
+| EATING | 2460 | 585 | 1431 | 1875 | 0.29 | 0.238 | 0.261 |
+| DRINKING | 710 | 364 | 286 | 346 | 0.56 | 0.513 | 0.535 |
+
+*Eating pkg v6 (mirror NIR), dad: 45999 frames, accuracy 0.963, macro-F1 0.536*
+
+| actual (rows) vs predicted (columns) | NORMAL | EATING | DRINKING |
+|---|---|---|---|
+| **NORMAL** | 44245 | 853 | 301 |
+| **EATING** | 0 | 0 | 0 |
+| **DRINKING** | 555 | 2 | 43 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 45399 | 44245 | 555 | 1154 | 0.988 | 0.975 | 0.981 |
+| DRINKING | 600 | 43 | 301 | 557 | 0.125 | 0.072 | 0.091 |
+
+*Eating pkg v6 (mirror NIR), eatsense: 2958 frames, accuracy 0.931, macro-F1 0.874*
+
+| actual (rows) vs predicted (columns) | NORMAL | EATING |
+|---|---|---|
+| **NORMAL** | 2367 | 55 |
+| **EATING** | 150 | 386 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 2422 | 2367 | 150 | 55 | 0.94 | 0.977 | 0.958 |
+| EATING | 536 | 386 | 55 | 150 | 0.875 | 0.72 | 0.79 |
+
+*Eating pkg v6 (mirror NIR), dna_mirror: 18029 frames, accuracy 0.896, macro-F1 0.468*
+
+| actual (rows) vs predicted (columns) | NORMAL | EATING | DRINKING |
+|---|---|---|---|
+| **NORMAL** | 15879 | 143 | 311 |
+| **EATING** | 1079 | 20 | 11 |
+| **DRINKING** | 339 | 0 | 247 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| NORMAL | 16333 | 15879 | 1418 | 454 | 0.918 | 0.972 | 0.944 |
+| EATING | 1110 | 20 | 143 | 1090 | 0.123 | 0.018 | 0.031 |
+| DRINKING | 586 | 247 | 322 | 339 | 0.434 | 0.422 | 0.428 |
+
+**Result.** Drinking on SynDD: F1 0.743 (v2) -> 0.75 (v3), false alarms 5.24 -> 2.1 / h; recall 0.667, below the 0.85 target and below IR-4 on the same clips. Eating stays unusable in a car (every version). Its own report: v3 drinking 17/20 SynDD + 2/2 DAD with its own event counting (not comparable to the clip rule here). Not on the Pi.
+
 ### 2B. Per image
 
 One frozen set: the 7374 SynDD-test frames of `action_v1/data/v2/syndd.csv` (2.5 fps inside the 276 clips; 0 without a matching frame). Phone positives 2208 (call or texting clips), drink positives 119; all other frames are negatives. Score: box models = highest box confidence of the class (boxes cached from 0.05, so thresholds start there); State Farm = P(c1..c4) phone, P(c6) drink; Action v2 = P(call) + P(texting), P(drinking); ear / lap checks = phone-in-hand probability; held_food3 and IR-4 = P(cup) when the hand is at the mouth, else 0. Threshold = best F1 on the SynDD-val frames. False alarms per hour do not apply to single images; FP images are given instead.
@@ -292,17 +458,93 @@ One frozen set: the 7374 SynDD-test frames of `action_v1/data/v2/syndd.csv` (2.5
 
 ## Part 3: Heart rate / HRV (models/physiology)
 
-**What it is.** Wrist beat intervals -> HRV features over 60 s -> heart rate and a fatigue score (logistic regression). Heart rate is used as a vital sign and a quality gate; the fatigue score is shadow only.
+**What it is.** Beat intervals (wrist PPG or the Garmin watch) -> 60 s window -> heart rate + 7 HRV features -> a logistic-regression fatigue score. Live role: vital signs and a quality gate; the fatigue score is **shadow only** (logged, weight 0 in fusion).
 
-**Fair test: NOT FOUND.** Test set: MPD-DF, 47 usable drivers, 60 s windows (mpddf_windows.csv from tools/mpddf_pilot.py). Checked:
-- models/physiology/data/ (folder does not exist)
-- default path in tools/mpddf_score.py: /home/teamacs/RTDMS/models/physiology/data/mpddf_windows.csv (another machine)
-- C:/Users/youss and D:/ (recursive, depth 7: mpddf_windows*.csv, MPDDF_raw_*, mpddf)
-- git branches origin/physio/mpddf-pilot, origin/physio/hr-forecast (no data files)
+### 3.1 Heart-rate accuracy (signal processing, no training)
 
-Rows that would have been scored (leave-one-driver-out, awake 0 vs drowsy >= 2, label 1 dropped, threshold 0.7): never alert, drive time only, HR only (LR), HR + time, HRV features LR, random forest.
+**Dataset.** PhysioNet BIDMC PPG and Respiration (53 ICU patients, 8 min each, finger PPG 125 Hz, reference HR from the ECG monitor), downloaded 13 Dec 2026. Records on disk: 53, scored: 53. The Pi service (`dms_physiology`, read-only) is replayed on every record exactly like `tools/validate_bidmc.py` (which the repo had run on record 01 only).
 
-> Earlier figures (Task 6 v3 report; **not re-measured here**): heart-rate error 0.51 bpm against ECG (BIDMC, p95 1.71; target 3); WESAD fatigue model LOSO AUROC 0.545 (chance), which is why the MPD-DF test was planned.
+| Records | HR outputs | Withheld by the quality gate | MAE (bpm) | Median error | p95 error | Outputs <= 3 bpm (pass) | Outputs > 3 bpm (fail) | Records with MAE <= 3 |
+|---|---|---|---|---|---|---|---|---|
+| 53 | 22037 | 3399 | 1.749 | 0.704 | 6.265 | 19224 (87.2%) | 2813 | 45 / 53 |
+
+Record 01 (the repo's regression check): MAE 0.508 bpm (the repo records 0.508; reproduced). Target <= 3 bpm.
+
+| Record | Outputs | Withheld | MAE | p95 | <= 3 bpm | > 3 bpm |
+|---|---|---|---|---|---|---|
+| 01 | 420 | 60 | 0.508 | 1.707 | 420 | 0 |
+| 02 | 420 | 60 | 1.107 | 2.68 | 416 | 4 |
+| 03 | 420 | 60 | 1.127 | 3.698 | 397 | 23 |
+| 04 | 420 | 60 | 1.048 | 2.822 | 402 | 18 |
+| 05 | 420 | 60 | 0.635 | 1.523 | 420 | 0 |
+| 06 | 420 | 60 | 0.585 | 1.006 | 411 | 9 |
+| 07 | 420 | 60 | 0.265 | 0.693 | 420 | 0 |
+| 08 | 420 | 60 | 0.331 | 0.844 | 420 | 0 |
+| 09 | 420 | 60 | 0.519 | 1.847 | 419 | 1 |
+| 10 | 420 | 60 | 0.848 | 2.295 | 414 | 6 |
+| 11 | 420 | 60 | 1.931 | 5.158 | 339 | 81 |
+| 12 | 420 | 60 | 1.256 | 3.851 | 378 | 42 |
+| 13 | 420 | 60 | 0.314 | 0.69 | 420 | 0 |
+| 14 | 420 | 60 | 0.514 | 1.23 | 420 | 0 |
+| 15 | 420 | 60 | 0.545 | 1.237 | 420 | 0 |
+| 16 | 420 | 60 | 0.568 | 1.019 | 414 | 6 |
+| 17 | 420 | 60 | 3.186 | 8.949 | 254 | 166 |
+| 18 | 420 | 60 | 0.315 | 1.132 | 420 | 0 |
+| 19 | 420 | 60 | 0.932 | 2.675 | 415 | 5 |
+| 20 | 420 | 60 | 0.643 | 1.517 | 420 | 0 |
+| 21 | 420 | 60 | 1.036 | 2.486 | 410 | 10 |
+| 22 | 420 | 60 | 1.59 | 3.444 | 368 | 52 |
+| 23 | 420 | 60 | 1.691 | 7.658 | 347 | 73 |
+| 24 | 420 | 60 | 3.244 | 7.488 | 226 | 194 |
+| 25 | 420 | 60 | 1.393 | 9.087 | 385 | 35 |
+| 26 | 420 | 60 | 2.241 | 6.687 | 330 | 90 |
+| 27 | 416 | 60 | 0.72 | 1.711 | 409 | 7 |
+| 28 | 420 | 60 | 4.286 | 11.062 | 181 | 239 |
+| 29 | 420 | 60 | 0.924 | 2.243 | 416 | 4 |
+| 30 | 420 | 60 | 0.852 | 2.008 | 413 | 7 |
+| 31 | 420 | 60 | 0.646 | 1.906 | 418 | 2 |
+| 32 | 420 | 60 | 0.257 | 0.851 | 420 | 0 |
+| 33 | 420 | 60 | 3.004 | 8.034 | 253 | 167 |
+| 34 | 420 | 60 | 1.716 | 4.984 | 357 | 63 |
+| 35 | 420 | 60 | 2.6 | 7.06 | 280 | 140 |
+| 36 | 420 | 60 | 1.006 | 2.629 | 406 | 14 |
+| 37 | 420 | 60 | 0.47 | 1.283 | 420 | 0 |
+| 38 | 420 | 60 | 2.27 | 6.078 | 315 | 105 |
+| 39 | 244 | 236 | 34.058 | 37.262 | 0 | 244 |
+| 40 | 420 | 60 | 0.659 | 1.845 | 420 | 0 |
+| 41 | 377 | 103 | 4.351 | 11.927 | 175 | 202 |
+| 42 | 420 | 60 | 0.431 | 1.057 | 420 | 0 |
+| 43 | 420 | 60 | 2.572 | 7.51 | 287 | 133 |
+| 44 | 420 | 60 | 0.448 | 0.939 | 420 | 0 |
+| 45 | 420 | 60 | 5.821 | 11.585 | 94 | 326 |
+| 46 | 420 | 60 | 1.022 | 2.382 | 409 | 11 |
+| 47 | 420 | 60 | 0.635 | 1.719 | 416 | 4 |
+| 48 | 420 | 60 | 2.156 | 5.274 | 357 | 63 |
+| 49 | 420 | 60 | 0.693 | 1.773 | 420 | 0 |
+| 50 | 420 | 60 | 0.711 | 1.765 | 420 | 0 |
+| 51 | 420 | 60 | 1.293 | 3.05 | 397 | 23 |
+| 52 | 420 | 60 | 0.351 | 1.007 | 420 | 0 |
+| 53 | 420 | 60 | 4.179 | 9.359 | 176 | 244 |
+
+### 3.2 Drowsiness from heart rate / HRV (MPD-DF)
+
+**Dataset.** MPD-DF (figshare 10.6084/m9.figshare.28455737, CC BY 4.0): 50 sleep-deprived drivers, 2 h simulated drive, ECG + physician EEG ratings (0 awake, 1 fatigue, 2 drowsy, 3-4 sleep). Downloaded 13 Dec 2026; windows built with the repo's `tools/mpddf_pilot.py` through the Pi's RrHrv code: 50 drivers downloaded, 49 give windows (driver 42 has none, as in the repo's own run: 66,454 windows, same count), 47 scored after the protocol, 47504 windows of 60 s every 5 s (65.98 h), 3154 drowsy. Protocol of `tools/mpddf_score.py`: first 5 min = personal baseline (dropped), window purity >= 80 %, awake (0) vs drowsy (>= 2), label 1 dropped.
+
+**How it was trained.** Leave-one-driver-out: every row is trained on the other drivers and tested on the held-out one, so every window is a test window exactly once. **Before** = the WESAD stress model the project started with (`fatigue_wesad_v1.json`, as shipped, threshold 0.5). **After** = the shipped HR shadow model `hr_shadow_mpddf_v1` (HR change from baseline + 10-min HR trend). Threshold 0.7 for every learned row (the shipped one). False alarm = an alert that starts in an awake window.
+
+| Model | Stage | TP | FP | FN | TN | Accuracy | Precision | Recall | F1 | False-alarm rate (FP / awake windows) | False alarms / h | Per-driver AUROC (mean) | Threshold (source) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| never alert | baseline | 0 | 0 | 3154 | 44350 | 0.934 | - | 0.0 | 0.0 | 0.0 | 0.0 | - | 0.5 (-) |
+| WESAD stress model (7 HRV features) | BEFORE (model the project started with) | 684 | 8444 | 2470 | 35906 | 0.77 | 0.075 | 0.217 | 0.111 | 0.19 | 15.08 | 0.545 | 0.5 (shipped with the model) |
+| drive time only (LR) | control | 989 | 3010 | 2165 | 41340 | 0.891 | 0.247 | 0.314 | 0.277 | 0.068 | 0.62 | 0.824 | 0.7 (shipped 0.7) |
+| HR only (LR) = hr_shadow_mpddf_v1 | AFTER (shipped, shadow only) | 555 | 2690 | 2599 | 41660 | 0.889 | 0.171 | 0.176 | 0.173 | 0.061 | 2.76 | 0.761 | 0.7 (shipped 0.7) |
+| HR + drive time (LR) | after | 956 | 4533 | 2198 | 39817 | 0.858 | 0.174 | 0.303 | 0.221 | 0.102 | 3.56 | 0.835 | 0.7 (shipped 0.7) |
+| HRV features (LR) | after | 680 | 2867 | 2474 | 41483 | 0.888 | 0.192 | 0.216 | 0.203 | 0.065 | 4.96 | 0.715 | 0.7 (shipped 0.7) |
+| HRV features (random forest) | after | 165 | 459 | 2989 | 43891 | 0.927 | 0.264 | 0.052 | 0.087 | 0.01 | 3.52 | 0.629 | 0.7 (shipped 0.7) |
+
+![Heart-rate confusion matrices](figures/cm_physio.png)
+
+**Result.** Before (WESAD model): F1 0.111, per-driver AUROC 0.545. After (HR shadow): F1 0.173, recall 0.176, AUROC 0.761 (TP / FP / FN / TN identical to the validation stored in the shipped `hr_shadow_mpddf_v1.json`, so the re-run reproduces it exactly). But the clock alone (drive time) gets F1 0.277, AUROC 0.824: in this lab protocol drowsiness rises with time, and heart rate adds little beyond it. No row meets F1 >= 0.85; drowsy windows are rare, so precision stays low. This is why heart rate is a vital sign + quality gate in the product and the fatigue score stays shadow only.
 
 ## Appendix: full per-alert tables (every model, never-alert baseline, latency)
 
@@ -431,10 +673,104 @@ PC latency: one image at a time on this laptop's CPU with the Pi's runtimes (NCN
 | Temporal model B (experiments/temporal_model.py, det_v2d features) | 0 | 7 | 19 | 250 | 0.906 | 0.0 | 0.0 | 0.0 | 8 | 8.38 | phone 0.99 / drink 0.98 / eat 0.99 (saved with the model; picked on SynDD-val (B_temporal_model.pt)) | 24.06 ms/frame (det_v2d) + tiny 1D conv |
 | held_food3 food class (same gate, 3 of 5 rule) | 0 | 1 | 19 | 256 | 0.928 | 0.0 | 0.0 | 0.0 | 1 | 1.05 | P(food) 0.95 (picked on SynDD-val) | 26.71 ms/frame (shared with drinking) |
 
+## Confusion matrices
+
+Every 2x2 table above already lists TP / FP / FN / TN (= the confusion matrix: rows actual positive / negative, columns alert / no alert). The same numbers as pictures, one panel per model:
+
+- [cm_alert_calls_only___syndd___3mdad___dad__540_clips](figures/cm_alert_calls_only___syndd___3mdad___dad__540_clips.png)
+- [cm_alert_calls_only___syndd_test__276_clips](figures/cm_alert_calls_only___syndd_test__276_clips.png)
+- [cm_alert_drinking___syndd___dad__ir__315_clips](figures/cm_alert_drinking___syndd___dad__ir__315_clips.png)
+- [cm_alert_drinking___syndd_test__276_clips](figures/cm_alert_drinking___syndd_test__276_clips.png)
+- [cm_alert_eating___syndd_test__276_clips](figures/cm_alert_eating___syndd_test__276_clips.png)
+- [cm_alert_phone_use___syndd___3mdad___dad__540_clips](figures/cm_alert_phone_use___syndd___3mdad___dad__540_clips.png)
+- [cm_alert_phone_use___syndd_test__276_clips](figures/cm_alert_phone_use___syndd_test__276_clips.png)
+- [cm_alert_texting_only___syndd___3mdad___dad__540_clips](figures/cm_alert_texting_only___syndd___3mdad___dad__540_clips.png)
+- [cm_alert_texting_only___syndd_test__276_clips](figures/cm_alert_texting_only___syndd_test__276_clips.png)
+- [cm_eatpkg_drinking](figures/cm_eatpkg_drinking.png)
+- [cm_eatpkg_eating](figures/cm_eatpkg_eating.png)
+- [cm_face](figures/cm_face.png)
+- [cm_image_drink](figures/cm_image_drink.png)
+- [cm_image_phone](figures/cm_image_phone.png)
+- [cm_physio](figures/cm_physio.png)
+
+### Action v2 classifier, every class (frames, argmax, INT8 model as on the Pi)
+
+7 classes, rows = true class of the crop, columns = predicted. This is the network alone, before the ear / lap checks and the timing rule.
+
+#### syndd_test: 7374 crops, accuracy 0.672, macro-F1 0.637
+
+| actual (rows) vs predicted (columns) | normal | call | texting | drinking | eating | hand_on_face | other |
+|---|---|---|---|---|---|---|---|
+| **normal** | 593 | 42 | 137 | 0 | 35 | 19 | 37 |
+| **call** | 11 | 1018 | 32 | 2 | 7 | 5 | 20 |
+| **texting** | 138 | 2 | 729 | 0 | 112 | 9 | 123 |
+| **drinking** | 6 | 3 | 20 | 70 | 7 | 5 | 8 |
+| **eating** | 143 | 19 | 131 | 3 | 106 | 88 | 74 |
+| **hand_on_face** | 33 | 1 | 25 | 2 | 6 | 737 | 38 |
+| **other** | 385 | 52 | 373 | 7 | 170 | 92 | 1699 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| normal | 863 | 593 | 716 | 270 | 0.453 | 0.687 | 0.546 |
+| call | 1095 | 1018 | 119 | 77 | 0.895 | 0.93 | 0.912 |
+| texting | 1113 | 729 | 718 | 384 | 0.504 | 0.655 | 0.57 |
+| drinking | 119 | 70 | 14 | 49 | 0.833 | 0.588 | 0.69 |
+| eating | 564 | 106 | 337 | 458 | 0.239 | 0.188 | 0.211 |
+| hand_on_face | 842 | 737 | 218 | 105 | 0.772 | 0.875 | 0.82 |
+| other | 2778 | 1699 | 300 | 1079 | 0.85 | 0.612 | 0.711 |
+
+![syndd_test](figures/action_confusion_syndd_test.png)
+
+#### 3mdad_test: 28544 crops, accuracy 0.679, macro-F1 0.65
+
+| actual (rows) vs predicted (columns) | normal | call | texting | drinking | eating | hand_on_face | other |
+|---|---|---|---|---|---|---|---|
+| **normal** | 891 | 16 | 139 | 304 | 0 | 52 | 500 |
+| **call** | 16 | 3030 | 52 | 231 | 0 | 75 | 314 |
+| **texting** | 196 | 7 | 2524 | 448 | 0 | 22 | 425 |
+| **drinking** | 128 | 15 | 90 | 2466 | 3 | 146 | 511 |
+| **eating** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **hand_on_face** | 123 | 63 | 214 | 508 | 0 | 2034 | 938 |
+| **other** | 548 | 158 | 429 | 1688 | 14 | 801 | 8425 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| normal | 1902 | 891 | 1011 | 1011 | 0.468 | 0.468 | 0.468 |
+| call | 3718 | 3030 | 259 | 688 | 0.921 | 0.815 | 0.865 |
+| texting | 3622 | 2524 | 924 | 1098 | 0.732 | 0.697 | 0.714 |
+| drinking | 3359 | 2466 | 3179 | 893 | 0.437 | 0.734 | 0.548 |
+| hand_on_face | 3880 | 2034 | 1096 | 1846 | 0.65 | 0.524 | 0.58 |
+| other | 12063 | 8425 | 2688 | 3638 | 0.758 | 0.698 | 0.727 |
+
+![3mdad_test](figures/action_confusion_3mdad_test.png)
+
+#### dad_test: 11349 crops, accuracy 0.091, macro-F1 0.267
+
+| actual (rows) vs predicted (columns) | normal | call | texting | drinking | eating | hand_on_face | other |
+|---|---|---|---|---|---|---|---|
+| **normal** | 119 | 265 | 8 | 45 | 15 | 2533 | 6888 |
+| **call** | 0 | 196 | 4 | 0 | 0 | 18 | 142 |
+| **texting** | 16 | 13 | 156 | 0 | 1 | 46 | 197 |
+| **drinking** | 0 | 15 | 0 | 18 | 10 | 44 | 33 |
+| **eating** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **hand_on_face** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **other** | 7 | 1 | 1 | 0 | 0 | 14 | 544 |
+
+| Class | Support | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| normal | 9873 | 119 | 23 | 9754 | 0.838 | 0.012 | 0.024 |
+| call | 360 | 196 | 294 | 164 | 0.4 | 0.544 | 0.461 |
+| texting | 429 | 156 | 13 | 273 | 0.923 | 0.364 | 0.522 |
+| drinking | 120 | 18 | 45 | 102 | 0.286 | 0.15 | 0.197 |
+| other | 567 | 544 | 7260 | 23 | 0.07 | 0.959 | 0.13 |
+
+![dad_test](figures/action_confusion_dad_test.png)
+
 ## Not tested, and why
 
-- **Part 1, all rows**: CEW is not on this PC; Haar, YuNet + MRL CNN weights are not on disk either.
-- **Part 3, all rows**: the MPD-DF windows file is not on this PC.
+- **Part 1, YuNet + MRL eye CNN**: the weights are not on disk (NOT FOUND); the Task 6 CEW split files were lost, so the split was rebuilt with the same sizes.
+- **Part 3, WESAD LOSO**: not re-run (the WESAD model is applied as shipped to MPD-DF instead, which is the test that matters for drowsiness).
+- **models/eating on DAD / 3MDAD clips**: its saved DAD outputs are on its own stream windows, which do not map onto the 39 release_v2 DAD clips.
 - **det_v2h, stock COCO YOLO26n, State Farm, held_food3, temporal model B, the live 10 fps hybrid on 3MDAD and DAD**: they need full frames, which are gone. Scored on SynDD only.
 - **Ear crop classifier (`ear_cls_*_ncnn_model`, 3MDAD-trained)**: weights exist, but its live path is the full-mode pipeline (MediaPipe hands + pose + crop classifier, `scripts/live.py`), not run in this pass, and its own driver split (seed 1337) puts 8 of the 15 frozen 3MDAD test drivers in its training set.
 - **held_food3 training details**: only the weights were kept.
