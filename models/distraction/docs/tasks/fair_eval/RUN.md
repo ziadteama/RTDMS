@@ -110,3 +110,9 @@ $fe = "C:\Users\youss\venvs\fair-eval\Scripts\python.exe"
 
 Then `& $fe md_to_docx.py` for the Word copy. Note: Windows App Control blocks scikit-learn's
 histogram-GBM DLL; `physio_eval.py` stubs that module (the random forest does not use it).
+
+## The Task 6 v3 report (Word + PDF)
+
+`make_report.py` builds `report/Task 6 - Model Choice, Training and Evaluation (v3).docx` from `results.json`,
+in the same layout as the Task 6 v2 report (its .docx is the template; path at the top of the script). Then
+`report/update_fields.ps1 -Docx <full path to the .docx>` makes Word refresh the Contents page and save the PDF.
