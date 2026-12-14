@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 TEMPLATE = Path(r"C:\Users\youss\projects\RTDMS\Task 6 - Dataset Preparation and Preprocessing (v2).docx")
 OUTDIR = HERE / "report"
 FIG = OUTDIR / "figures"
-NAME = "Task 6 - Model Choice, Training and Evaluation (v3)"
+NAME = "Task 6 - Model Choice, Training and Evaluation (v3.1)"
 R = json.loads((HERE / "results.json").read_text())
 
 NAVY, TEAL, ORANGE, GREY = "1F3864", "0F7C8C", "E07A1F", "5F6B7A"
@@ -542,7 +542,7 @@ class Doc:
         self._put(tbl)
         self.caption("Figure", caption)
 
-    def figure(self, path, caption, width_cm=13.5):
+    def figure(self, path, caption, width_cm=12):
         p = self.d.add_paragraph()
         self.sect.addprevious(p._p)
         ppr = p._p.get_or_add_pPr()
@@ -584,13 +584,16 @@ def build():
     bm = R["part3_heart_rate_accuracy_bidmc"]
     mp = R["part3_drowsiness_mpddf"]
 
-    det_b, det_a = T["phone_syn"](COCO), T["phone_syn"](D2D)
+    det_b, det_a = T["calls_syn"](COCO), T["calls_syn"](D2D)
     sf = T["phone_syn"](SF)
     call_b, call_a = T["calls_all"](D2D), T["calls_all"](AV2)
+    # DAD clip labels are lower-case words (normal_driving_1, adjusting_radio...); 3MDAD labels are AC1..AC16
+    dad_fa = sum(n for lab, n in call_b["false_alarms_by_label"].items() if not lab.startswith("AC"))
     drk_b, drk_a = T["drink_ir"](D2D), T["drink_ir"](IR4)
     txt_b, txt_a = T["text_all"](D2D), T["text_all"](AV2)
     eat_b, eat_a = T["eat_syn"](D2D), T["eat_syn"](GRU)
     hr_b, hr_a, hr_time = phys("WESAD"), phys("HR only"), phys("drive time")
+    hrv_lr = phys("HRV features (LR)")
 
     def face_fa(row):
         return pct(row["false_alarm_rate"])
@@ -606,12 +609,12 @@ def build():
     # ================================================================ cover
     D.cover("TASK 6", "Model Choice, Training and Evaluation",
             "Every model of the driver monitoring system: why we chose it, the datasets, the fine-tuning, "
-            "and its scores before and after, version 3")
+            "and its scores before and after, version 3.1")
     D.kv([("Project", "Real-Time Driver Monitoring System (RTDMS)"),
-          ("Scope", "Phone detector, phone-call model, drinking model, face model, heart rate, drowsiness from "
-                    "heart rate; texting and eating (under development)"),
+          ("Scope", "Object detector, phone model (calls; texting under development), drinking model, eating model "
+                    "(under development), face model, heart rate, drowsiness from heart rate"),
           ("Prepared by", "Youssef Medhat"),
-          ("Date", "December 2026 (version 3)"),
+          ("Date", "December 2026 (version 3.1, numbers re-checked)"),
           ("Programme", "B.Sc. Graduation Project, Computer Engineering, AASTMT")])
     D.page_break()
     D.contents()
@@ -624,18 +627,21 @@ def build():
                "**Results before and after**, with the same metrics and a confusion matrix"])
     D.h2("1.1 Summary at a glance")
     D.table(["Section", "Model", "Detects", "Test", "F1 before", "F1 after", "Status"], [
-        ["2", "Phone detector (YOLO26n)", "Phone, drink, food", "SynDD, 276 clips", f3(det_b["F1"]), f3(det_a["F1"]), status(det_a)],
-        ["3", "Phone-call model (Action v2)", "Phone calls", "540 clips", f3(call_b["F1"]), f3(call_a["F1"]), status(call_a)],
+        ["2", "Object detector (YOLO26n)", "Phone, drink, food", "SynDD, 235 clips", f3(det_b["F1"]), f3(det_a["F1"]),
+         "First model; replaced by Sections 3–5"],
+        ["3", "Phone model (Action v2)", "Phone calls\nTexting", "540-clip test", f"{f3(call_b['F1'])}\n{f3(txt_b['F1'])}",
+         f"{f3(call_a['F1'])}\n{f3(txt_a['F1'])}", "Calls: meets target\nTexting: under development"],
         ["4", "Drinking model (IR-4)", "Drinking", "Infrared, 315 clips", f3(drk_b["F1"]), f3(drk_a["F1"]), status(drk_a)],
-        ["5", "Face model (MediaPipe + EAR)", "Eyes closed", "CEW, 1,696 photos", f3(face_b["F1"]), f3(face_a["F1"]),
+        ["5", "Eating model (GRU)", "Eating", "SynDD, 276 clips", f3(eat_b["F1"]), f3(eat_a["F1"]), "Under development"],
+        ["6", "Face model (MediaPipe + EAR)", "Eyes closed", "CEW, 1,696 photos", f3(face_b["F1"]), f3(face_a["F1"]),
          "Meets target"],
-        ["6", "Heart rate", "Beats per minute", "BIDMC, 53 patients", "-", f"error {bm['mae_bpm']} bpm", "Meets target"],
-        ["7", "Drowsiness from heart rate", "Drowsy driver", "MPD-DF, 47 drivers", f3(hr_b["F1"]), f3(hr_a["F1"]),
+        ["7", "Heart rate", "Beats per minute", "BIDMC, 53 patients", "-", f"error {bm['mae_bpm']} bpm", "Meets target"],
+        ["8", "Drowsiness from heart rate", "Drowsy driver", "MPD-DF, 47 drivers", f3(hr_b["F1"]), f3(hr_a["F1"]),
          "Below target"],
-        ["8", "Texting (Action v2 + lap check)", "Texting", "540 clips", f3(txt_b["F1"]), f3(txt_a["F1"]),
-         "Under development"],
-        ["8", "Eating (GRU)", "Eating", "SynDD, 276 clips", f3(eat_b["F1"]), f3(eat_a["F1"]), "Under development"],
-    ], [850, 2250, 1400, 1450, 800, 900, 1376], caption="Every model, F1 before and after", num_from=4, first_bold=False)
+    ], [850, 2100, 1300, 1350, 800, 800, 1826], caption="Every model, F1 before and after (each model once)", num_from=4,
+        first_bold=False)
+    D.para("**Before** is the model before our change: the pretrained model before fine-tuning, or the earlier model "
+           "that the new one replaced. Before and after are always scored on the same test.")
     D.h2("1.2 How every model is tested")
     D.box("Fair-testing rules (the same for every model)", [
         "Before and after are scored on the **same test set**, which the model never saw in training.",
@@ -644,29 +650,33 @@ def build():
         "per hour; face accuracy ≥ 85%; heart-rate error ≤ 3 bpm.",
     ], color=TEAL, fill="DCEFF1")
     D.table(["Metric", "What it means"], [
-        ["TP (true positive)", "The driver was doing it and the model warned"],
-        ["FP (false positive)", "The driver was not doing it but the model warned (false alarm)"],
-        ["FN (false negative)", "The driver was doing it and the model missed it"],
-        ["TN (true negative)", "The driver was not doing it and the model stayed quiet"],
+        ["TP (true positive)", "A test case where the driver was doing it and the model warned"],
+        ["FP (false positive)", "A test case where the driver was not doing it but the model warned"],
+        ["FN (false negative)", "A test case where the driver was doing it and the model missed it"],
+        ["TN (true negative)", "A test case where the driver was not doing it and the model stayed quiet"],
         ["Accuracy", "(TP + TN) / everything: how often the model is right"],
         ["Precision", "TP / (TP + FP): when it warns, how often it is right"],
         ["Recall", "TP / (TP + FN): how many real cases it catches"],
         ["F1", "One number that balances precision and recall (0 to 1)"],
-        ["False alarms / h", "Wrong warnings per hour of driving"],
+        ["False alarms / h", "Every separate wrong warning, divided by the hours of the test. One FP case can hold "
+                             "more than one wrong warning, so this counts warnings, not cases"],
         ["Confusion matrix", "TP, FN, FP and TN drawn as a 2 × 2 grid (green = right, orange = wrong)"],
     ], [2300, 6726], caption="The metrics used in every section")
-    D.para("A test unit is one clip (one action, a few seconds long) for video, one photo for the face model and one "
-           "60-second window for heart rate.")
+    D.para("A test case is one clip (one action, a few seconds long) for video, one photo for the face model and one "
+           "60-second window for heart rate. TP + FP + FN + TN always adds up to the number of test cases in the "
+           "table caption.")
     D.page_break()
 
     # ================================================================ 2 phone detector
-    D.h1("2. Phone Detector (YOLO26n)")
+    D.h1("2. Object Detector (YOLO26n): the First Model")
     D.h2("2.1 What it does")
     D.para("A small object detector (YOLO26 nano, 2.5 million weights) [6] draws boxes around a **phone**, a **drink** "
-           "or **food** in the grey (infrared) picture of the driver. A short rule turns the boxes into an alert: a "
-           "phone box in at least 60% of the last second.")
+           "or **food** in the grey (infrared) picture of the driver. Short rules turn the boxes into alerts: a "
+           "phone box in at least 60% of the last second; a drink or food box over the lower face. It was our first "
+           "model for phone, drinking and eating; Sections 3–5 replace it with one model per task, and use it as "
+           "their 'before'.")
     D.flow([("Camera", "infrared"), ("Driver area", "cut out the driver"), ("YOLO26n", "512 × 512, grey"),
-            ("Rule", "phone ≥ 60% of 1 s"), ("Alert", "phone use")], "Phone detector")
+            ("Rules", "phone ≥ 60% of 1 s"), ("Alert", "phone / drink / food")], "Object detector")
     D.h2("2.2 Why we chose it")
     D.box("Why an object detector", [
         f"Our first phone model was a ready image classifier trained on State Farm [14] (colour photos from the "
@@ -683,7 +693,7 @@ def build():
         ["DMS_Project [9]", "Driver-camera images (Roboflow)", "Training"],
         ["ADMS_FINAL_3 [10]", "In-car images (Roboflow)", "Training"],
         ["EBDD [11]", "Driver video, colour", "Training (split by driver)"],
-    ], [2200, 4100, 2726], caption="Phone detector datasets")
+    ], [2200, 4100, 2726], caption="Object detector datasets")
     D.para("In total **53,889** training, **6,557** validation and **4,780** test images, including 7,010 grey copies "
            "and 7,913 copies with a real hand pasted over the phone.")
     D.h2("2.4 Fine-tuning")
@@ -696,33 +706,42 @@ def build():
         ["6", "Thresholds phone 0.40, drink 0.45, food 0.40 chosen on the 10 validation drivers", "Never tuned on test drivers"],
     ], [400, 5300, 3326], caption="Fine-tuning steps")
     D.h2("2.5 Results before and after")
+    D.para("The stock (COCO) model was only run on the SynDD test, so before and after are compared there, on "
+           "phone calls:")
     before_after(det_b, det_a, "YOLO26n (COCO), before fine-tuning", "YOLO26n, after fine-tuning",
-                 "Phone use on the SynDD test (276 clips, 10 drivers never seen in training)")
-    D.figure(cm_pair("cm_phone_detector", det_b, det_a, "Before fine-tuning", "After fine-tuning"),
-             "Phone detector confusion matrices")
+                 f"Phone calls on the SynDD test: {det_a['TP'] + det_a['FN']} call clips and "
+                 f"{det_a['FP'] + det_a['TN']} clips without a phone (10 drivers never seen in training)")
+    D.figure(cm_pair("cm_detector", det_b, det_a, "Before fine-tuning", "After fine-tuning"),
+             "Object detector confusion matrices (phone calls, SynDD test)")
     D.box("Result", [
-        f"F1 {f3(det_b['F1'])} → {f3(det_a['F1'])}, precision {pct(det_a['precision'])}, {fah(det_a)} false alarms "
-        f"per hour. Recall is {pct(det_a['recall'])}, below the target: the detector misses a phone hidden by the hand.",
-        "Phone calls are therefore detected by the dedicated phone-call model in Section 3.",
+        f"Fine-tuning took call F1 from {f3(det_b['F1'])} to {f3(det_a['F1'])}, with {fah(det_a)} false alarms per "
+        "hour on SynDD.",
+        f"On the larger 540-clip test, which adds 3MDAD and real infrared driving (DAD), its call F1 falls to "
+        f"{f3(call_b['F1'])} with **{fah(call_b)} false alarms per hour**. {dad_fa} of its {call_b['false_alarms']} "
+        "false alarms came from normal driving on DAD, where it took the steering wheel for a phone. That is why phone "
+        "calls moved to the phone model in Section 3.",
     ], color=TEAL, fill="DCEFF1")
     D.page_break()
 
-    # ================================================================ 3 phone-call model
-    D.h1("3. Phone-Call Model (Action v2)")
+    # ================================================================ 3 phone model
+    D.h1("3. Phone Model (Action v2): Calls, and Texting under Development")
     D.h2("3.1 What it does")
     D.para("The face mesh places small crops around the driver. An **action classifier** looks at the upper body "
-           "(224 px, 7 actions) and an **ear check** looks for a phone at either ear (128 px). A call alert needs "
-           "'call' in at least 70% of 2 seconds with a phone at the ear.")
-    D.flow([("Camera", "infrared"), ("Face mesh", "places the crops"), ("Classifiers", "action + ear check"),
-            ("Rule", "70% of 2 s"), ("Alert", "phone call")], "Phone-call model")
+           "(224 px, 7 actions), an **ear check** looks for a phone at either ear and a **lap check** looks for a "
+           "phone under the chin (128 px each).")
+    D.bullets(["**Call alert**: 'call' in at least 70% of 2 seconds, with a phone at the ear.",
+               "**Texting alert**: 'texting' in at least 70% of 1.5 seconds, with a phone in the lap. "
+               "**Texting is still under development**: its score is below the target."])
+    D.flow([("Camera", "infrared"), ("Face mesh", "places the crops"), ("Classifiers", "action, ear, lap"),
+            ("Rules", "70% of 2 s / 1.5 s"), ("Alert", "call (texting: in development)")], "Phone model")
     D.h2("3.2 Why we chose it")
     D.box("Why a crop classifier", [
         "The crops show the hand and phone **large**, so a small model sees them better than a detector looking at the "
         "whole cabin.",
         "The **ear check** confirms there is a real phone, so talking, singing or a hand on the face do not raise a "
         "call alert.",
-        f"On real infrared driving the detector of Section 2 took the steering wheel for a phone "
-        f"({fah(call_b)} false alarms per hour on these clips); this model fixes that.",
+        f"On the 540-clip test, which includes real infrared driving, the object detector (Section 2) gave "
+        f"{fah(call_b)} false alarms per hour on calls; this model gives {fah(call_a)}.",
     ])
     D.h2("3.3 Datasets")
     D.table(["Dataset", "What we used", "Split"], [
@@ -732,23 +751,36 @@ def build():
         ["EBDD, grey [11]", "5,972 frames", "Training"],
         ["Ear check crops", "9,626 phone crops (Open Images, DMS_Project, ADMS_FINAL_3, detector boxes) + empty-hand crops", "Training"],
         ["DAD [13]", "Real infrared driving, 3 drivers", "Test only"],
-    ], [2400, 4400, 2226], caption="Phone-call model datasets (62,085 balanced training crops)")
+    ], [2400, 4400, 2226], caption="Phone model datasets (62,085 balanced training crops)")
     D.h2("3.4 Fine-tuning")
     D.table(["#", "What we did", "Why"], [
         ["1", "YOLO26n-cls classifier from ImageNet weights, 224 px crop, 7 actions", "Small and fast"],
         ["2", "Kept the best epoch (epoch 5, validation top-1 0.655)", "Later epochs over-fitted"],
         ["3", "Ear check: 128 px crops at both ears, trained on phone and empty-hand crops", "Confirms a real phone"],
-        ["4", "Thresholds (ear 0.5, 70% of 2 s) chosen on the SynDD validation drivers", "Never tuned on test drivers"],
-        ["5", "Exported to INT8", "Smaller and faster"],
+        ["4", "Lap check: the ear check fine-tuned on lap crops (validation AUC 0.49 → 0.84)", "Texting phones are low, in the lap"],
+        ["5", "Thresholds (ear 0.5, lap 0.4, 70% windows) chosen on the SynDD validation drivers", "Never tuned on test drivers"],
+        ["6", "Exported to INT8", "Smaller and faster"],
     ], [400, 5600, 3026], caption="Fine-tuning steps")
     D.h2("3.5 Results before and after")
-    before_after(call_b, call_a, "Phone detector (Section 2)", "Phone-call model (Action v2)",
-                 "Phone calls on 540 clips (SynDD + 3MDAD + DAD test drivers)")
-    D.figure(cm_pair("cm_phone_call", call_b, call_a, "Before: phone detector", "After: phone-call model"),
+    D.para(f"Test: 540 clips of drivers never seen in training (SynDD, 3MDAD and DAD). The call score uses the "
+           f"{call_a['TP'] + call_a['FN']} call clips and the {call_a['FP'] + call_a['TN']} clips without a phone; the "
+           f"texting score uses the {txt_a['TP'] + txt_a['FN']} texting clips and the same "
+           f"{txt_a['FP'] + txt_a['TN']} clips. Each task leaves the other task's clips out.")
+    D.table(MH, [
+        mrow("Calls: before", "Object detector (Section 2)", call_b),
+        mrow("Calls: after", "Phone model (Action v2)", call_a),
+        mrow("Texting: before", "Object detector (Section 2)", txt_b),
+        mrow("Texting: after", "Phone model (Action v2)", txt_a),
+    ], MW, caption="Phone calls and texting, before and after", size=16, num_from=2, highlight={1, 3})
+    D.figure(cm_pair("cm_calls", call_b, call_a, "Calls before: object detector", "Calls after: phone model"),
              "Phone-call confusion matrices")
+    D.figure(cm_pair("cm_texting", txt_b, txt_a, "Texting before: object detector", "Texting after: phone model"),
+             "Texting confusion matrices")
     D.box("Result", [
-        f"F1 {f3(call_b['F1'])} → {f3(call_a['F1'])}, recall {pct(call_a['recall'])}, false alarms "
+        f"**Calls**: F1 {f3(call_b['F1'])} → {f3(call_a['F1'])}, recall {pct(call_a['recall'])}, false alarms "
         f"{fah(call_b)} → {fah(call_a)} per hour. **Meets the target.**",
+        f"**Texting**: F1 {f3(txt_b['F1'])} → {f3(txt_a['F1'])}, recall {pct(txt_a['recall'])}. **Under development**: "
+        "the phone is often below the camera, hidden by the hands or the steering wheel.",
     ], color=TEAL, fill="DCEFF1")
     D.page_break()
 
@@ -764,8 +796,8 @@ def build():
     D.box("Why a cup classifier at the mouth", [
         "Drinking means a cup **at the mouth**, so the model only looks there. This ignores cups in a holder or on "
         "the seat.",
-        f"On real infrared driving the detector of Section 2 raised {fah(drk_b)} false alarms per hour; this model "
-        f"catches the same drinks with {fah(drk_a)}.",
+        f"On the infrared test the object detector (Section 2) raised {fah(drk_b)} false alarms per hour; this model "
+        f"catches the same {drk_a['TP']} of {drk_a['TP'] + drk_a['FN']} drinks with {fah(drk_a)}.",
     ])
     D.h2("4.3 Datasets")
     D.table(["Data", "Size", "Used for"], [
@@ -782,9 +814,10 @@ def build():
         ["5", "Rule settings (window 0.3 s) chosen on the SynDD validation drivers", "Never tuned on test drivers"],
     ], [400, 5300, 3326], caption="Fine-tuning steps")
     D.h2("4.5 Results before and after")
-    before_after(drk_b, drk_a, "Phone detector drink rule (Section 2)", "Drinking model (IR-4)",
-                 "Drinking on the infrared test (315 clips: SynDD + DAD)")
-    D.figure(cm_pair("cm_drinking", drk_b, drk_a, "Before: detector drink rule", "After: drinking model"),
+    before_after(drk_b, drk_a, "Object detector (Section 2)", "Drinking model (IR-4)",
+                 f"Drinking on the infrared test (SynDD + real infrared DAD): {drk_a['TP'] + drk_a['FN']} drinking clips "
+                 f"and {drk_a['FP'] + drk_a['TN']} other clips")
+    D.figure(cm_pair("cm_drinking", drk_b, drk_a, "Before: object detector", "After: drinking model"),
              "Drinking confusion matrices")
     D.box("Result", [
         f"F1 {f3(drk_b['F1'])} → {f3(drk_a['F1'])}, recall {pct(drk_a['recall'])}, false alarms "
@@ -792,29 +825,76 @@ def build():
     ], color=TEAL, fill="DCEFF1")
     D.page_break()
 
-    # ================================================================ 5 face
-    D.h1("5. Face Model (MediaPipe + EAR)")
+    # ================================================================ 5 eating
+    fbl = eat_a["false_alarms_by_label"]
+    D.h1("5. Eating Model (GRU): under Development")
+    D.box("Status", ["Eating is **still under development**: its score is below the target."])
     D.h2("5.1 What it does")
+    D.para("Food is almost never visible from the mirror camera, so the eating model does not look for food. It "
+           "watches the hand at the mouth for about 2 seconds (7 samples), and a small recurrent network (GRU [15]) "
+           "decides whether it looks like eating. A phone blocks it, and there is no eating alert while drinking.")
+    D.flow([("Camera", "infrared"), ("Hand at mouth?", "pose + face mesh"), ("Features", "7 samples, ~2 s"),
+            ("GRU", "64 units"), ("Alert", "eating")], "Eating model")
+    D.h2("5.2 Why we chose it")
+    D.box("Why watch the movement", [
+        f"Every model that looks for food in the picture caught almost none of the eating clips (the object detector: "
+        f"{eat_b['TP']} of {eat_b['TP'] + eat_b['FN']}).",
+        "Eating is a **movement** (hand to mouth, again and again), so a model that looks at 2 seconds works better "
+        "than one that looks at a single frame.",
+    ])
+    D.h2("5.3 Datasets")
+    D.table(["Data", "Used for"], [
+        ["SynDD mirror-view sequences of the 49 training drivers + phone-at-mouth windows as negatives", "Training"],
+        ["SynDD validation drivers", "Choosing the alert rule"],
+        ["SynDD test drivers", "Test"],
+    ], [6500, 2526], caption="Eating model datasets (no real-infrared eating video exists)")
+    D.h2("5.4 Fine-tuning")
+    D.table(["#", "What we did", "Why"], [
+        ["1", "Features of 7 hand-at-mouth samples from a cup classifier trained like the drinking model, + its cup score",
+         "Re-use what the cup classifier learned"],
+        ["2", "GRU with 64 units, 25 epochs, class weights", "Eating clips are rare"],
+        ["3", "Alert when the mean eating score over 5 samples is above 0.98; 30 s pause after an alert "
+              "(chosen on validation)", "Keep false alarms low"],
+        ["4", "Phone check; no eating alert while drinking", "Avoid double alerts"],
+    ], [400, 5600, 3026], caption="Fine-tuning steps")
+    D.h2("5.5 Results before and after")
+    before_after(eat_b, eat_a, "Object detector (Section 2)", "Eating model (GRU)",
+                 f"Eating on the SynDD test: {eat_a['TP'] + eat_a['FN']} eating clips and {eat_a['FP'] + eat_a['TN']} "
+                 "other clips")
+    D.figure(cm_pair("cm_eating", eat_b, eat_a, "Before: object detector", "After: eating model"),
+             "Eating confusion matrices")
+    D.box("Result", [
+        f"F1 {f3(eat_b['F1'])} → {f3(eat_a['F1'])}: {eat_a['TP']} of {eat_a['TP'] + eat_a['FN']} eating clips caught, "
+        f"but {fah(eat_a)} false alarms per hour, mostly yawning ({fbl.get('neg_yawning', 0)} of {sum(fbl.values())}). "
+        "**Under development.**",
+    ], color=TEAL, fill="DCEFF1")
+    D.page_break()
+
+    # ================================================================ 5 face
+    D.h1("6. Face Model (MediaPipe + EAR)")
+    D.h2("6.1 What it does")
     D.para("The face model finds 478 points on the face [2]. From six points around each eye it measures the eye "
            "aspect ratio, **EAR** [4]: eye height divided by eye width. Below a threshold the eye counts as closed; "
            "blinks, PERCLOS [1] and long closures follow from that. The same points give head pose and gaze.")
     D.flow([("Camera", "infrared"), ("MediaPipe", "478 face points"), ("EAR", "eye height ÷ width"),
             ("Threshold", "calibrated"), ("Eyes closed", "blinks, PERCLOS")], "Face model")
-    D.h2("5.2 Why we chose it")
+    D.h2("6.2 Why we chose it")
     D.box("Why MediaPipe + EAR", [
         "**One model, three jobs**: the same 478 points give eyes, head pose and gaze.",
-        f"**Accurate**: F1 {f3(face_a['F1'])} on CEW. We also tried OpenCV's Haar eye detector [5]: F1 "
-        f"{f3(haar_a['F1'])} even after tuning.",
+        f"**Accurate**: F1 {f3(face_a['F1'])} on CEW. OpenCV's Haar eye detector [5] reached only "
+        f"{f3(haar_a['F1'])} even after tuning. MediaPipe's own built-in blink score reached {f3(blink_a['F1'])} "
+        f"({(face_a['FP'] + face_a['FN']) - (blink_a['FP'] + blink_a['FN'])} fewer mistakes in 1,696 photos), "
+        "practically the same, so we keep EAR for the reason below.",
         "**Can be calibrated for each driver**: EAR is a simple measurement, so each driver's threshold can be set "
         "from 2 s with eyes open and 2 s closed.",
         "**No training data needed**: Google's model is used as shipped; we only choose the threshold.",
     ])
-    D.h2("5.3 Datasets")
+    D.h2("6.3 Datasets")
     D.table(["Dataset", "Size", "Split", "Used for"], [
         ["CEW [3]", "2,423 face photos (1,192 closed, 1,231 open), colour, 100 × 100",
          f"Tuning {cew['tuning']:,} (30%) / test {cew['test']:,} (70%)", "Tuning: the threshold. Test: the final score"],
     ], [1300, 2900, 2500, 2326], caption="Face model dataset")
-    D.h2("5.4 Fine-tuning")
+    D.h2("6.4 Fine-tuning")
     D.para("The face network is Google's, so it is not retrained. What we tune is the eye-closed threshold:")
     D.table(["#", "What we did", "Why"], [
         ["1", "Padded each photo by 50 px and resized it to 400 × 400", "The face finder needs a margin around the face"],
@@ -823,7 +903,7 @@ def build():
          "Tuning photos are never in the test"],
         ["4", "Live video: 3-frame median filter on EAR, CLAHE contrast at night [19]", "Removes one-frame noise"],
     ], [400, 5000, 3626], caption="Fine-tuning steps")
-    D.h2("5.5 Results before and after")
+    D.h2("6.5 Results before and after")
     before_after(face_b, face_a, f"Default threshold (EAR < {face_b['threshold']})",
                  f"Calibrated threshold (EAR < {face_a['threshold']})",
                  "Eyes closed on the CEW test (1,696 photos, 834 closed)", face_fa(face_b), face_fa(face_a),
@@ -837,26 +917,26 @@ def build():
     D.page_break()
 
     # ================================================================ 6 heart rate
-    D.h1("6. Heart Rate")
-    D.h2("6.1 What it does")
+    D.h1("7. Heart Rate")
+    D.h2("7.1 What it does")
     D.para("The wrist sensor gives beat intervals. Every 60-second window gives a heart rate and 7 heart-rate "
            "variability (HRV) features. A **quality gate** withholds a reading when the signal is too noisy, so a bad "
            "window gives no number instead of a wrong one.")
     D.flow([("Wrist sensor", "beat intervals"), ("Clean", "remove bad beats"), ("Quality gate", "withhold noisy windows"),
             ("Features", "HR + 7 HRV, 60 s"), ("Output", "heart rate")], "Heart-rate pipeline")
-    D.h2("6.2 Why we chose it")
+    D.h2("7.2 Why we chose it")
     D.box("Why signal processing with a quality gate", [
         "Heart rate is computed directly from the beats, so it needs no training data.",
         "A wrong heart rate is worse than none, so noisy windows are withheld.",
     ])
-    D.h2("6.3 Datasets")
+    D.h2("7.3 Datasets")
     D.table(["Dataset", "Size", "Reference", "Used for"], [
         ["BIDMC [16]", "53 patients, 8 minutes each, finger PPG at 125 Hz", "Heart rate from the ECG monitor", "Test only"],
     ], [1500, 3300, 2400, 1826], caption="Heart-rate dataset")
-    D.h2("6.4 Fine-tuning")
+    D.h2("7.4 Fine-tuning")
     D.para("None: there is no training, so there is no before and after. We ran our heart-rate code on all 53 "
            "patients and compared every reading with the ECG.")
-    D.h2("6.5 Results")
+    D.h2("7.5 Results")
     D.table(["Patients", "Readings", "Withheld (noisy)", "Mean error", "Median error", "95% of errors below",
              "Within 3 bpm", "Over 3 bpm", "Accuracy (within 3 bpm)", "Patients with mean ≤ 3 bpm"], [
         [str(bm["records_scored"]), f"{bm['outputs']:,}", f"{bm['withheld']:,}", f"{bm['mae_bpm']} bpm",
@@ -872,27 +952,30 @@ def build():
     D.page_break()
 
     # ================================================================ 7 drowsiness from HR
-    D.h1("7. Drowsiness from Heart Rate")
-    D.h2("7.1 What it does")
+    D.h1("8. Drowsiness from Heart Rate")
+    D.h2("8.1 What it does")
     D.para("A logistic-regression model gives a drowsiness score from two numbers: how much the heart rate has "
            "changed since the start of the drive, and its trend over the last 10 minutes.")
     D.flow([("Wrist sensor", "beat intervals"), ("Window", "60 s, every 5 s"), ("Features", "HR change + 10-min trend"),
             ("Model", "logistic regression"), ("Score", "drowsiness")], "Drowsiness from heart rate")
-    D.h2("7.2 Why we chose it")
+    D.h2("8.2 Why we chose it")
     D.box("Why heart-rate change and trend", [
         "Sleepy drivers' heart rate drops, and the drop differs between people, so the model compares each driver "
         "with their own start.",
         "Our first model was trained on WESAD [18], a stress dataset; it did not transfer to drowsy driving, so we "
         "trained on real drowsy drivers.",
+        f"Of the models that use only heart rate, it gives the **fewest false alarms** ({fah(hr_a)} per hour) and "
+        f"the best per-driver AUROC ({f3(hr_a['per_driver_auroc_mean'])}). A model on 7 HRV features had a higher F1 "
+        f"({f3(hrv_lr['F1'])}) but {fah(hrv_lr)} false alarms per hour and AUROC {f3(hrv_lr['per_driver_auroc_mean'])}.",
     ])
-    D.h2("7.3 Datasets")
+    D.h2("8.3 Datasets")
     D.table(["Dataset", "Size", "Labels", "Used for"], [
         ["WESAD [18]", "15 people, stress vs calm", "Stress / no stress", "The model before"],
         ["MPD-DF [17]", f"50 sleep-deprived drivers, 2 h each in a simulator; {mp['drivers_scored']} scored, "
                         f"{mp['windows']:,} windows ({mp['hours']} h)",
          "Doctor's EEG rating: awake, tired, drowsy, asleep", "The model after: training and test"],
     ], [1300, 3300, 2500, 1926], caption="Drowsiness datasets")
-    D.h2("7.4 Fine-tuning")
+    D.h2("8.4 Fine-tuning")
     D.table(["#", "What we did", "Why"], [
         ["1", "Windows of 60 s every 5 s", "Enough beats for a stable heart rate"],
         ["2", "First 5 minutes = the driver's personal baseline", "Heart rate differs between people"],
@@ -900,49 +983,23 @@ def build():
         ["4", "Leave one driver out: train on 46 drivers, test on the 47th, for every driver", "Every score is on a new driver"],
         ["5", "Alert threshold 0.7", "Keeps false alarms low"],
     ], [400, 5600, 3026], caption="Fine-tuning steps")
-    D.h2("7.5 Results before and after")
+    D.h2("8.5 Results before and after")
     before_after(hr_b, hr_a, "WESAD stress model", "MPD-DF heart-rate model",
-                 f"Drowsiness on MPD-DF ({mp['windows']:,} windows, every driver tested as a new driver)")
+                 f"Drowsiness on MPD-DF: {hr_a['TP'] + hr_a['FN']:,} drowsy and {hr_a['FP'] + hr_a['TN']:,} awake "
+                 f"60-second windows ({mp['hours']} h; every driver tested as a new driver)")
+    D.para("Windows start every 5 seconds and overlap, so one wrong alert covers many FP windows: FP counts windows, "
+           "false alarms per hour counts separate alerts. Only 6.6% of windows are drowsy, so a model that never "
+           "warns would already be 93.4% accurate: F1 and false alarms per hour are the useful numbers here.",
+           size=18, color=GREY)
     D.figure(cm_pair("cm_drowsy_hr", hr_b, hr_a, "Before: WESAD model", "After: MPD-DF model"),
              "Drowsiness confusion matrices")
     D.box("Result", [
         f"F1 {f3(hr_b['F1'])} → {f3(hr_a['F1'])}, false alarms {fah(hr_b)} → {fah(hr_a)} per hour. "
-        "**Below the target**: drowsy windows are rare and heart rate changes little.",
-        f"For comparison, the drive time alone gives F1 {f3(hr_time['F1'])}. So heart rate is used for vital signs; "
-        "drowsiness comes from the camera (Section 5).",
+        "**Below the target.**",
+        f"For comparison, the time spent driving alone gives F1 {f3(hr_time['F1'])}: in this test, drowsiness grows "
+        "with time and heart rate adds little. For this reason the system relies on the face model (Section 6) for "
+        "drowsiness, and uses heart rate for vital signs.",
     ], color=TEAL, fill="DCEFF1")
-    D.page_break()
-
-    # ================================================================ 8 under development
-    D.h1("8. Under Development: Texting and Eating")
-    D.box("Status", [
-        "Texting and eating are **still under development**: their scores are below the targets, so they are not "
-        "part of the system's alerts yet.",
-    ])
-    D.h2("8.1 Texting")
-    D.para("The phone-call model of Section 3 has a second check, the **lap check**: a 128 px crop under the chin "
-           "that looks for a phone in the hands. A texting alert needs 'texting' in 70% of 1.5 s with a phone in the "
-           "lap. Datasets: the same as Section 3. Fine-tuning: the lap check was trained from the ear check on lap "
-           "crops (validation AUC 0.49 → 0.84); its threshold (0.4) was chosen on the validation drivers.")
-    before_after(txt_b, txt_a, "Phone detector (Section 2)", "Action v2 + lap check",
-                 "Texting on 540 clips (SynDD + 3MDAD + DAD test drivers)")
-    D.figure(cm_pair("cm_texting", txt_b, txt_a, "Before: phone detector", "After: lap check"),
-             "Texting confusion matrices")
-    D.para(f"F1 {f3(txt_b['F1'])} → {f3(txt_a['F1'])}, recall {pct(txt_a['recall'])}: the phone is often below the "
-           "camera, hidden by the hands or the steering wheel.")
-    D.h2("8.2 Eating")
-    D.para("Food is almost never visible from the mirror camera, so the eating model watches the hand at the mouth "
-           "for about 2 seconds (7 samples) and a small recurrent network (GRU [15], 64 units) decides whether it "
-           "looks like eating. Datasets: SynDD sequences of the 49 training drivers, plus phone-at-mouth windows as "
-           "negatives; 19 eating clips in the test. Fine-tuning: 25 epochs with class weights; alert when the mean "
-           "eating score over 5 samples is above 0.98 (chosen on the validation drivers).")
-    before_after(eat_b, eat_a, "Phone detector food rule (Section 2)", "Eating GRU",
-                 "Eating on the SynDD test (276 clips, 19 eating)")
-    D.figure(cm_pair("cm_eating", eat_b, eat_a, "Before: detector food rule", "After: eating GRU"),
-             "Eating confusion matrices")
-    fbl = eat_a["false_alarms_by_label"]
-    D.para(f"F1 {f3(eat_b['F1'])} → {f3(eat_a['F1'])}: {eat_a['TP']} of 19 eating clips caught, but "
-           f"{fah(eat_a)} false alarms per hour, mostly yawning ({fbl.get('neg_yawning', 0)} of {sum(fbl.values())}).")
 
     # ================================================================ 9 limitations
     D.h1("9. Limitations and Next Steps")
@@ -950,7 +1007,7 @@ def build():
     D.bullets([
         "All video tests use public datasets (SynDD, 3MDAD, DAD); we have no recordings from our own camera yet.",
         "CEW was downloaded again and its split rebuilt with the same sizes as version 2.",
-        "Texting and eating are below the targets (Section 8).",
+        "Texting (Section 3) and eating (Section 5) are below the targets and still under development.",
         "Heart rate is tested on hospital patients (BIDMC), not on drivers.",
     ])
     D.para("**Next steps**")
