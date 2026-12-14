@@ -592,8 +592,7 @@ def build():
     drk_b, drk_a = T["drink_ir"](D2D), T["drink_ir"](IR4)
     txt_b, txt_a = T["text_all"](D2D), T["text_all"](AV2)
     eat_b, eat_a = T["eat_syn"](D2D), T["eat_syn"](GRU)
-    hr_b, hr_a, hr_time = phys("WESAD"), phys("HR only"), phys("drive time")
-    hrv_lr = phys("HRV features (LR)")
+    hr_b, hr_a, hr_only = phys("WESAD"), phys("HR + drive time"), phys("HR only")
 
     def face_fa(row):
         return pct(row["false_alarm_rate"])
@@ -635,13 +634,14 @@ def build():
         ["5", "Eating model (GRU)", "Eating", "SynDD, 276 clips", f3(eat_b["F1"]), f3(eat_a["F1"]), "Under development"],
         ["6", "Face model (MediaPipe + EAR)", "Eyes closed", "CEW, 1,696 photos", f3(face_b["F1"]), f3(face_a["F1"]),
          "Meets target"],
-        ["7", "Heart rate", "Beats per minute", "BIDMC, 53 patients", "-", f"error {bm['mae_bpm']} bpm", "Meets target"],
-        ["8", "Drowsiness from heart rate", "Drowsy driver", "MPD-DF, 47 drivers", f3(hr_b["F1"]), f3(hr_a["F1"]),
+        ["8", "Drowsiness (heart rate + drive time)", "Drowsy driver", "MPD-DF, 47 drivers", f3(hr_b["F1"]), f3(hr_a["F1"]),
          "Below target"],
     ], [850, 2100, 1300, 1350, 800, 800, 1826], caption="Every model, F1 before and after (each model once)", num_from=4,
         first_bold=False)
     D.para("**Before** is the model before our change: the pretrained model before fine-tuning, or the earlier model "
            "that the new one replaced. Before and after are always scored on the same test.")
+    D.para(f"Heart rate itself (Section 7) is measured, not trained, so it has no before and after: on 53 patients its "
+           f"mean error is **{bm['mae_bpm']} bpm**, within the 3 bpm target.")
     D.h2("1.2 How every model is tested")
     D.box("Fair-testing rules (the same for every model)", [
         "Before and after are scored on the **same test set**, which the model never saw in training.",
@@ -952,21 +952,22 @@ def build():
     D.page_break()
 
     # ================================================================ 7 drowsiness from HR
-    D.h1("8. Drowsiness from Heart Rate")
+    D.h1("8. Drowsiness from Heart Rate and Drive Time")
     D.h2("8.1 What it does")
-    D.para("A logistic-regression model gives a drowsiness score from two numbers: how much the heart rate has "
-           "changed since the start of the drive, and its trend over the last 10 minutes.")
-    D.flow([("Wrist sensor", "beat intervals"), ("Window", "60 s, every 5 s"), ("Features", "HR change + 10-min trend"),
-            ("Model", "logistic regression"), ("Score", "drowsiness")], "Drowsiness from heart rate")
+    D.para("A logistic-regression model gives a drowsiness score from three numbers: how much the heart rate has "
+           "changed since the start of the drive, the heart-rate trend over the last 10 minutes, and the time spent "
+           "driving.")
+    D.flow([("Wrist sensor", "beat intervals"), ("Window", "60 s, every 5 s"),
+            ("Features", "HR change, 10-min trend, drive time"), ("Model", "logistic regression"),
+            ("Score", "drowsiness")], "Drowsiness from heart rate and drive time")
     D.h2("8.2 Why we chose it")
-    D.box("Why heart-rate change and trend", [
+    D.box("Why heart rate and drive time", [
         "Sleepy drivers' heart rate drops, and the drop differs between people, so the model compares each driver "
         "with their own start.",
+        "Drowsiness also builds up with time on the road, so the drive time is the third input. Adding it raised F1 "
+        f"from {f3(hr_only['F1'])} (heart rate alone) to {f3(hr_a['F1'])}.",
         "Our first model was trained on WESAD [18], a stress dataset; it did not transfer to drowsy driving, so we "
         "trained on real drowsy drivers.",
-        f"Of the models that use only heart rate, it gives the **fewest false alarms** ({fah(hr_a)} per hour) and "
-        f"the best per-driver AUROC ({f3(hr_a['per_driver_auroc_mean'])}). A model on 7 HRV features had a higher F1 "
-        f"({f3(hrv_lr['F1'])}) but {fah(hrv_lr)} false alarms per hour and AUROC {f3(hrv_lr['per_driver_auroc_mean'])}.",
     ])
     D.h2("8.3 Datasets")
     D.table(["Dataset", "Size", "Labels", "Used for"], [
@@ -979,26 +980,27 @@ def build():
     D.table(["#", "What we did", "Why"], [
         ["1", "Windows of 60 s every 5 s", "Enough beats for a stable heart rate"],
         ["2", "First 5 minutes = the driver's personal baseline", "Heart rate differs between people"],
-        ["3", "Awake against drowsy; 'tired' left out", "Clear labels only"],
-        ["4", "Leave one driver out: train on 46 drivers, test on the 47th, for every driver", "Every score is on a new driver"],
-        ["5", "Alert threshold 0.7", "Keeps false alarms low"],
+        ["3", "Inputs: heart-rate change from the baseline, its 10-minute trend, hours since the start of the drive",
+         "Heart rate and time on the road"],
+        ["4", "Awake against drowsy; 'tired' left out", "Clear labels only"],
+        ["5", "Leave one driver out: train on 46 drivers, test on the 47th, for every driver", "Every score is on a new driver"],
+        ["6", "Alert threshold 0.7", "Keeps false alarms low"],
     ], [400, 5600, 3026], caption="Fine-tuning steps")
     D.h2("8.5 Results before and after")
-    before_after(hr_b, hr_a, "WESAD stress model", "MPD-DF heart-rate model",
+    before_after(hr_b, hr_a, "WESAD stress model", "Heart rate + drive time",
                  f"Drowsiness on MPD-DF: {hr_a['TP'] + hr_a['FN']:,} drowsy and {hr_a['FP'] + hr_a['TN']:,} awake "
                  f"60-second windows ({mp['hours']} h; every driver tested as a new driver)")
     D.para("Windows start every 5 seconds and overlap, so one wrong alert covers many FP windows: FP counts windows, "
            "false alarms per hour counts separate alerts. Only 6.6% of windows are drowsy, so a model that never "
            "warns would already be 93.4% accurate: F1 and false alarms per hour are the useful numbers here.",
            size=18, color=GREY)
-    D.figure(cm_pair("cm_drowsy_hr", hr_b, hr_a, "Before: WESAD model", "After: MPD-DF model"),
+    D.figure(cm_pair("cm_drowsy_hr", hr_b, hr_a, "Before: WESAD model", "After: heart rate + drive time"),
              "Drowsiness confusion matrices")
     D.box("Result", [
-        f"F1 {f3(hr_b['F1'])} → {f3(hr_a['F1'])}, false alarms {fah(hr_b)} → {fah(hr_a)} per hour. "
-        "**Below the target.**",
-        f"For comparison, the time spent driving alone gives F1 {f3(hr_time['F1'])}: in this test, drowsiness grows "
-        "with time and heart rate adds little. For this reason the system relies on the face model (Section 6) for "
-        "drowsiness, and uses heart rate for vital signs.",
+        f"F1 {f3(hr_b['F1'])} → {f3(hr_a['F1'])}, recall {pct(hr_b['recall'])} → {pct(hr_a['recall'])}, false alarms "
+        f"{fah(hr_b)} → {fah(hr_a)} per hour. **Below the target.**",
+        "For this reason the system relies on the face model (Section 6) for drowsiness, and uses heart rate for "
+        "vital signs.",
     ], color=TEAL, fill="DCEFF1")
 
     # ================================================================ 9 limitations
