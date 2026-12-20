@@ -44,6 +44,7 @@ Project 2 (the build phase this repo is for).
 - [[Pi Runtime]] — the Pi-side runtime (`pi/`): fusion loop, buzzer, BLE phone service, incidents, hotspot · **built, Docker-verified only, not run on the Pi**
 - [[CARLA Driving Simulation Plan]] — driver-in-the-loop CARLA sim: the car reacts to fusion, pulls over when the driver stops responding; driving behaviour feeds fusion · `sim/` · **built, 12/12 scenarios, webcam-tested; real Pi / pad pending**
 - [[CARLA Simulator Build Record]] — the sim's build, start to finish (30 Nov – 2 Dec 2026): every request, decision, problem, fix and number
+- [[CARLA Simulator Docs]] — reference docs for `sim/`: architecture, run modes, setup, controls, one note per module, every threshold with file:line, tests, limits, glossary
 - [[Phone-Pi Link]] — Sahi app ↔ Pi transport: research, dashcam reference pattern, recommended BLE + Wi-Fi hybrid, bench-spike plan · **proposed, nothing measured**
 
 > [!warning] Working principle
