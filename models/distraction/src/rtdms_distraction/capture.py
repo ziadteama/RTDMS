@@ -246,6 +246,18 @@ class VideoFileSource(FrameSource):
                 time.sleep(delay)
         return gray, ts
 
+    def skip(self) -> bool:
+        """Step over one frame without converting it (dataset builders skip unlabelled time)."""
+        ok = self._cap.grab()
+        if ok:
+            self._i += 1
+        return ok
+
+    @property
+    def next_t(self) -> float:
+        """Video time of the frame the next read() / skip() returns."""
+        return self._i / self.fps
+
     def stop(self) -> None:
         self._cap.release()
 

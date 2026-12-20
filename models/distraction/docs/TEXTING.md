@@ -53,6 +53,7 @@ inside the project).
 
 | Dataset | Use | Get it |
 |---|---|---|
+| **SynDD rear view** (AI City 2024 track 3, A1) | **Closest to our camera: infrared, at the rear-view mirror.** 69 drivers, Text (Right) / Text (Left), phone calls and look-alikes, split in `configs/syndd_split.json`. Rear-view MP4s + CSVs are ~93 GB | `scripts/fetch_syndd.py` (rclone, Google Drive), then `scripts/texting_convert_syndd.py`; AI City research licence |
 | DMD (Vicomtech) | Real car, frame-level `texting_right` / `texting_left` / `phonecall_*` / `safe_drive` labels, 1280x720 RGB. Texting is only in session **s2** (car parked); s1 (real driving) and s3 (reach backseat) give negatives. Since 2026 only RGB is distributed and some participants were removed | dmd.vicomtech.org → Download → **Distraction**; CC BY-NC-ND 4.0 |
 | Novel Driver Distractions Dataset (Mendeley, Ain Shams) | Raspberry Pi NoIR camera with IR LEDs (our kind of camera), 70 drivers, 10 classes | data.mendeley.com/datasets/ykmr99nrsg/2 (check that texting is one of the classes) |
 | 100-Driver | 100 drivers, 5 cars, RGB + near-infrared, 22 classes | 100-driver.github.io |
@@ -71,6 +72,18 @@ python scripts/texting_convert_dmd.py D:/datasets/dmd
   then. If the labels are still early or late, run again with `--offset FRAMES`.
 - File names and the sync rule come from DMD's README and tool code; the top-level JSON key is
   matched loosely. The converter says so when a file has no driver actions or no sync info.
+
+**A2b. Convert SynDD labels** (writes `<video>.json` next to each rear-view video and prints
+the driver split as `$sval` / `$stest`):
+
+```bash
+python scripts/texting_convert_syndd.py D:/rtdms-data/public/syndd
+python scripts/texting_build_dataset.py D:/rtdms-data/public/syndd --stride 3 --val-subjects $sval --skip-subjects $stest --out data/texting_hands/syndd
+```
+
+- `--stride 3` runs the face mesh at 10 fps (the Pi's rate) and skips unlabelled time, so the
+  ~22 h of training video take hours, not a day. Split it across two windows with
+  `--only-subjects` if needed.
 
 **A3. Build one crop folder per source** (image datasets: look up the class folder names first,
 then map them):

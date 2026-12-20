@@ -15,6 +15,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import texting_convert_dmd as dmd  # noqa: E402
+import texting_convert_syndd as syn  # noqa: E402
 from texting_build_dataset import (  # noqa: E402
     balance,
     box_dist,
@@ -242,3 +243,18 @@ def test_balance_keeps_normals_even_when_hard_negatives_fill_the_ratio():
             + [dict(split="train", cls="no_phone", label="normal", i=i) for i in range(100)])
     keep = balance(rows, 2.0, 0)
     assert sum(r["label"] == "normal" for r in keep) == 10  # as many as the positives
+
+
+def test_syndd_labels_and_timelines():
+    from rtdms_distraction.datasets import Segment
+    assert syn.map_label("phone_in_hand") == "texting"
+    assert syn.map_label("phone_left_ear") == "phone_call"
+    assert syn.map_label("neg_talking") == "neg_talking"
+    assert syn.map_label("drinking") == "neg_drinking"
+    v = Path("Rearview_user_id_1_5.MP4")
+    segs = [Segment("syndd", "syndd_1", v, 9.0, 12.0, "neg_talking"),
+            Segment("syndd", "syndd_1", v, 4.0, 9.0, "phone_in_hand"),
+            Segment("syndd", "syndd_1", v, 3.0, 3.0, "normal")]  # empty: dropped
+    driver, tl = syn.timelines(segs)[v]
+    assert driver == "syndd_1"
+    assert [(s["start"], s["label"]) for s in tl] == [(4.0, "texting"), (9.0, "neg_talking")]

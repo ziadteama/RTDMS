@@ -105,6 +105,8 @@ def parse_args(argv=None):
     p.add_argument("--only-subjects", help="comma-separated: build only these subjects")
     p.add_argument("--trim", type=float, default=1.0, help="skip s at each segment edge")
     p.add_argument("--every", type=float, help="seconds between samples (default pose_dt)")
+    p.add_argument("--stride", type=int, default=1,
+                   help="videos: face mesh on every Nth frame (3 = 10 fps from 30, like the Pi)")
     p.add_argument("--pair-dist", type=float, default=0.8)
     p.add_argument("--phone-check", choices=["det", "side"], default="det",
                    help="how a texting frame's phone hand is found (see the module doc)")
@@ -226,7 +228,10 @@ def from_videos(args, cfg, est, det) -> list[dict]:
         split = "val" if is_val(subject, args) else "train"
         sampler = PoseSampler(est, args.every or cfg.pose_dt)
         n0 = len(rows)
-        for t, gray, face in frames(video, args):
+        def labelled(t, tl=tl):
+            return label_at(tl, t, args.trim) is not None
+
+        for t, gray, face in frames(video, args, keep=labelled):
             lab = label_at(tl, t, args.trim)
             if lab is None or face is None:
                 continue

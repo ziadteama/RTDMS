@@ -14,7 +14,7 @@ import argparse
 import csv
 import json
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import cv2
@@ -105,8 +105,10 @@ def label_at(timeline: list[tuple[float, float, str]], t: float, trim: float) ->
     return None
 
 
-def frames(video: Path, args) -> Iterator[tuple[float, np.ndarray, FaceObservation | None]]:
-    """(t in video seconds, gray driver view, face) per frame."""
+def frames(video: Path, args, keep: Callable[[float], bool] | None = None
+           ) -> Iterator[tuple[float, np.ndarray, FaceObservation | None]]:
+    """(t in video seconds, gray driver view, face) per frame. args.stride N (default 1) runs the
+    face mesh on every Nth frame only; frames where keep(t) is False are skipped undecoded."""
     c = load_pipeline_config(args.config, args.profile).capture
     src = open_source(c.width, c.height, c.fps, video=str(video), realtime=False)
     src.start()
@@ -114,8 +116,14 @@ def frames(video: Path, args) -> Iterator[tuple[float, np.ndarray, FaceObservati
            270: cv2.ROTATE_90_COUNTERCLOCKWISE}.get(args.rotate)
     size = src.size[::-1] if args.rotate in (90, 270) else src.size
     pipe = make_pipeline(args, size)  # no release head-down rule, no box detector
+    stride = max(1, int(getattr(args, "stride", 1) or 1))
     try:
         while True:
+            i = round(src.next_t * src.fps)
+            if i % stride or (keep is not None and not keep(src.next_t)):
+                if not src.skip():
+                    return
+                continue
             gray, t = src.read()
             if gray is None:
                 return
