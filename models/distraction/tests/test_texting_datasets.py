@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import texting_convert_dmd as dmd  # noqa: E402
 from texting_build_dataset import (  # noqa: E402
     balance,
+    box_dist,
     hand_classes,
     is_val,
     parse_map,
@@ -220,3 +221,16 @@ def test_side_hands_keeps_the_pose_side():
     kp[10] = (900, 900, 0.9)  # right wrist, far outside
     sides = side_hands(kp, ff, cfg)
     assert [s for s, _ in sides] == ["left"]
+
+
+def test_hand_classes_with_detected_phones_keeps_only_the_hand_at_the_phone():
+    from rtdms_distraction.types import Box
+    wheel, phone_hand = np.array([0.0, 0.0]), np.array([200.0, 0.0])
+    hands = [("left", wheel), ("right", phone_hand)]
+    phone = Box(210, -10, 240, 30)  # just right of the phone hand
+    assert box_dist(phone_hand, phone) == 10
+    assert box_dist(np.array([220.0, 0.0]), phone) == 0
+    # the label says left, the detector says right: the detector wins
+    assert hand_classes(hands, "texting_left", 50, 0.8, [phone], 0.5) == [None, "phone"]
+    assert hand_classes(hands, "texting_left", 50, 0.8, [], 0.5) == [None, None]
+    assert hand_classes(hands, "normal", 50, 0.8, [phone], 0.5) == ["no_phone", "no_phone"]

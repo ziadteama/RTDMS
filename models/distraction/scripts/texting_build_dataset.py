@@ -18,11 +18,14 @@ Runs the live face mesh + YOLO26n-pose, keeps the hands inside the texting zone 
 hand as the exact crop the Pi classifies (texting.hand_crop). Label of a crop, from the clip /
 image label:
 
-- texting* / phone_hold*: one hand in the zone -> phone; two hands close together (on the same
-  phone, < --pair-dist face heights apart) -> both phone; two hands apart: a label that names
-  the hand (texting_right / texting_left = the driver's own right / left) -> that hand (pose
-  wrist side) is phone and the other is left out; otherwise -> review/ (one may be on the
-  wheel: sort by hand into phone/ or no_phone/, or leave out);
+- texting* / phone_hold*, with --phone-check det (default): the IR phone detector runs on the
+  frame and a zone hand is phone only if a detected phone is within --phone-dist face heights
+  of it; other hands, and frames where no phone is found, are left out (a hand on the wheel
+  must not become a phone crop). With --phone-check side: one hand in the zone -> phone; two
+  hands close together (on the same phone, < --pair-dist face heights apart) -> both phone;
+  two hands apart: a label that names the hand (texting_right / texting_left = the driver's
+  own right / left) -> that hand (pose wrist side) is phone and the other is left out;
+  otherwise -> review/ (sort by hand into phone/ or no_phone/, or leave out);
 - any other label -> no_phone. Plain "normal" negatives are cut to --neg-ratio x the positives;
   the hard negatives (neg_*, phone_call, ...) are all kept.
 
@@ -64,6 +67,7 @@ from texting_common import (  # noqa: E402
 )
 
 from rtdms_distraction.config import load_pipeline_config  # noqa: E402
+from rtdms_distraction.detector import make_detector  # noqa: E402
 from rtdms_distraction.texting import (  # noqa: E402
     ARMS,
     FaceFrame,
@@ -101,6 +105,12 @@ def parse_args(argv=None):
     p.add_argument("--trim", type=float, default=1.0, help="skip s at each segment edge")
     p.add_argument("--every", type=float, help="seconds between samples (default pose_dt)")
     p.add_argument("--pair-dist", type=float, default=0.8)
+    p.add_argument("--phone-check", choices=["det", "side"], default="det",
+                   help="how a texting frame's phone hand is found (see the module doc)")
+    p.add_argument("--phone-dist", type=float, default=0.5,
+                   help="det: max hand-to-phone-box distance, in face heights")
+    p.add_argument("--phone-conf", type=float, default=0.25,
+                   help="det: phone detector confidence for labelling")
     p.add_argument("--neg-ratio", type=float, default=2.0)
     p.add_argument("--seed", type=int, default=0)
     add_view_args(p)
@@ -140,11 +150,23 @@ def side_hands(kp, ff: FaceFrame, cfg: TextingConfig) -> list[tuple[str, np.ndar
     return out
 
 
+def box_dist(p: np.ndarray, b) -> float:
+    """Distance from a point to a box (0 inside)."""
+    dx = max(b.x1 - p[0], 0.0, p[0] - b.x2)
+    dy = max(b.y1 - p[1], 0.0, p[1] - b.y2)
+    return float(np.hypot(dx, dy))
+
+
 def hand_classes(hands: list[tuple[str, np.ndarray]], lab: str, fh: float,
-                 pair_dist: float) -> list[str | None]:
-    """Class per zone hand: phone / no_phone / review, None = leave out."""
+                 pair_dist: float, phones: list | None = None,
+                 phone_dist: float = 0.5) -> list[str | None]:
+    """Class per zone hand: phone / no_phone / review, None = leave out. phones: detected phone
+    boxes (--phone-check det), None = side rule."""
     if not has_phone(lab):
         return ["no_phone"] * len(hands)
+    if phones is not None:
+        return ["phone" if any(box_dist(h, b) <= phone_dist * fh for b in phones) else None
+                for _, h in hands]
     if len(hands) == 1 or (len(hands) == 2
                            and np.linalg.norm(hands[0][1] - hands[1][1]) < pair_dist * fh):
         return ["phone"] * len(hands)
@@ -154,15 +176,26 @@ def hand_classes(hands: list[tuple[str, np.ndarray]], lab: str, fh: float,
     return ["review"] * len(hands)
 
 
-def hand_rows(gray, face, kp, lab: str, cfg: TextingConfig, pair_dist: float) -> list[tuple]:
+STATS: Counter = Counter()
+
+
+def hand_rows(gray, face, kp, lab: str, cfg: TextingConfig, args, det=None) -> list[tuple]:
     """(class, crop) per hand in the zone; class phone / no_phone / review."""
     ff = FaceFrame.from_landmarks(face.landmarks)
     if ff is None:
         return []
     hands = side_hands(kp, ff, cfg)
-    return [(cls, hand_crop(gray, h, ff.fh, cfg))
-            for cls, (_, h) in zip(hand_classes(hands, lab, ff.fh, pair_dist), hands, strict=True)
-            if cls is not None]
+    phones = None
+    if det is not None and has_phone(lab) and hands:
+        phones = [d.box for d in det.detect(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR))
+                  if d.cls == "phone"]
+        STATS["texting frames with hands"] += 1
+        STATS["  no phone detected (left out)"] += not phones
+    cls = hand_classes(hands, lab, ff.fh, args.pair_dist, phones, args.phone_dist)
+    if phones:
+        STATS["  phone found, no hand near it (left out)"] += "phone" not in cls
+    return [(c, hand_crop(gray, h, ff.fh, cfg))
+            for c, (_, h) in zip(cls, hands, strict=True) if c is not None]
 
 
 def parse_map(text: str | None) -> dict[str, str]:
@@ -177,7 +210,7 @@ def parse_map(text: str | None) -> dict[str, str]:
     return out
 
 
-def from_videos(args, cfg, est) -> list[dict]:
+def from_videos(args, cfg, est, det) -> list[dict]:
     videos = find_videos(args.inputs)
     if args.inputs and not videos:
         print("no labelled videos found (need a .json timeline or .labels.csv next to each)")
@@ -197,7 +230,7 @@ def from_videos(args, cfg, est) -> list[dict]:
             kp, ran = sampler.sample(t, gray, face_center(face))
             if not ran:
                 continue
-            for i, (cls, crop) in enumerate(hand_rows(gray, face, kp, lab, cfg, args.pair_dist)):
+            for i, (cls, crop) in enumerate(hand_rows(gray, face, kp, lab, cfg, args, det)):
                 rows.append(dict(file=f"{subject}_{video.stem}_{t:08.2f}_{i}.png", split=split,
                                  cls=cls, label=lab, source=source, subject=subject,
                                  video=video.name, t=round(t, 2), hand=i, crop=crop))
@@ -222,7 +255,7 @@ def spread(paths: list[Path], n: int) -> list[Path]:
     return out
 
 
-def from_images(args, cfg, est) -> list[dict]:
+def from_images(args, cfg, est, det) -> list[dict]:
     if not args.source:
         raise SystemExit("--images needs --source (dataset name)")
     mapping = parse_map(args.map)
@@ -252,7 +285,7 @@ def from_images(args, cfg, est) -> list[dict]:
                 misses.append(path)
                 continue
             kp = est(gray, face_center(face))
-            for i, (cls, crop) in enumerate(hand_rows(gray, face, kp, lab, cfg, args.pair_dist)):
+            for i, (cls, crop) in enumerate(hand_rows(gray, face, kp, lab, cfg, args, det)):
                 uid = hashlib.sha1(path.as_posix().encode()).hexdigest()[:8]  # same stem, 2 dirs
                 name = f"{args.source}_{path.parent.name}_{path.stem}_{uid}_{i}.png"
                 rows.append(dict(file=name,
@@ -299,9 +332,15 @@ def main(argv=None) -> int:
     cfg = load_texting_config(args.texting_config)
     pcfg = load_pipeline_config(args.config, args.profile)
     est = ncnn_pose_estimator(pcfg.pose.weights, pcfg.pose.imgsz, 4)
-    rows = from_videos(args, cfg, est) if args.inputs else []
+    det = None
+    if args.phone_check == "det":
+        pcfg.detector.conf = {**pcfg.detector.conf, "phone": args.phone_conf}
+        det = make_detector(pcfg.detector)
+    rows = from_videos(args, cfg, est, det) if args.inputs else []
     if args.images:
-        rows += from_images(args, cfg, est)
+        rows += from_images(args, cfg, est, det)
+    for k, v in STATS.items():
+        print(f"{k}: {v}")
     keep = balance(rows, args.neg_ratio, args.seed)
 
     out = Path(args.out)
