@@ -26,8 +26,9 @@ image label:
   two hands apart: a label that names the hand (texting_right / texting_left = the driver's
   own right / left) -> that hand (pose wrist side) is phone and the other is left out;
   otherwise -> review/ (sort by hand into phone/ or no_phone/, or leave out);
-- any other label -> no_phone. Plain "normal" negatives are cut to --neg-ratio x the positives;
-  the hard negatives (neg_*, phone_call, ...) are all kept.
+- any other label -> no_phone. The hard negatives (neg_*, phone_call, ...) are all kept; plain
+  "normal" negatives fill up to --neg-ratio x the positives, but never fewer than the positives
+  (normal driving is most of what the Pi sees). --no-balance keeps every crop.
 
 Split is BY SUBJECT (never by frame). Images: the subject comes from --subject-regex (group 1
 of a match on the path); without it every image goes to train, so the val numbers come from
@@ -112,6 +113,8 @@ def parse_args(argv=None):
     p.add_argument("--phone-conf", type=float, default=0.25,
                    help="det: phone detector confidence for labelling")
     p.add_argument("--neg-ratio", type=float, default=2.0)
+    p.add_argument("--no-balance", action="store_true",
+                   help="keep every crop (e.g. a normal-only build)")
     p.add_argument("--seed", type=int, default=0)
     add_view_args(p)
     return p.parse_args(argv)
@@ -310,7 +313,8 @@ def from_images(args, cfg, est, det) -> list[dict]:
 
 
 def balance(rows: list[dict], ratio: float, seed: int) -> list[dict]:
-    """Cut plain "normal" negatives to ratio x positives per split (hard negatives stay)."""
+    """Per split: hard negatives stay; plain "normal" negatives fill up to ratio x positives,
+    and at least as many as the positives."""
     rng = random.Random(seed)
     keep = []
     for split in ("train", "val"):
@@ -319,7 +323,7 @@ def balance(rows: list[dict], ratio: float, seed: int) -> list[dict]:
         normal = [r for r in part if r["cls"] == "no_phone" and r["label"] == "normal"]
         rest = [r for r in part if not (r["cls"] == "no_phone" and r["label"] == "normal")]
         hard = sum(r["cls"] == "no_phone" for r in rest)
-        room = max(0, int(ratio * pos) - hard)
+        room = max(pos, int(ratio * pos) - hard)
         keep += rest + rng.sample(normal, min(room, len(normal)))
     return keep
 
@@ -341,7 +345,7 @@ def main(argv=None) -> int:
         rows += from_images(args, cfg, est, det)
     for k, v in STATS.items():
         print(f"{k}: {v}")
-    keep = balance(rows, args.neg_ratio, args.seed)
+    keep = rows if args.no_balance else balance(rows, args.neg_ratio, args.seed)
 
     out = Path(args.out)
     for r in keep:

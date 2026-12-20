@@ -234,3 +234,11 @@ def test_hand_classes_with_detected_phones_keeps_only_the_hand_at_the_phone():
     assert hand_classes(hands, "texting_left", 50, 0.8, [phone], 0.5) == [None, "phone"]
     assert hand_classes(hands, "texting_left", 50, 0.8, [], 0.5) == [None, None]
     assert hand_classes(hands, "normal", 50, 0.8, [phone], 0.5) == ["no_phone", "no_phone"]
+
+
+def test_balance_keeps_normals_even_when_hard_negatives_fill_the_ratio():
+    rows = ([dict(split="train", cls="phone", label="texting_left")] * 10
+            + [dict(split="train", cls="no_phone", label="neg_radio")] * 50
+            + [dict(split="train", cls="no_phone", label="normal", i=i) for i in range(100)])
+    keep = balance(rows, 2.0, 0)
+    assert sum(r["label"] == "normal" for r in keep) == 10  # as many as the positives
