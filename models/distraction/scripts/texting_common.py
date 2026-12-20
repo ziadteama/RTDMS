@@ -129,8 +129,8 @@ def frames(video: Path, args) -> Iterator[tuple[float, np.ndarray, FaceObservati
         pipe.close()
 
 
-def make_pipeline(args, size: tuple[int, int], driver_lock: bool | None = None
-                  ) -> DistractionPipeline:
+def make_pipeline(args, size: tuple[int, int], driver_lock: bool | None = None,
+                  facemesh: dict | None = None) -> DistractionPipeline:
     pcfg = load_pipeline_config(args.config, args.profile)
     rcfg = load_rules_config(args.rules)
     rcfg.simple.texting = False
@@ -139,6 +139,8 @@ def make_pipeline(args, size: tuple[int, int], driver_lock: bool | None = None
         pcfg.roi.rect = None
     if driver_lock is not None:
         pcfg.facemesh.driver_lock = driver_lock
+    for k, v in (facemesh or {}).items():
+        setattr(pcfg.facemesh, k, v)
     return DistractionPipeline(pcfg, rcfg, size, detector=_NoDetector())
 
 
@@ -149,19 +151,27 @@ class ImageFaces:
 
     Per image: a black frame first (MediaPipe's VIDEO mode would otherwise keep tracking the
     previous image's face), the cropper / driver lock reset to a fresh search, then the image fed
-    as a short still 'video' until the face mesh returns a face. The lock can refuse a still with
-    two faces in it; then the search is repeated without the lock (first face found)."""
+    as a short still 'video' until the face mesh returns a face. Passes, until one finds a face:
+    the live settings (driver lock, search region = top of the view); no lock, whole image (the
+    lock can refuse a still with two faces; another dataset's camera can put the face lower);
+    no lock, whole image with bigger tiles (a face too large for the live tiles)."""
+
+    PASSES = (
+        (None, {}),
+        (False, {"search_region": [0.0, 0.0, 1.0, 1.0]}),
+        (False, {"search_region": [0.0, 0.0, 1.0, 1.0], "search_tile": 0.8}),
+    )
 
     def __init__(self, args):
         self.args = args
         self.pipes: dict[tuple, DistractionPipeline] = {}
         self.t = 0.0
 
-    def _pipe(self, size: tuple[int, int], lock: bool | None) -> DistractionPipeline:
-        key = (size, lock)
-        if key not in self.pipes:
-            self.pipes[key] = make_pipeline(self.args, size, lock)
-        return self.pipes[key]
+    def _pipe(self, size: tuple[int, int], k: int) -> DistractionPipeline:
+        if (size, k) not in self.pipes:
+            lock, fm = self.PASSES[k]
+            self.pipes[(size, k)] = make_pipeline(self.args, size, lock, fm)
+        return self.pipes[(size, k)]
 
     def _step(self, pipe: DistractionPipeline, img: np.ndarray):
         self.t += 1 / 15
@@ -185,8 +195,8 @@ class ImageFaces:
             return None, None
         h, w = img.shape[:2]
         v = img
-        for lock in (None, False):
-            pipe = self._pipe((w, h), lock)
+        for k in range(len(self.PASSES)):
+            pipe = self._pipe((w, h), k)
             self._step(pipe, np.zeros_like(img))  # drop MediaPipe's tracking of the last image
             self._reset(pipe)
             n = 2 * len(pipe.facemesh.cropper.tiles) + 4 if pipe.facemesh is not None else 1

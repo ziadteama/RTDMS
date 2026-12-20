@@ -214,6 +214,7 @@ def from_images(args, cfg, est) -> list[dict]:
         print("folders not in --map (skipped):", skipped)
     rows: list[dict] = []
     no_face = 0
+    misses: list[Path] = []
     faces = ImageFaces(args)  # one face mesh for all images (see ImageFaces)
     try:
         for k, path in enumerate(imgs):
@@ -221,6 +222,7 @@ def from_images(args, cfg, est) -> list[dict]:
             gray, face = faces(path)
             if face is None:
                 no_face += 1
+                misses.append(path)
                 continue
             kp = est(gray, face_center(face))
             for i, (cls, crop) in enumerate(hand_rows(gray, face, kp, lab, cfg, args.pair_dist)):
@@ -235,6 +237,15 @@ def from_images(args, cfg, est) -> list[dict]:
                       "face", flush=True)
     finally:
         faces.close()
+    if misses:
+        by = Counter(f"{p.parent.name} ({mapping[p.parent.name]})" for p in misses)
+        tot = Counter(f"{p.parent.name} ({mapping[p.parent.name]})" for p in imgs)
+        print("no face, per class folder:",
+              ", ".join(f"{k} {by[k]}/{tot[k]}" for k in sorted(tot) if by[k]))
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "no_face.txt").write_text("\n".join(str(p) for p in misses) + "\n", encoding="utf8")
+        print(f"list of those images: {out / 'no_face.txt'}")
     return rows
 
 
