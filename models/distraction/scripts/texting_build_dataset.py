@@ -19,8 +19,10 @@ hand as the exact crop the Pi classifies (texting.hand_crop). Label of a crop, f
 image label:
 
 - texting* / phone_hold*: one hand in the zone -> phone; two hands close together (on the same
-  phone, < --pair-dist face heights apart) -> both phone; two hands apart -> review/ (one may be
-  on the wheel: sort by hand into phone/ or no_phone/, or leave out);
+  phone, < --pair-dist face heights apart) -> both phone; two hands apart: a label that names
+  the hand (texting_right / texting_left = the driver's own right / left) -> that hand (pose
+  wrist side) is phone and the other is left out; otherwise -> review/ (one may be on the
+  wheel: sort by hand into phone/ or no_phone/, or leave out);
 - any other label -> no_phone. Plain "normal" negatives are cut to --neg-ratio x the positives;
   the hard negatives (neg_*, phone_call, ...) are all kept.
 
@@ -63,13 +65,15 @@ from texting_common import (  # noqa: E402
 
 from rtdms_distraction.config import load_pipeline_config  # noqa: E402
 from rtdms_distraction.texting import (  # noqa: E402
+    ARMS,
     FaceFrame,
     PoseSampler,
     TextingConfig,
     hand_crop,
+    hand_points,
+    in_texting_zone,
     load_texting_config,
     ncnn_pose_estimator,
-    zone_hands,
 )
 
 FIELDS = ["file", "split", "cls", "label", "source", "subject", "video", "t", "hand"]
@@ -124,18 +128,41 @@ def is_val(subject: str | None, args) -> bool:
     return h < args.val_frac * 1000
 
 
+def side_hands(kp, ff: FaceFrame, cfg: TextingConfig) -> list[tuple[str, np.ndarray]]:
+    """(side, point) per hand in the texting zone; side = the driver's own left / right (pose)."""
+    out = []
+    if kp is None:
+        return out
+    for i, side in enumerate(("left", "right")):
+        k = np.array(kp, dtype=np.float64)
+        k[ARMS[1 - i][1], 2] = 0.0  # hide the other wrist: hand_points then gives this arm only
+        out += [(side, h) for h in hand_points(k, cfg) if in_texting_zone(h, ff, cfg)]
+    return out
+
+
+def hand_classes(hands: list[tuple[str, np.ndarray]], lab: str, fh: float,
+                 pair_dist: float) -> list[str | None]:
+    """Class per zone hand: phone / no_phone / review, None = leave out."""
+    if not has_phone(lab):
+        return ["no_phone"] * len(hands)
+    if len(hands) == 1 or (len(hands) == 2
+                           and np.linalg.norm(hands[0][1] - hands[1][1]) < pair_dist * fh):
+        return ["phone"] * len(hands)
+    side = lab.rsplit("_", 1)[-1]
+    if side in ("left", "right"):
+        return ["phone" if s == side else None for s, _ in hands]
+    return ["review"] * len(hands)
+
+
 def hand_rows(gray, face, kp, lab: str, cfg: TextingConfig, pair_dist: float) -> list[tuple]:
     """(class, crop) per hand in the zone; class phone / no_phone / review."""
     ff = FaceFrame.from_landmarks(face.landmarks)
-    hands, _ = zone_hands(kp, ff, cfg)
-    if ff is None or not hands:
+    if ff is None:
         return []
-    if has_phone(lab):
-        close = len(hands) == 2 and np.linalg.norm(hands[0] - hands[1]) < pair_dist * ff.fh
-        cls = "phone" if len(hands) == 1 or close else "review"
-    else:
-        cls = "no_phone"
-    return [(cls, hand_crop(gray, h, ff.fh, cfg)) for h in hands]
+    hands = side_hands(kp, ff, cfg)
+    return [(cls, hand_crop(gray, h, ff.fh, cfg))
+            for cls, (_, h) in zip(hand_classes(hands, lab, ff.fh, pair_dist), hands, strict=True)
+            if cls is not None]
 
 
 def parse_map(text: str | None) -> dict[str, str]:

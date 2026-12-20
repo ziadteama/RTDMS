@@ -15,7 +15,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import texting_convert_dmd as dmd  # noqa: E402
-from texting_build_dataset import balance, is_val, parse_map, spread, wanted  # noqa: E402
+from texting_build_dataset import (  # noqa: E402
+    balance,
+    hand_classes,
+    is_val,
+    parse_map,
+    side_hands,
+    spread,
+    wanted,
+)
 from texting_common import load_timeline, source_of, subject_of  # noqa: E402
 from texting_test_crops import metrics  # noqa: E402
 from texting_train import merge  # noqa: E402
@@ -187,3 +195,28 @@ def test_crop_metrics():
     assert (m["tp"], m["fn"], m["fp"], m["tn"]) == (1, 1, 1, 1)
     assert m["precision"] == 0.5 and m["recall"] == 0.5 and m["accuracy"] == 0.5
     assert metrics([], 0.5)["accuracy"] is None
+
+
+def test_hand_classes_uses_the_hand_the_label_names():
+    a, b = np.array([0.0, 0.0]), np.array([100.0, 0.0])  # 2 face heights apart (fh 50)
+    two = [("left", a), ("right", b)]
+    assert hand_classes(two, "texting_right", 50, 0.8) == [None, "phone"]
+    assert hand_classes(two, "texting_left", 50, 0.8) == ["phone", None]
+    assert hand_classes(two, "texting_lap", 50, 0.8) == ["review", "review"]
+    assert hand_classes(two, "neg_radio", 50, 0.8) == ["no_phone", "no_phone"]
+    close = [("left", a), ("right", np.array([20.0, 0.0]))]
+    assert hand_classes(close, "texting_right", 50, 0.8) == ["phone", "phone"]
+    assert hand_classes([("left", a)], "texting_right", 50, 0.8) == ["phone"]
+
+
+def test_side_hands_keeps_the_pose_side():
+    from rtdms_distraction.texting import FaceFrame, TextingConfig
+    cfg = TextingConfig()
+    ff = FaceFrame(chin=np.array([300.0, 200.0]), mouth=np.array([300.0, 180.0]), fh=100.0,
+                   center_x=300.0)
+    kp = np.zeros((17, 3))
+    kp[7] = (250, 300, 0.9)   # left elbow
+    kp[9] = (250, 360, 0.9)   # left wrist, in the zone
+    kp[10] = (900, 900, 0.9)  # right wrist, far outside
+    sides = side_hands(kp, ff, cfg)
+    assert [s for s, _ in sides] == ["left"]

@@ -83,7 +83,7 @@ python scripts/texting_build_dataset.py --images D:/datasets/mendeley --map c0=n
 - The `c0=...` map above is only an example: the real folder names are in each dataset's readme.
 - Add `--subject-regex` when image paths carry a driver id. Without it, every image goes to
   train.
-- Sort `review/`, then look through each folder.
+- Texting labels that name the hand (`texting_right` / `texting_left`) pick the phone hand by pose side, so `review/` gets only unnamed two-hand cases. Sort or delete `review/`, then look through each folder. `no_face.txt` lists images where the face mesh found no face (usually a hand over the face or the head turned away).
 
 **A4. Train on all sources together**
 
