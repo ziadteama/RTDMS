@@ -76,6 +76,7 @@ functions as `live.py`, split by driver within each dataset (70 / 15 / 15), then
 | YawDD, mirror set | to be placed in `data/public/yawdd` | background frames (train drivers) + false-alarm test (held-out drivers) | research use, on request from the authors |
 | SynDD (AIC24 track 3, A1), rear-view only | **downloaded 2026-10-16** (69 drivers, `fetch_syndd.py`) | main source of the ear / mouth crop classifiers, split by driver ([SYNDD_RETRAIN.md](SYNDD_RETRAIN.md)); event-level test | AI City Challenge research licence |
 | 100-Driver | requested | same approach; camera to be confirmed | research licence |
+| Drive&Act (`inner_mirror` NIR, 15 drivers) | videos on D:, **annotations needed** | eating model: primary true-IR mirror-view source (`datasets.driveact`, [EATING_DATASETS.md](EATING_DATASETS.md)) | registration on driveandact.com |
 | DMD (IR streams) | requested | night / IR test (phone call, texting, drinking) | research licence |
 | State Farm, AUC | **not used** | passenger-side view | — |
 | Roboflow DMS_Project v2, ADMS_FINAL_3 v1 | **used** (2026-10-17, detector v2) | detector training (phone / drink / food boxes) | CC BY 4.0 |

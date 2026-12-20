@@ -147,10 +147,31 @@ def test_driver100_folders(tmp_path):
     assert {s.driver for s in st} == {"d100_P012"} and {s.view for s in st} == {"Cam4"}
 
 
+def test_driveact_merges_chunks_and_maps_labels(tmp_path):
+    vid = tmp_path / "inner_mirror" / "vp3" / "run1_2018-05-24-13-44-01.ids_1.mp4"
+    tiny_video(vid, seconds=4, fps=10)
+    head = "participant_id,file_id,annotation_id,frame_start,frame_end,activity,chunk_id\n"
+    fid = "vp3/run1_2018-05-24-13-44-01.ids_1"
+    ann = tmp_path / "activities_3s" / "inner_mirror"
+    ann.mkdir(parents=True)
+    # eating split in two 3 s chunks (merged), repeated in a second split file (deduped)
+    rows = (f"3,{fid},7,0,9,eating,0\n3,{fid},7,10,19,eating,1\n"
+            f"3,{fid},8,20,29,preparing_food,0\n3,{fid},9,30,35,talking_on_phone,0\n")
+    (ann / "midlevel.chunks_90.split_0.train.csv").write_text(head + rows, encoding="utf8")
+    (ann / "midlevel.chunks_90.split_1.val.csv").write_text(head + rows, encoding="utf8")
+    (ann / "unrelated.csv").write_text("a,b\n1,2\n", encoding="utf8")
+    segs = D.driveact(tmp_path / "activities_3s", tmp_path / "inner_mirror")
+    assert [(s.label, s.start_s, s.end_s) for s in segs] == [
+        ("eating", 0.0, 2.0), ("neg_preparing_food", 2.0, 3.0)]
+    assert {s.driver for s in segs} == {"da_3"} and {s.view for s in segs} == {"inner_mirror"}
+
+
 def test_missing_layout_fails_loudly(tmp_path):
     for fn in (D.syndd, D.dmd, D.yawdd):
         with pytest.raises(FileNotFoundError):
             fn(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        D.driveact(tmp_path, tmp_path)
 
 
 def test_ebdd_names_and_clip_frames(tmp_path):
