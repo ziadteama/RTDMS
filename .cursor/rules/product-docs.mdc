@@ -1,0 +1,27 @@
+---
+description: Product Docs are the source of truth for scope, requirements, design and decisions; every PR keeps them current
+alwaysApply: true
+---
+
+# Product Docs (RTDMS / Sahi)
+
+`Product Docs/` is the source of truth for what we build and why. Index: `Product Docs/Product Docs.md`.
+
+## Before work
+- Find the requirement(s) you are implementing in `04 PRD - SRS.md` (FR-/NFR- ids) and their
+  acceptance criteria (AC-). No matching requirement → add one (or raise a CR per `02 SOW and
+  Change Control.md`) before writing code.
+- Check `ADR/ADR Index.md` so you do not re-litigate an accepted decision.
+
+## In every PR
+- Name the FR/NFR, AC/TC and ADR ids the PR touches (the PR template asks for them).
+- Update the docs your change affects **in the same PR**: PRD status and traceability row;
+  `06`–`08` / `openapi/` / `contracts/` for interface or data changes; `09` and evidence for tests;
+  `10` for anything touching data, auth, permissions or retention.
+- A significant decision (stack, interface, data, privacy, scope) gets a new ADR from
+  `ADR/ADR-000 Template.md`; a reversed decision marks the old ADR `superseded`.
+
+## Delegation and verification
+- Briefs to Codex / agy / subagents cite the requirement ids and paste the acceptance criteria
+  (see the `faithful-brief` skill). Verify the result against the AC, not against the brief.
+- A phase is done only when its exit criteria in `03 Roadmap.md` are met with recorded evidence.

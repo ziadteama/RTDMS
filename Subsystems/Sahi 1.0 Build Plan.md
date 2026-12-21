@@ -74,7 +74,7 @@ The existing `app/docs/` (UX flows 1–9, lifecycle, validation D1–D12 and M1�
 
 ## Open decisions
 - **SMS path:** astra proposes cloud-provider SMS, which needs mobile data. The alternative is to keep the phone's own SMS (already built, works with no data) as the main path, with cloud push and cloud SMS second. Claude recommends the phone's own SMS.
-- **SOS countdown:** `app/docs/ux/flow-5-sos.md` says 45 s and the app uses 30 s. Pick one.
+- **SOS countdown:** the app defaults to 45 s (`app/src/state/settings.ts:68`) and so does `app/docs/ux/flow-5-sos.md`. Some notes say 30 s, so pick one and fix the notes.
 
 ## Phases
 Each phase ends with an installable APK and a hardware demo.

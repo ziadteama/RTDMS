@@ -39,6 +39,7 @@ Project 2 (the build phase this repo is for).
     - [[HR Forecast Experiment 2026-11-29]] — **can Garmin HR forecast fatigue 5–15 min ahead?** Pass rules fixed in advance; forecasting, detrended and sequence models
   - [[Face Subsystem]] — EAR/PERCLOS/gaze/head-pose · `models/face/` · **implemented (core)** · live on the Pi via LiteRT, 2026-10-10 ([[Face Subsystem#Running on the Pi|status]])
   - [[Phone Subsystem]] — phone/eating distraction · `models/phone/` · **ONNX wired**
+- [[Product Docs]] — **source of truth (21 Dec)**: BRD, SOW, roadmap, PRD/SRS, UX index, HLD, LLD, API + OpenAPI, ADRs, test plan, security/privacy, deployment
 - [[Sahi 1.0 Build Plan]] — **proposed (21 Dec)**: polished full product app, 5 phases · from [[Sahi 1.0 Astra Consult 2026-12-21]] + `reports/Driver safety companion apps.md`
 - [[Mobile App End-User Scope]] — Sahi is an end-user product (not admin): audience, needs, audit, target tabs, open product questions · **decided**
 - [[Mobile App]] — **Sahi**, the React Native driver app (live view, alerts, crash detection, incident clip) · `app/` · **MVP built** (mock Pi + demo mode; not yet on a phone, Pi endpoints pending)

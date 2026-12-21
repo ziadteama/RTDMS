@@ -1,0 +1,477 @@
+openapi: 3.1.0
+info:
+  title: Sahi cloud SOS service
+  version: 2.0.0-draft.1
+  summary: Planned cloud SOS API v2 (SMS + push to emergency contacts).
+  description: |
+    **status: draft** — planned, not implemented. Replaces `contracts/sos-relay` v1 (WhatsApp, removed).
+    Decisions as of 2026-12-21: SMS to every contact plus push to contacts who have Sahi; trips,
+    biometrics and footage never reach this service; coordinates are deleted 24 h after the
+    emergency; delivery and human acknowledgement are separate states.
+
+    Open (not decided here): whether the phone's own SMS or this service's provider SMS is the
+    primary path (the client may send both; this API reports only what the cloud itself sent);
+    SOS countdown length (client-side, not part of this API).
+
+    Assumptions to confirm: rate limits (carried from v1), OTP flow shape, 30-day retention of
+    coordinate-free emergency rows, SMS provider callbacks.
+  license:
+    name: UNLICENSED
+servers:
+  - url: https://sos.sahi.example/v2
+    description: Placeholder host (assumption — confirm)
+tags:
+  - name: install
+  - name: contacts
+  - name: emergency
+  - name: contact-role
+  - name: ops
+security:
+  - installAuth: []
+paths:
+  /installs:
+    post:
+      tags: [install]
+      operationId: registerInstall
+      summary: Create an anonymous installation
+      description: Returns a per-install secret, shown once. Used as the bearer for `installAuth`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InstallRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InstallResponse' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /installs/me:
+    delete:
+      tags: [install]
+      operationId: deleteInstall
+      summary: Delete this installation and everything linked to it
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Problem' }
+  /contacts:
+    put:
+      tags: [contacts]
+      operationId: replaceContacts
+      summary: Replace the driver's emergency contacts (max 5)
+      description: |
+        Creates invites for new numbers. Each new contact gets one SMS: who added them and how to opt out
+        (reply STOP) and an invite link/code to install Sahi. Existing numbers keep their relationship state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driver_name, contacts]
+              properties:
+                driver_name: { type: string, maxLength: 60 }
+                contacts:
+                  type: array
+                  maxItems: 5
+                  items: { $ref: '#/components/schemas/ContactInput' }
+      responses:
+        '200':
+          description: Current contacts and their states
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contacts]
+                properties:
+                  contacts:
+                    type: array
+                    items: { $ref: '#/components/schemas/Contact' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /contacts/invites/{code}/accept:
+    post:
+      tags: [contacts, contact-role]
+      operationId: acceptInvite
+      summary: Contact accepts an invitation (contact role)
+      description: Requires an OTP-verified identity. Links the contact's identity to the relationship so push can be sent.
+      security:
+        - contactAuth: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invitation' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '410': { description: Invite expired or already used, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+  /identity/otp:
+    post:
+      tags: [contact-role]
+      operationId: requestOtp
+      summary: Send a one-time code by SMS to a phone number
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { $ref: '#/components/schemas/PhoneE164' }
+      responses:
+        '202': { description: Code sent }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /identity/verify:
+    post:
+      tags: [contact-role]
+      operationId: verifyOtp
+      summary: Exchange phone + OTP for a contact identity token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code]
+              properties:
+                phone: { $ref: '#/components/schemas/PhoneE164' }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Verified
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at]
+                properties:
+                  token: { type: string }
+                  expires_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /device-tokens:
+    put:
+      tags: [contacts]
+      operationId: registerDeviceToken
+      summary: Register or refresh this device's FCM token
+      description: Accepts either auth scheme; a driver install and a contact identity may each register tokens.
+      security:
+        - installAuth: []
+        - contactAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fcm_token, platform]
+              properties:
+                fcm_token: { type: string }
+                platform: { type: string, enum: [android] }
+      responses:
+        '204': { description: Stored }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /emergencies:
+    post:
+      tags: [emergency]
+      operationId: createEmergency
+      summary: Raise an emergency (idempotent on client_id)
+      description: |
+        Called when the countdown expires or the driver taps Send now. A repeated `client_id` returns the
+        original record with `200` and never creates new sends. SMS and push are queued as independent jobs.
+        Coordinates are deleted 24 h after creation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmergencyCreate' }
+      responses:
+        '201':
+          description: Accepted and queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Emergency' }
+        '200':
+          description: Duplicate client_id; existing record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Emergency' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /emergencies/{client_id}:
+    get:
+      tags: [emergency]
+      operationId: getEmergency
+      summary: Status per contact — SMS and push delivery plus acknowledgement
+      description: Visible to the owning install, and to a contact with a relationship to it.
+      security:
+        - installAuth: []
+        - contactAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      responses:
+        '200':
+          description: Emergency with per-contact state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Emergency' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /emergencies/{client_id}/cancel:
+    post:
+      tags: [emergency]
+      operationId: cancelEmergency
+      summary: Cancel or retract an emergency
+      description: |
+        Before sends complete: pending jobs are cancelled. After sends: a retraction message ("false alarm,
+        {driver} is OK") is sent to the same contacts by SMS and push. Idempotent.
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, enum: [driver_ok, false_alarm, test] }
+      responses:
+        '200':
+          description: Retracted or cancelled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Emergency' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /emergencies/{client_id}/acknowledgements:
+    post:
+      tags: [contact-role]
+      operationId: acknowledgeEmergency
+      summary: A contact acknowledges (human acted)
+      security:
+        - contactAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [seen, on_my_way, called_driver] }
+      responses:
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Acknowledgement' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /inbox:
+    get:
+      tags: [contact-role]
+      operationId: listInbox
+      summary: Contact's active emergencies (emergency inbox)
+      security:
+        - contactAuth: []
+      responses:
+        '200':
+          description: Emergencies from the last 24 h where this identity is a contact
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [emergencies]
+                properties:
+                  emergencies:
+                    type: array
+                    items: { $ref: '#/components/schemas/Emergency' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /health:
+    get:
+      tags: [ops]
+      operationId: health
+      summary: Liveness and provider status
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version]
+                properties:
+                  status: { type: string, enum: [ok, degraded] }
+                  version: { type: string }
+                  sms_provider: { type: string, enum: [ok, degraded, down] }
+                  push: { type: string, enum: [ok, degraded, down] }
+components:
+  securitySchemes:
+    installAuth:
+      type: http
+      scheme: bearer
+      description: Per-install secret returned once by `POST /installs`, plus header `X-Install-Id`. Replaces the shared API key embedded in the APK (relay v1).
+    contactAuth:
+      type: http
+      scheme: bearer
+      description: Token returned by `POST /identity/verify` after phone OTP.
+  parameters:
+    ClientId:
+      name: client_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  headers:
+    RetryAfter:
+      description: Seconds until the request can be retried.
+      schema: { type: integer }
+  responses:
+    Problem:
+      description: Error (RFC 9457 problem details)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimited:
+      description: Rate limit exceeded (assumed limits — confirm; 5 contacts/install, 5 emergencies/install/hour, 60 req/min/credential)
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    PhoneE164:
+      type: string
+      pattern: '^\+[1-9][0-9]{6,14}$'
+      example: '+201001234567'
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, description: 'URI or short code, e.g. "contacts_limit", "invalid_kind", "rate_limited"' }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+    InstallRequest:
+      type: object
+      required: [app_version]
+      properties:
+        app_version: { type: string }
+        platform: { type: string, enum: [android] }
+        attestation: { type: string, description: 'Optional device attestation token (assumption — abuse control before enabling cloud sends)' }
+    InstallResponse:
+      type: object
+      required: [install_id, secret]
+      properties:
+        install_id: { type: string, format: uuid }
+        secret: { type: string, description: Shown once }
+    ContactInput:
+      type: object
+      required: [name, phone]
+      properties:
+        name: { type: string, maxLength: 60 }
+        phone: { $ref: '#/components/schemas/PhoneE164' }
+    Contact:
+      type: object
+      required: [id, name, phone_last4, status, has_app]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone_last4: { type: string, pattern: '^[0-9]{4}$' }
+        status: { type: string, enum: [invited, accepted, declined, opted_out, invalid] }
+        has_app: { type: boolean, description: True when a verified identity with a device token is linked }
+    Invitation:
+      type: object
+      required: [driver_name, status]
+      properties:
+        driver_name: { type: string }
+        status: { type: string, enum: [accepted, declined] }
+    EmergencyCreate:
+      type: object
+      required: [client_id, kind, t_event]
+      properties:
+        client_id: { type: string, format: uuid, description: Idempotency key }
+        kind: { type: string, enum: [crash, manual, unresponsive] }
+        t_event: { type: integer, format: int64, description: Event time, epoch ms (phone clock) }
+        location:
+          oneOf:
+            - { $ref: '#/components/schemas/Location' }
+            - { type: 'null' }
+        channels:
+          type: array
+          description: Which cloud channels the client wants (assumption — confirm; default both). The phone's own SMS is separate and not reported here.
+          items: { type: string, enum: [sms, push] }
+          uniqueItems: true
+    Location:
+      type: object
+      required: [lat, lon]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+        accuracy_m: { type: number, minimum: 0 }
+        fix_at: { type: integer, format: int64, description: epoch ms }
+    Emergency:
+      type: object
+      required: [client_id, kind, status, created_at, contacts]
+      properties:
+        client_id: { type: string, format: uuid }
+        kind: { type: string, enum: [crash, manual, unresponsive] }
+        status: { type: string, enum: [active, retracted, resolved] }
+        created_at: { type: string, format: date-time }
+        driver_name: { type: string }
+        location:
+          oneOf:
+            - { $ref: '#/components/schemas/Location' }
+            - { type: 'null' }
+          description: Null after the 24 h purge or when unknown
+        coordinates_expire_at: { type: string, format: date-time }
+        contacts:
+          type: array
+          items: { $ref: '#/components/schemas/ContactDelivery' }
+    ContactDelivery:
+      type: object
+      required: [contact_id, phone_last4, sms, push, acknowledged]
+      properties:
+        contact_id: { type: string, format: uuid }
+        phone_last4: { type: string }
+        sms: { $ref: '#/components/schemas/ChannelStatus' }
+        push: { $ref: '#/components/schemas/ChannelStatus' }
+        acknowledged: { type: boolean }
+        acknowledgements:
+          type: array
+          items: { $ref: '#/components/schemas/Acknowledgement' }
+    ChannelStatus:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [not_applicable, queued, sent, delivered, failed, undeliverable]
+          description: '`delivered` only with explicit provider evidence; push never exceeds `sent`.'
+        updated_at: { type: string, format: date-time }
+        error_code: { type: string }
+    Acknowledgement:
+      type: object
+      required: [kind, at]
+      properties:
+        kind: { type: string, enum: [seen, on_my_way, called_driver] }
+        at: { type: string, format: date-time }
