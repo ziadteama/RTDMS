@@ -38,6 +38,7 @@ from texting_common import (  # noqa: E402
     find_videos,
     frames,
     is_texting,
+    label_at,
     load_timeline,
     source_of,
     subject_of,
@@ -54,6 +55,9 @@ def parse_args(argv=None):
     p.add_argument("--grace", type=float, default=1.5)
     p.add_argument("--min-recall", type=float, default=0.85)
     p.add_argument("--max-fa-h", type=float, default=2.0)
+    p.add_argument("--only-subjects", help="comma-separated: score only these subjects' videos")
+    p.add_argument("--stride", type=int, default=1,
+                   help="run on every Nth frame (3 = 10 fps from 30, like the Pi)")
     add_view_args(p)
     return p.parse_args(argv)
 
@@ -76,7 +80,12 @@ def run_models(videos, args, cfg: TextingConfig) -> list[dict]:
         det = TextingDetector(cfg, clf)
         sampler = PoseSampler(est, cfg.pose_dt)
         obs = []
-        for t, gray, face in frames(video, args):
+        tl = load_timeline(video)
+
+        def labelled(t, tl=tl):  # only labelled time is scored: skip the rest undecoded
+            return label_at(tl, t, 0.0) is not None
+
+        for t, gray, face in frames(video, args, keep=labelled):
             kp, ran = sampler.sample(t, gray, face_center(face))
             det.feed(t, gray, face, kp, ran)
             look, p, ran = det.last_obs
@@ -153,6 +162,9 @@ def main(argv=None) -> int:
         cfg = replace(cfg, model=args.model)
     if args.inputs:
         videos = find_videos(args.inputs)
+        if args.only_subjects:
+            only = {s.strip() for s in args.only_subjects.split(",")}
+            videos = [v for v in videos if subject_of(v) in only]
         if not videos:
             print("no labelled videos found")
             return 1
