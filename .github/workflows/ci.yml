@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.f.outputs.app }}
+      relay: ${{ steps.f.outputs.relay }}
+      contracts: ${{ steps.f.outputs.contracts }}
+      pi: ${{ steps.f.outputs.pi }}
+      fusion: ${{ steps.f.outputs.fusion }}
+      physiology: ${{ steps.f.outputs.physiology }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: f
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            app: ['app/**', 'contracts/**']
+            relay: ['relay/**', 'contracts/sos-relay/**']
+            contracts: ['contracts/**', 'pi/**', 'app/src/pi/**']
+            pi: ['pi/**', 'fusion/**', 'contracts/pi-link/**']
+            fusion: ['fusion/**']
+            physiology: ['models/physiology/**']
+
+  app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx eslint .
+      - run: npx jest --ci
+
+  relay:
+    needs: changes
+    if: needs.changes.outputs.relay == 'true'
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: relay } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: relay/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  contracts:
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install jsonschema
+      - run: python3 contracts/pi-link/validate.py
+
+  fusion:
+    needs: changes
+    if: needs.changes.outputs.fusion == 'true'
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: fusion } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -e ".[dev]"
+      - run: pytest
+
+  pi:
+    needs: changes
+    if: needs.changes.outputs.pi == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f pi/compose.yaml run --rm verify
+
+  physiology:
+    needs: changes
+    if: needs.changes.outputs.physiology == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f models/physiology/compose.yaml run --rm verify
