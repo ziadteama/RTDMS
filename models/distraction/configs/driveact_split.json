@@ -1,0 +1,17 @@
+{
+ "da_1": "train",
+ "da_2": "train",
+ "da_3": "train",
+ "da_4": "train",
+ "da_5": "train",
+ "da_6": "train",
+ "da_7": "train",
+ "da_8": "train",
+ "da_9": "train",
+ "da_10": "train",
+ "da_11": "val",
+ "da_12": "val",
+ "da_13": "test",
+ "da_14": "test",
+ "da_15": "test"
+}

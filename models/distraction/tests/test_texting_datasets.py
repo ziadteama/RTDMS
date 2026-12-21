@@ -258,3 +258,32 @@ def test_syndd_labels_and_timelines():
     driver, tl = syn.timelines(segs)[v]
     assert driver == "syndd_1"
     assert [(s["start"], s["label"]) for s in tl] == [(4.0, "texting"), (9.0, "neg_talking")]
+
+
+def test_driveact_texting_labels(tmp_path):
+    import texting_convert_driveact as da
+    from texting_common import segment_timelines, write_sidecars
+
+    from rtdms_distraction.datasets import driveact
+    vid = tmp_path / "inner_mirror" / "inner_mirror" / "vp3" / "run1_x.ids_1.mp4"
+    vid.parent.mkdir(parents=True)
+    w = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+    for _ in range(300):
+        w.write(np.zeros((48, 64, 3), np.uint8))
+    w.release()
+    ann = tmp_path / "ann" / "activities_3s" / "inner_mirror"
+    ann.mkdir(parents=True)
+    (ann / "midlevel.chunks_90.csv").write_text(
+        "participant_id,file_id,annotation_id,frame_start,frame_end,activity,chunk_id\n"
+        "3,vp3/run1_x.ids_1,0,0,89,interacting_with_phone,0\n"
+        "3,vp3/run1_x.ids_1,0,90,179,interacting_with_phone,1\n"
+        "3,vp3/run1_x.ids_1,1,180,239,reading_magazine,0\n"
+        "3,vp3/run1_x.ids_1,2,240,299,fastening_seat_belt,0\n")
+    segs = driveact(tmp_path / "ann", tmp_path / "inner_mirror", labels=da.TEXTING_LABELS)
+    tls = segment_timelines(segs)
+    subject, tl = tls[vid]
+    assert subject == "da_3"
+    assert [(s["start"], s["end"], s["label"]) for s in tl] == [(0.0, 6.0, "texting"),
+                                                                 (6.0, 8.0, "neg_reading")]
+    assert write_sidecars(tls, "driveact", False)[0] == 1
+    assert json.loads(vid.with_suffix(".json").read_text())["source"] == "driveact"

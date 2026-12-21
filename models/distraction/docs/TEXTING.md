@@ -54,6 +54,7 @@ inside the project).
 | Dataset | Use | Get it |
 |---|---|---|
 | **SynDD rear view** (AI City 2024 track 3, A1) | **Closest to our camera: infrared, at the rear-view mirror.** 69 drivers, Text (Right) / Text (Left), phone calls and look-alikes, split in `configs/syndd_split.json`. Rear-view MP4s + CSVs are ~93 GB | `scripts/fetch_syndd.py` (rclone, Google Drive), then `scripts/texting_convert_syndd.py`; AI City research licence |
+| **Drive&Act, inner-mirror view** (KIT / Fraunhofer) | NIR camera at the rear-view mirror, 15 drivers, automated-driving car. `interacting_with_phone` = texting, plus many look-alikes (reading, writing, laptop, display, eating, drinking). Split in `configs/driveact_split.json` | driveandact.com (registration), then `scripts/texting_convert_driveact.py`; research licence |
 | DMD (Vicomtech) | Real car, frame-level `texting_right` / `texting_left` / `phonecall_*` / `safe_drive` labels, 1280x720 RGB. Texting is only in session **s2** (car parked); s1 (real driving) and s3 (reach backseat) give negatives. Since 2026 only RGB is distributed and some participants were removed | dmd.vicomtech.org → Download → **Distraction**; CC BY-NC-ND 4.0 |
 | Novel Driver Distractions Dataset (Mendeley, Ain Shams) | Raspberry Pi NoIR camera with IR LEDs (our kind of camera), 70 drivers, 10 classes | data.mendeley.com/datasets/ykmr99nrsg/2 (check that texting is one of the classes) |
 | 100-Driver | 100 drivers, 5 cars, RGB + near-infrared, 22 classes | 100-driver.github.io |
@@ -84,6 +85,14 @@ python scripts/texting_build_dataset.py D:/rtdms-data/public/syndd --stride 3 --
 - `--stride 3` runs the face mesh at 10 fps (the Pi's rate) and skips unlabelled time, so the
   ~22 h of training video take hours, not a day. Split it across two windows with
   `--only-subjects` if needed.
+
+**A2c. Convert Drive&Act labels** (same reader as the eating work, texting label list; prints
+`$dval` / `$dtest`):
+
+```bash
+python scripts/texting_convert_driveact.py D:/RTDMS_DataSet/iccv_activities_3s D:/RTDMS_DataSet/inner_mirror
+python scripts/texting_build_dataset.py D:/RTDMS_DataSet/inner_mirror --stride 3 --val-subjects $dval --skip-subjects $dtest --out data/texting_hands/driveact
+```
 
 **A3. Build one crop folder per source** (image datasets: look up the class folder names first,
 then map them):

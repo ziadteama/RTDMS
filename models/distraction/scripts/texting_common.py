@@ -81,6 +81,51 @@ def load_timeline(video: Path) -> list[tuple[float, float, str]]:
     return []
 
 
+def segment_timelines(segments, map_label=lambda x: x) -> dict[Path, tuple[str, list[dict]]]:
+    """datasets.Segment list -> {video: (subject, timeline sorted by start)}; empty spans
+    dropped."""
+    by: dict[Path, list[dict]] = {}
+    subj: dict[Path, str] = {}
+    for s in segments:
+        if s.end_s > s.start_s:
+            by.setdefault(s.video, []).append(dict(start=round(s.start_s, 2),
+                                                   end=round(s.end_s, 2),
+                                                   label=map_label(s.label)))
+            subj[s.video] = s.driver
+    return {v: (subj[v], sorted(tl, key=lambda x: x["start"])) for v, tl in by.items()}
+
+
+def write_sidecars(tls: dict[Path, tuple[str, list[dict]]], source: str, dry_run: bool
+                   ) -> tuple[int, int, dict[str, float]]:
+    """Write <video>.json {subject, source, timeline}; a sidecar from another source (record.py)
+    is never overwritten. -> (written, kept, seconds per label)."""
+    secs: dict[str, float] = {}
+    written = kept = 0
+    for video, (subject, tl) in sorted(tls.items()):
+        for seg in tl:
+            secs[seg["label"]] = secs.get(seg["label"], 0.0) + seg["end"] - seg["start"]
+        side = video.with_suffix(".json")
+        if side.is_file():
+            old = json.loads(side.read_text(encoding="utf8"))
+            if old.get("source") not in (None, source):
+                kept += 1
+                continue
+        if not dry_run:
+            side.write_text(json.dumps(dict(subject=subject, source=source, timeline=tl),
+                                       indent=1), encoding="utf8")
+        written += 1
+    return written, kept, secs
+
+
+def print_split(subjects: list[str], split: dict[str, str], names: dict[str, str]) -> None:
+    """PowerShell lines like $sval = "a,b" for each split name -> variable."""
+    for name, var in names.items():
+        print(f'{var} = "{",".join(s for s in subjects if split.get(s) == name)}"')
+    missing = [s for s in subjects if s not in split]
+    if missing:
+        print("not in the split file (go to train):", missing)
+
+
 def _sidecar(video: Path) -> dict:
     meta = video.with_suffix(".json")
     return json.loads(meta.read_text(encoding="utf8")) if meta.is_file() else {}

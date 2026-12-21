@@ -22,13 +22,15 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from rtdms_distraction.datasets import syndd  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from texting_common import print_split, segment_timelines, write_sidecars  # noqa: E402
 
 LABELS = {"phone_in_hand": "texting", "normal": "normal", "phone_right_ear": "phone_call",
           "phone_left_ear": "phone_call", "drinking": "neg_drinking", "eating": "neg_eating"}
@@ -40,17 +42,7 @@ def map_label(label: str) -> str:
 
 def timelines(segments) -> dict[Path, tuple[str, list[dict]]]:
     """video -> (driver, timeline sorted by start)."""
-    out: dict[Path, tuple[str, list[dict]]] = {}
-    by = defaultdict(list)
-    drivers = {}
-    for s in segments:
-        if s.end_s > s.start_s:
-            by[s.video].append(dict(start=round(s.start_s, 2), end=round(s.end_s, 2),
-                                    label=map_label(s.label)))
-            drivers[s.video] = s.driver
-    for v, tl in by.items():
-        out[v] = (drivers[v], sorted(tl, key=lambda x: x["start"]))
-    return out
+    return segment_timelines(segments, map_label)
 
 
 def parse_args(argv=None):
@@ -67,34 +59,16 @@ def main(argv=None) -> int:
     if not tls:
         print(f"no rear-view videos with annotations under {args.root}")
         return 1
-    secs: Counter = Counter()
-    written = kept = 0
-    for video, (driver, tl) in sorted(tls.items()):
-        for seg in tl:
-            secs[seg["label"]] += seg["end"] - seg["start"]
-        side = video.with_suffix(".json")
-        if side.is_file():
-            old = json.loads(side.read_text(encoding="utf8"))
-            if old.get("source") not in (None, "syndd"):
-                kept += 1
-                continue
-        if not args.dry_run:
-            side.write_text(json.dumps(dict(subject=driver, source="syndd", timeline=tl),
-                                       indent=1), encoding="utf8")
-        written += 1
+    written, kept, secs = write_sidecars(tls, "syndd", args.dry_run)
     drivers = sorted({d for d, _ in tls.values()})
     print(f"{len(tls)} rear-view videos, {len(drivers)} drivers; "
           f"{'would write' if args.dry_run else 'wrote'} {written} sidecars"
           + (f", kept {kept} written by something else" if kept else ""))
-    print("minutes per label:", {k: round(v / 60, 1) for k, v in secs.most_common()})
+    print("minutes per label:", {k: round(v / 60, 1) for k, v in
+                                 sorted(secs.items(), key=lambda x: -x[1])})
     split = json.loads(Path(args.split).read_text(encoding="utf8")) if Path(args.split).is_file() \
         else {}
-    for name, var in (("val", "$sval"), ("test", "$stest")):
-        subs = [d for d in drivers if split.get(d) == name]
-        print(f'{var} = "{",".join(subs)}"')
-    missing = [d for d in drivers if d not in split]
-    if missing:
-        print("not in the split file (go to train):", missing)
+    print_split(drivers, split, {"val": "$sval", "test": "$stest"})
     return 0
 
 

@@ -312,14 +312,16 @@ DRIVEACT_COLS = {"participant_id", "file_id", "frame_start", "frame_end", "activ
 
 
 def driveact(ann_root: str | Path, video_root: str | Path, view: str = "inner_mirror",
-             fps: float | None = None, level: str = "midlevel") -> list[Segment]:
+             fps: float | None = None, level: str = "midlevel",
+             labels: dict[str, str] | None = None) -> list[Segment]:
     """Drive&Act: `<level>*.csv` annotation files (columns participant_id, file_id,
     annotation_id, frame_start, frame_end, activity[, chunk_id]) under `ann_root`, videos
     `<file_id>.mp4` under
     `video_root` (the `inner_mirror` NIR view = camera at the rear-view mirror). The same
     annotation appears in several split / 3 s-chunk files; rows are merged per
     (file_id, annotation_id, activity) to the full span. Frames -> seconds with the video's
-    own fps unless `fps` is given. Driver = participant_id (vp1..vp15)."""
+    own fps unless `fps` is given. Driver = participant_id (vp1..vp15). `labels` (normalised
+    activity name -> our label) replaces DRIVEACT_LABELS, e.g. for the texting model."""
     import cv2
 
     ann_root, video_root = Path(ann_root), Path(video_root)
@@ -336,7 +338,7 @@ def driveact(ann_root: str | Path, video_root: str | Path, view: str = "inner_mi
             if not DRIVEACT_COLS <= set(rows.fieldnames or ()):
                 continue
             for r in rows:
-                label = DRIVEACT_LABELS.get(norm(r["activity"]))
+                label = (DRIVEACT_LABELS if labels is None else labels).get(norm(r["activity"]))
                 if label is None:
                     continue
                 s, e = int(float(r["frame_start"])), int(float(r["frame_end"]))
