@@ -10,6 +10,9 @@
         # face mesh drawn on the view
     python scripts/stream.py --drowsiness --hybrid --held --no-detect --mesh
         # + drinking: hand at the mouth + cup (held_live.py). The phone path is unchanged.
+    python scripts/stream.py --drowsiness --hybrid --held --eating --no-detect --mesh
+        # + eating: bites + chewing (eating_live.py, models/eating_v1); drinking and eating are
+        # never reported together (rtdms_distraction.eating.resolve)
 
 Open http://<pi address>:8080 on any computer on the same network: the camera view with the
 detector's boxes and the alert state, plus /status (JSON: fps, per-stage ms, CPU temperature,
@@ -49,6 +52,7 @@ from rtdms_distraction.config import (  # noqa: E402
     load_rules_config,
     resolve_path,
 )
+from rtdms_distraction.eating import resolve as one_of_drinking_eating  # noqa: E402
 from rtdms_distraction.eventlog import EventLog  # noqa: E402
 from rtdms_distraction.pipeline import DistractionPipeline  # noqa: E402
 from rtdms_distraction.viz import render  # noqa: E402
@@ -75,6 +79,9 @@ h+=`<tr><td>action</td><td>${y.action ?? '-'} ${y.p ?? ''}</td></tr>`+
 const g=s.held;if(g){h+=`<tr><td>DRINKING</td>`+
 `<td class="${g.eating_drinking&&g.kind==='drinking'?'alert':''}">${g.eating_drinking&&g.kind==='drinking'?'ALERT':'none'}</td></tr>`+
 `<tr><td>hand at mouth</td><td>${g.near?'yes':'no'}</td></tr>`;}
+const e=s.eating;if(e){h+=`<tr><td>EATING</td>`+
+`<td class="${e.eating?'alert':''}">${e.eating?'ALERT':'none'}</td></tr>`+
+`<tr><td>bites / chewing</td><td>${e.bites} / ${e.chewing?'yes':'no'}</td></tr>`;}
 const d=s.drowsiness;if(d){const c=d.state==='drowsy'?'alert':(d.state==='warning'?'warning':'');
 h+=`<tr><td>DROWSINESS</td><td class="${c}">${d.state.toUpperCase()}</td></tr>`+
 `<tr><td>PERCLOS</td><td>${d.perclos==null?'-':Math.round(d.perclos*100)+'%'}`+
@@ -172,10 +179,16 @@ def pipeline_loop(args, shared: Shared) -> None:
         from held_live import HeldLive
 
         held = HeldLive(resolve_path(args.held_models), pcfg.pose.weights)
+    eating = None
+    if args.eating:
+        from eating_live import EatingLive
+
+        eating = EatingLive(resolve_path(args.eating_models), held, pcfg.pose.weights)
     det_name = "off" if args.no_detect else pcfg.detector.weights
     print(f"[stream] {src.describe()} -> view {pipe.roi.out_w}x{pipe.roi.out_h}; "
           f"detector {det_name}; v2 phone {'on' if hybrid else 'off'}; "
           f"drowsiness {'on' if drowsy else 'off'}; drinking {'on' if held else 'off'}; "
+          f"eating {'on' if eating else 'off'}; "
           f"texting rule {'on' if rcfg.simple.texting else 'off'}; log {log.path}", flush=True)
     n, fps, t0, last_enc = 0, 0.0, time.perf_counter(), 0.0
     try:
@@ -214,22 +227,35 @@ def pipeline_loop(args, shared: Shared) -> None:
                 for a in hy.get("onsets", []):
                     print(f"[event] t={t:.2f} v2 {a} ALERT", flush=True)
             hl = None
+            # Veto drinking / eating if call is latched OR the ear crop already sees a phone
+            # (phone at cheek often tops as "drinking", so waiting for the 2 s call latch is too
+            # late).
+            ear = None if hy is None else hy.get("ear")
+            phone_on = bool(
+                hy is not None and (
+                    hy["call"] or hy["texting"]
+                    or (isinstance(ear, (int, float)) and float(ear) > 0.5)
+                )
+            )
             if held is not None:
                 v = res.view if res.view.ndim == 2 else cv2.cvtColor(res.view, cv2.COLOR_BGR2GRAY)
-                # Veto drinking if call is latched OR the ear crop already sees a phone (phone at
-                # cheek often tops as "drinking", so waiting for the 2 s call latch is too late).
-                ear = None if hy is None else hy.get("ear")
-                phone_on = bool(
-                    hy is not None and (
-                        hy["call"] or hy["texting"]
-                        or (isinstance(ear, (int, float)) and float(ear) > 0.5)
-                    )
-                )
                 hl = held.feed(t, v, res.face.landmarks if res.face is not None else None,
                                res.face.pitch_deg if res.face is not None else None,
                                phone_on)
                 for a in hl["onsets"]:
                     print(f"[event] t={t:.2f} {a} ALERT", flush=True)
+            el = None
+            if eating is not None:
+                v = res.view if res.view.ndim == 2 else cv2.cvtColor(res.view, cv2.COLOR_BGR2GRAY)
+                el = eating.feed(t, v, res.face, phone_on)
+                if hl is not None:  # report drinking OR eating, never both
+                    hl = dict(hl, drinking_raw=hl["eating_drinking"])
+                    drink_on, eat_on = one_of_drinking_eating(hl["eating_drinking"], el)
+                    hl["eating_drinking"], el = drink_on, dict(el, eating=eat_on)
+                    if not drink_on:
+                        hl["kind"] = None
+                if el["onset"] and el["eating"]:
+                    print(f"[event] t={t:.2f} eating ALERT", flush=True)
             if n % 15 == 0:
                 now = time.perf_counter()
                 fps, t0 = 15 / (now - t0), now
@@ -249,7 +275,8 @@ def pipeline_loop(args, shared: Shared) -> None:
                 res.behaviours = {}
                 phone_alert = hy is not None and (hy["call"] or hy["texting"])
                 held_alert = hl is not None and hl["eating_drinking"]
-                res.level = "alert" if phone_alert or held_alert else "none"
+                eat_alert = el is not None and el["eating"]
+                res.level = "alert" if phone_alert or held_alert or eat_alert else "none"
                 status["ms"].pop("detect", None)
             if hy is not None:
                 status["hybrid"] = {k: v for k, v in hy.items() if k not in ("onsets", "ms")}
@@ -257,6 +284,9 @@ def pipeline_loop(args, shared: Shared) -> None:
             if hl is not None:
                 status["held"] = {k: v for k, v in hl.items() if k not in ("onsets", "ms")}
                 status["ms"]["held"] = hl["ms"]
+            if el is not None:
+                status["eating"] = {k: v for k, v in el.items() if k not in ("onset", "ms")}
+                status["ms"]["eating"] = el["ms"]
             jpeg = None
             now = time.perf_counter()
             if shared.viewers and now - last_enc >= 1.0 / args.stream_fps:
@@ -288,6 +318,13 @@ def pipeline_loop(args, shared: Shared) -> None:
                                 f"{'yes' if hl['near'] else 'no'}  object {obj} {hl['seen'] or ''}")
                     if hl["eating_drinking"]:
                         banner = (banner + "  |  " if banner else "") + alert
+                if el is not None:
+                    probs = el["probs"] or {}
+                    info.append(f"EATING: {'ALERT' if el['eating'] else 'none'}  bites "
+                                f"{el['bites']}  chewing {'yes' if el['chewing'] else 'no'}  "
+                                f"food {probs.get('food', '-')} cup {probs.get('cup', '-')}")
+                    if el["eating"]:
+                        banner = (banner + "  |  " if banner else "") + "EATING ALERT"
                 frame = render(res, fps, rcfg.phone_in_hand.holder_zones, debug=args.debug,
                                info=None if args.no_panel else info, banner=banner,
                                panel=not args.no_panel)
@@ -297,6 +334,8 @@ def pipeline_loop(args, shared: Shared) -> None:
                     hybrid.draw(frame)
                 if held is not None:
                     held.draw(frame)
+                if eating is not None:
+                    eating.draw(frame)
                 if frame.shape[1] > args.max_width:
                     s = args.max_width / frame.shape[1]
                     frame = cv2.resize(frame, (args.max_width, round(frame.shape[0] * s)),
@@ -439,6 +478,12 @@ def parse_args(argv=None):
                    help="drinking: hand at the mouth + cup in hand (held_live.py); phone path unchanged")
     p.add_argument("--held-models", default="models/held_v1",
                    help="folder with held_food3.onnx, yolo26n_coco_320.onnx, held_params.json, mouth_fit.json")
+    p.add_argument("--eating", action="store_true",
+                   help="eating: bites at the mouth + chewing (eating_live.py); with --held, "
+                        "drinking and eating are never reported together")
+    p.add_argument("--eating-models", default="models/eating_v1",
+                   help="folder with eat_mouth.onnx, classes.json, eating_params.json "
+                        "(+ mouth_fit.json without --held)")
     p.add_argument("--no-detect", action="store_true",
                    help="do not run the phone / drink / food box detector at all")
     p.add_argument("--mesh", action="store_true", help="draw every face-mesh point on the view")

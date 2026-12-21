@@ -105,7 +105,7 @@ Speed (laptop CPU, NCNN, 4 threads): FP32 28.3 ms, INT8 22.6 ms per frame.
 | v2 action classifier + phone checks, live on the Pi with face mesh | **Done** (2026-11) |
 | Pi 5 bench with every model running (incl. drinking detector) | Open |
 | In-car volunteer recording | Open (`docs/IN_CAR_TEST_PROTOCOL.md`) |
-| Eating | Unsupported |
+| Eating | **Built, not yet trained** (2026-12-21): Drive&Act `inner_mirror` (true NIR, mirror view, 110 eating spans, 15 drivers); separate from drinking, never reported with it. [`eating/README.md`](../models/distraction/eating/README.md), [`EATING_DATASETS.md`](../models/distraction/docs/EATING_DATASETS.md) |
 
 ## Camera failure behaviour (2026-11-22)
 

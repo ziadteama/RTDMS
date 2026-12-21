@@ -59,6 +59,14 @@ the adapter raises an error if they do not match.
 
 ## Plan for the new eating model
 
+> **Built (2026-12-21):** [`eating/README.md`](../eating/README.md) — how it works and the
+> step-by-step run. What changed from the plan below, after the Drive&Act contact sheet showed
+> ~2/3 of "eating" frames are food in the lap: crops come only from hand-at-mouth frames; the
+> temporal part is a bite + chewing rule (tuned on val drivers) instead of a learned head; the
+> mouth model's third class is **cup** so eating and drinking compete, and `eating.resolve`
+> keeps the two from being reported together. The drinking model is unchanged.
+
+
 Pi budget first (`.cursor/rules/pi-performance-pipeline.mdc`). The face mesh and wrists are
 already computed every frame, so the model reuses them and adds one small crop model.
 
