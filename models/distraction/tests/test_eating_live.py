@@ -22,7 +22,7 @@ class FakeModel:
 
 
 def make(probs, monkeypatch, tmp_path):
-    monkeypatch.setattr(eating_live, "EatMouthModel", lambda folder: FakeModel(probs))
+    monkeypatch.setattr(eating_live, "MouthModel", lambda folder: FakeModel(probs))
     held = SimpleNamespace(last_pose=-1.0, kp=None, hand=None, near=False)
     return eating_live.EatingLive(tmp_path, held=held), held
 

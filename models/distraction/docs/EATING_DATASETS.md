@@ -64,7 +64,9 @@ the adapter raises an error if they do not match.
 > ~2/3 of "eating" frames are food in the lap: crops come only from hand-at-mouth frames; the
 > temporal part is a bite + chewing rule (tuned on val drivers) instead of a learned head; the
 > mouth model's third class is **cup** so eating and drinking compete, and `eating.resolve`
-> keeps the two from being reported together. The drinking model is unchanged.
+> keeps the two from being reported together. 2026-12-21 (later): the same model can also
+> serve drinking (P(cup) only, one inference for both), behind a gate: it replaces `held_food3`
+> only if it catches at least as many drinks with no more drinking false alarms on the val drivers.
 
 
 Pi budget first (`.cursor/rules/pi-performance-pipeline.mdc`). The face mesh and wrists are

@@ -12,9 +12,14 @@ every frame (chewing), pose + the 128 px mouth-hand crop every 0.15 s, then BOTH
 Per-sample results are cached in <cache>/<video>.npz (model + video), so --sweep only re-runs
 the rule. Ground truth: Drive&Act mid-level spans (eating, drinking) of the same videos.
 
-Reported: eating events caught, eating false alarms / hour (onsets outside eating spans, over
-non-eating time), drinking events caught raw vs after resolve, and overlap seconds (drinking
-shown during eating spans, eating shown during drinking spans) before vs after resolve.
+Drinking is replayed twice from the same crops: **current** (held_food3, P(cup)+P(food)) and
+**shared** (the shared mouth model, P(cup) only). --sweep first picks the shared cup threshold and
+sets drinking.use_shared in eating_params.json only if shared drinking catches at least as many
+drinking events with no more drinking false alarms than current; then it picks the eating rule.
+
+Reported: eating caught / false alarms per hour; drinking caught / false alarms per hour for
+current, shared and what is shown after resolve; overlap seconds (drinking during eating spans,
+eating during drinking spans).
 """
 
 from __future__ import annotations
@@ -29,9 +34,9 @@ from pathlib import Path
 import _paths  # noqa: F401
 import cv2
 import numpy as np
-from eating_live import EatMouthModel
 from held_live import crop_input, grip_crop, square
 from held_runtime import K, pose_mouth, square_cover
+from mouth_model import MouthModel
 
 from rtdms_distraction import datasets as D
 from rtdms_distraction.config import ChewingConfig, FaceMeshConfig
@@ -62,7 +67,8 @@ def driver_kp(result):
     return kps.data[best].cpu().numpy().astype(np.float64)
 
 
-def trace_video(video: Path, pose, eat: EatMouthModel, drink_net, fit: dict, pose_imgsz: int):
+def trace_video(video: Path, pose, eat: MouthModel, drink_net, fit: dict,
+                pose_imgsz: int):
     cap = cv2.VideoCapture(str(video))
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     every = max(1, round(fps / 10))
@@ -132,14 +138,17 @@ def trace_video(video: Path, pose, eat: EatMouthModel, drink_net, fit: dict, pos
 # --------------------------------------------------------------------------- replay (fast)
 
 
-def replay(tr: dict, params: EatingParams, p_drink: float, chew_cfg: ChewingConfig) -> dict:
-    """Per pose sample: drinking raw, eating, and both after resolve."""
+def replay(tr: dict, params: EatingParams, p_drink: float, chew_cfg: ChewingConfig,
+           p_cup: float = 0.5, use_shared: bool = False) -> dict:
+    """Per pose sample: both drinking variants before resolve (current = held_food3
+    P(cup)+P(food) >= p_drink; shared = shared model P(cup) >= p_cup and > P(food)), eating, and
+    what is shown after resolve with the chosen drinking variant."""
     rule, chew = EatingRule(params), ChewingDetector(chew_cfg)
-    window: deque = deque(maxlen=DRINK_WIN)
-    drink_on = False
+    windows = {"current": deque(maxlen=DRINK_WIN), "shared": deque(maxlen=DRINK_WIN)}
+    on = {"current": False, "shared": False}
     fr, sa = tr["frames"], tr["samples"]
     j = 0
-    out = np.zeros((len(sa), 5))  # t, drink_raw, eat_raw, drink_shown, eat_shown
+    out = np.zeros((len(sa), 6))  # t, current, shared, eat, drink_shown, eat_shown
     for k, (t, near, food, cup, _empty, obj) in enumerate(sa):
         while j < len(fr) and fr[j, 0] <= t:
             tj, jaw, src, lip = fr[j]
@@ -147,18 +156,20 @@ def replay(tr: dict, params: EatingParams, p_drink: float, chew_cfg: ChewingConf
                 chew.update(tj, jaw, "blendshape" if src else "geometric", lip)
             j += 1
         near = bool(near)
-        window.append(near and np.isfinite(obj) and obj >= p_drink)
-        hits = sum(window)
-        if not drink_on and hits >= DRINK_ON:
-            drink_on = True
-        elif drink_on and hits <= DRINK_OFF:
-            drink_on = False
+        windows["current"].append(near and np.isfinite(obj) and obj >= p_drink)
+        windows["shared"].append(near and np.isfinite(cup) and cup >= p_cup and cup > food)
+        for name, w in windows.items():
+            hits = sum(w)
+            if not on[name] and hits >= DRINK_ON:
+                on[name] = True
+            elif on[name] and hits <= DRINK_OFF:
+                on[name] = False
         e = rule.update(t, near, None if np.isnan(food) else food,
                         None if np.isnan(cup) else cup, chew.analyze().chewing)
-        ds, es = resolve(drink_on, e)
-        out[k] = (t, drink_on, e["eating"], ds, es)
-    return dict(t=out[:, 0], drink_raw=out[:, 1] > 0, eat=out[:, 2] > 0,
-                drink=out[:, 3] > 0, eat_shown=out[:, 4] > 0)
+        ds, es = resolve(on["shared" if use_shared else "current"], e)
+        out[k] = (t, on["current"], on["shared"], e["eating"], ds, es)
+    return dict(t=out[:, 0], drink_current=out[:, 1] > 0, drink_shared=out[:, 2] > 0,
+                eat=out[:, 3] > 0, drink=out[:, 4] > 0, eat_shown=out[:, 5] > 0)
 
 
 def merge(spans, gap=3.0):
@@ -184,29 +195,53 @@ def score(rep: dict, gt: dict, duration: float) -> dict:
             m |= (t >= s) & (t <= e)
         return float((dt * (on & m)).sum())
 
+    def false_alarms(spans, on):
+        onsets = t[1:][on[1:] & ~on[:-1]] if len(t) > 1 else np.array([])
+        return sum(not any(s - 2 <= o <= e + GRACE_S for s, e in spans) for o in onsets)
+
     eat_sp, drink_sp = gt["eating"], gt["drinking"]
     on = rep["eat_shown"]
-    onsets = t[1:][on[1:] & ~on[:-1]] if len(t) > 1 else np.array([])
-    fa = sum(not any(s - 2 <= o <= e + GRACE_S for s, e in eat_sp) for o in onsets)
     eat_time = sum(e - s for s, e in eat_sp)
-    return dict(
-        eat_events=len(eat_sp), eat_caught=caught(eat_sp, on), eat_fa=fa,
+    drink_time = sum(e - s for s, e in drink_sp)
+    out = dict(
+        eat_events=len(eat_sp), eat_caught=caught(eat_sp, on), eat_fa=false_alarms(eat_sp, on),
         non_eat_h=max(0.0, duration - eat_time) / 3600,
-        drink_events=len(drink_sp), drink_caught_raw=caught(drink_sp, rep["drink_raw"]),
-        drink_caught=caught(drink_sp, rep["drink"]),
-        drink_during_eating_s_raw=inside(eat_sp, rep["drink_raw"]),
+        drink_events=len(drink_sp), drink_caught=caught(drink_sp, rep["drink"]),
+        drink_fa=false_alarms(drink_sp, rep["drink"]),
+        non_drink_h=max(0.0, duration - drink_time) / 3600,
         drink_during_eating_s=inside(eat_sp, rep["drink"]),
         eat_during_drinking_s=inside(drink_sp, on))
+    for v in ("current", "shared"):  # each drinking model alone, before resolve
+        d = rep[f"drink_{v}"]
+        out[f"drink_caught_{v}"] = caught(drink_sp, d)
+        out[f"drink_fa_{v}"] = false_alarms(drink_sp, d)
+        out[f"drink_during_eating_s_{v}"] = inside(eat_sp, d)
+    return out
 
 
 def total(per_video: dict) -> dict:
     keys = next(iter(per_video.values())).keys()
     s = {k: sum(v[k] for v in per_video.values()) for k in keys}
-    s["eat_recall"] = s["eat_caught"] / s["eat_events"] if s["eat_events"] else None
-    s["eat_fa_per_h"] = s["eat_fa"] / s["non_eat_h"] if s["non_eat_h"] else None
+
+    def ratio(a, b):
+        return s[a] / s[b] if s.get(a) is not None and s.get(b) else None
+
+    s["eat_recall"] = ratio("eat_caught", "eat_events")
+    s["eat_fa_per_h"] = ratio("eat_fa", "non_eat_h")
+    for v in ("", "_current", "_shared"):
+        s[f"drink_recall{v}"] = ratio(f"drink_caught{v}", "drink_events")
+        s[f"drink_fa_per_h{v}"] = ratio(f"drink_fa{v}", "non_drink_h")
     return {k: round(v, 3) if isinstance(v, float) else v for k, v in s.items()}
 
 
+def drinking_gate(cur: dict, sh: dict) -> bool:
+    """Shared drinking replaces held_food3 only if it catches at least as much drinking with no
+    more drinking false alarms (both before resolve)."""
+    return ((sh["drink_recall_shared"] or 0) >= (cur["drink_recall_current"] or 0)
+            and (sh["drink_fa_per_h_shared"] or 0) <= (cur["drink_fa_per_h_current"] or 0))
+
+
+P_CUP_GRID = [0.4, 0.5, 0.6, 0.7, 0.8]
 GRID = dict(p_food=[0.4, 0.5, 0.6, 0.7], margin=[0.1, 0.2, 0.3], min_bites=[2, 3],
             chew_after_s=[4.0, 6.0, 8.0], bite_window_s=[20.0, 30.0])
 
@@ -254,7 +289,7 @@ def main() -> int:
                 from ultralytics import YOLO  # PC only
 
                 pose = YOLO(a.pose)
-                eat = EatMouthModel(a.models)
+                eat = MouthModel(a.models)
                 drink_net = cv2.dnn.readNetFromONNX(str(a.held / "held_food3.onnx"))
                 fit = json.loads((a.held / "mouth_fit.json").read_text())
             print(f"  tracing {v.parent.name}/{v.name}", flush=True)
@@ -268,32 +303,55 @@ def main() -> int:
     gts = {v: {"eating": merge(g["eating"]), "drinking": merge(g["drinking"])}
            for v, g in videos.items()}
 
-    def run(params: EatingParams) -> tuple[dict, dict]:
-        per = {f"{v.parent.name}/{v.stem}": score(replay(traces[v], params, p_drink, chew_cfg),
-                                                   gts[v], traces[v]["duration"])
-               for v in traces}
+    def run(params: EatingParams, p_cup: float, use_shared: bool) -> tuple[dict, dict]:
+        per = {f"{v.parent.name}/{v.stem}": score(
+            replay(traces[v], params, p_drink, chew_cfg, p_cup, use_shared),
+            gts[v], traces[v]["duration"]) for v in traces}
         return total(per), per
 
     pf = a.models / "eating_params.json"
-    params = EatingParams.from_dict(json.loads(pf.read_text()).get("params")
-                                    if pf.is_file() else None)
+    saved = json.loads(pf.read_text()) if pf.is_file() else {}
+    params = EatingParams.from_dict(saved.get("params"))
+    drinking = saved.get("drinking") or {}
+    p_cup, use_shared = float(drinking.get("p_cup", 0.5)), bool(drinking.get("use_shared"))
     if a.sweep:
+        # 1. drinking: the shared model's cup threshold, and whether it may replace held_food3
+        cur = None
+        best = None
+        for pc in P_CUP_GRID:
+            tot, _ = run(params, pc, False)
+            cur = cur or tot
+            fa = tot["drink_fa_per_h_shared"] or 0.0
+            key = (fa <= (cur["drink_fa_per_h_current"] or 0.0),
+                   tot["drink_recall_shared"] or 0.0, -fa)
+            if best is None or key > best[0]:
+                best = (key, pc, tot)
+        _, p_cup, dtot = best
+        use_shared = drinking_gate(cur, dtot)
+        drinking = {"p_cup": p_cup, "use_shared": use_shared, "val": {
+            k: dtot[k] for k in ("drink_events", "drink_recall_current", "drink_fa_per_h_current",
+                                 "drink_recall_shared", "drink_fa_per_h_shared")}}
+        print(f"drinking: shared model p_cup {p_cup} -> "
+              f"{'REPLACES' if use_shared else 'does not replace'} held_food3", drinking["val"])
+        # 2. eating rule, with the drinking variant chosen above
         best = None
         for combo in itertools.product(*GRID.values()):
             p = EatingParams(**{**params.__dict__, **dict(zip(GRID, combo, strict=True))})
-            tot, _ = run(p)
+            tot, _ = run(p, p_cup, use_shared)
             fa = tot["eat_fa_per_h"] or 0.0
             key = (fa <= a.max_fa, tot["eat_recall"] or 0.0, -fa)
             if best is None or key > best[0]:
                 best = (key, p, tot)
         _, params, tot = best
         chosen = (f"Drive&Act {a.split} drivers {sorted(split.get(a.split, []))}, "
-                  f"max {a.max_fa} FA/h")
-        pf.write_text(json.dumps({"params": params.__dict__, "chosen_on": chosen,
-                                  "result": tot}, indent=1))
+                  f"max {a.max_fa} eating FA/h")
+        pf.write_text(json.dumps({"params": params.__dict__, "drinking": drinking,
+                                  "chosen_on": chosen, "result": tot}, indent=1))
         print(f"chosen -> {pf}: {params.__dict__}")
-    tot, per = run(params)
-    report = {"split": a.split, "params": params.__dict__, "total": tot, "per_video": per}
+    tot, per = run(params, p_cup, use_shared)
+    report = {"split": a.split, "params": params.__dict__,
+              "drinking": {"p_cup": p_cup, "use_shared": use_shared},
+              "total": tot, "per_video": per}
     out = a.out or a.cache / f"report_{a.split}.json"
     out.write_text(json.dumps(report, indent=1))
     print(json.dumps(tot, indent=1))

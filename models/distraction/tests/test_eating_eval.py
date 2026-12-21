@@ -37,11 +37,25 @@ def test_eating_caught_and_drinking_overlap_removed():
     gt = {"eating": [[9.0, 25.0]], "drinking": [[79.0, 82.0]]}
     rep, s = run(tr, gt)
     assert s["eat_caught"] == 1 and s["eat_fa"] == 0
-    assert s["drink_caught_raw"] == 1 and s["drink_caught"] == 1  # drinking kept
-    assert s["drink_during_eating_s_raw"] > 0  # the old model fires on food ...
+    assert s["drink_caught_current"] == 1 and s["drink_caught"] == 1  # drinking kept
+    assert s["drink_during_eating_s_current"] > 0  # the old model fires on food ...
+    assert s["drink_fa_current"] >= 1  # ... which is a drinking false alarm
     assert s["drink_during_eating_s"] == 0  # ... resolve removes it, first bite included
     assert not (rep["drink"] & rep["eat_shown"]).any()  # never both at once
     assert s["eat_during_drinking_s"] == 0
+
+
+def test_shared_drinking_ignores_food_and_passes_the_gate():
+    tr = trace([(10, "food"), (16, "food"), (22, "food"), (80, "cup")])
+    gt = {"eating": [[9.0, 25.0]], "drinking": [[79.0, 82.0]]}
+    rep = E.replay(tr, EatingParams(), 0.5, ChewingConfig(), p_cup=0.5, use_shared=True)
+    s = E.score(rep, gt, tr["duration"])
+    assert s["drink_caught_shared"] == 1 and s["drink_fa_shared"] == 0
+    assert s["drink_during_eating_s_shared"] == 0  # no overlap even before resolve
+    tot = E.total({"v": s})
+    assert E.drinking_gate(tot, tot)
+    worse = dict(tot, drink_recall_shared=0.0)
+    assert not E.drinking_gate(tot, worse)
 
 
 def test_eating_outside_labels_is_a_false_alarm():

@@ -4,7 +4,8 @@ Separate from drinking (held_live.py, unchanged). Per pose sample:
 - hand at the mouth: the SAME geometry and 128 px crop as the drinking check (held_live.grip_crop
   + held_runtime.square_cover). With --held running, its wrists and crop are reused (no second
   pose model); without it, this module runs its own pose at the same rate;
-- eat_mouth.onnx on that crop: food / cup / empty;
+- the shared mouth model (mouth_model.py, eat_mouth.onnx) on that crop: food / cup / empty. When
+  the drinking check runs in shared mode it has already run it on this sample: reused, not rerun;
 - chewing from the face mesh every frame (rules.ChewingDetector);
 - rtdms_distraction.eating.EatingRule turns bites + chewing into an episode, and
   eating.resolve keeps it from being reported together with drinking.
@@ -20,34 +21,21 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from held_live import POSE_DT, crop_input, grip_crop
+from held_live import POSE_DT, grip_crop
 from held_runtime import K, pose_mouth, square_cover
+from mouth_model import MouthModel
 
 from rtdms_distraction.config import ChewingConfig, PoseConfig
 from rtdms_distraction.eating import EatingParams, EatingRule
 from rtdms_distraction.rules import ChewingDetector
 
-CLASSES = ("food", "cup", "empty")
-
-
-class EatMouthModel:
-    def __init__(self, folder: Path):
-        folder = Path(folder)
-        self.net = cv2.dnn.readNetFromONNX(str(folder / "eat_mouth.onnx"))
-        names = json.loads((folder / "classes.json").read_text())["names"]
-        self.index = {n: names.index(n) for n in CLASSES}
-
-    def __call__(self, crop128: np.ndarray) -> dict[str, float]:
-        self.net.setInput(crop_input(crop128))
-        p = self.net.forward().reshape(-1)
-        return {n: float(p[i]) for n, i in self.index.items()}
-
 
 class EatingLive:
     def __init__(self, folder: Path, held=None,
-                 pose_weights: str = "models/yolo26n_pose_320_ncnn_model"):
+                 pose_weights: str = "models/yolo26n_pose_320_ncnn_model", model=None):
         folder = Path(folder)
-        self.model = EatMouthModel(folder)
+        # one MouthModel object for both checks when drinking runs in shared mode
+        self.model = model or getattr(held, "shared", None) or MouthModel(folder)
         pf = folder / "eating_params.json"
         params = json.loads(pf.read_text()).get("params") if pf.is_file() else None
         self.rule = EatingRule(EatingParams.from_dict(params))
@@ -107,7 +95,12 @@ class EatingLive:
                                                  face.landmarks if face is not None else None)
         t0 = time.perf_counter()
         self.last_sample = t
-        self.probs = self.model(square_cover(gray, *self.hand)) if near and self.hand else None
+        if near and self.hand and self.held is not None and \
+                getattr(self.held, "probs", None) is not None:
+            self.probs = self.held.probs  # shared mode: drinking already ran the model
+        else:
+            self.probs = self.model(square_cover(gray, *self.hand)) if near and self.hand \
+                else None
         p = self.probs or {}
         chewing = self.chew.analyze().chewing
         out = self.rule.update(t, near, p.get("food"), p.get("cup"), chewing, phone_on)

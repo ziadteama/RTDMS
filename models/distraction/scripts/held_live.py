@@ -10,6 +10,12 @@ Hand at the mouth + something in the hand -> DRINKING (IR product; eating not re
 - ON when >= 3 of the last 5 samples have an object (threshold from held_params.json p); OFF at
   <= 1 of 5. Phone veto while call/texting is on OR the ear crop already sees a phone (> 0.5).
 
+Shared mode (`shared=` a mouth_model.MouthModel, stream.py chooses it from
+models/eating_v1/eating_params.json "drinking"): the shared food / cup / empty model replaces
+held_food3.onnx, the object score is P(cup) only (food no longer counts as drinking), and the
+sample's probabilities stay in `self.probs` so eating_live.py reuses them (one inference per
+sample for both). Same geometry, window and veto. Without `shared` nothing changes.
+
 OpenCV DNN for the ONNX cup model (the Pi has no onnxruntime).
 """
 
@@ -78,14 +84,20 @@ def square(gray: np.ndarray, center, side: float, size: int) -> np.ndarray:
 
 
 class HeldLive:
-    def __init__(self, folder: Path, pose_weights: str = "models/yolo26n_pose_320_ncnn_model"):
+    def __init__(self, folder: Path, pose_weights: str = "models/yolo26n_pose_320_ncnn_model",
+                 shared=None, p_cup: float | None = None):
         folder = Path(folder)
         sel = json.loads((folder / "held_params.json").read_text())
         self.fit = json.loads((folder / "mouth_fit.json").read_text())
-        self.model = cv2.dnn.readNetFromONNX(str(folder / "held_food3.onnx"))
+        self.shared = shared
+        self.model = None if shared is not None else \
+            cv2.dnn.readNetFromONNX(str(folder / "held_food3.onnx"))
         self.phone_veto = bool(sel.get("phone_veto", True))
         # IR product params live in held_params.json; do not keep the SynDD 0.95 hardcoded.
         self.p_object = float((sel.get("params") or {}).get("p", P_OBJECT_DEFAULT))
+        if shared is not None and p_cup is not None:
+            self.p_object = float(p_cup)
+        self.probs: dict[str, float] | None = None  # shared mode: this sample's food/cup/empty
         # One pose thread: the camera already runs face mesh + phone classifiers.
         self.pose = PoseEstimator(PoseConfig(weights=pose_weights, num_threads=1))
         self.kp = None
@@ -136,7 +148,15 @@ class HeldLive:
             self.hand = crop
         near = near and not (self.phone_veto and phone_on)
         obj, has, seen = None, False, None
-        if near:
+        self.probs = None
+        if near and self.shared is not None:
+            self.probs = self.shared(square_cover(gray, *self.hand))
+            # Shared model: a cup only; food is eating's (eating_live reuses self.probs).
+            has = self.probs["cup"] >= self.p_object and self.probs["cup"] > self.probs["food"]
+            obj = round(self.probs["cup"], 2)
+            if has:
+                seen = "drink"
+        elif near:
             p_cup, p_food = self._classify(gray)
             # Cup + food mass = "something in hand"; IR product alert is drinking only.
             has = (p_cup + p_food) >= self.p_object

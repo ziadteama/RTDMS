@@ -15,6 +15,11 @@ Classes: eating -> food, drinking -> cup, neg_* (hand on head, yawning, preparin
 empty. Split by driver with eating/split.json (Drive&Act ids); other datasets' drivers go to
 train unless listed there.
 
+--extra-crops <folder> adds an existing drinking crop set (train|val / cup_bottle|empty_hand|food,
+e.g. the held-object corpus the current drinking model was trained on) as cup / empty, keeping
+its own train / val split; its food crops are skipped (mostly no visible food, HELD_OBJECT.md).
+This gives the shared model the drinking model's cup data, so it can match it on drinking.
+
 Writes <out>/{train,val,test}/{food,cup,empty}/*.jpg and <out>/crops.csv.
 """
 
@@ -23,6 +28,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import shutil
 from collections import Counter
 from pathlib import Path
 
@@ -33,6 +39,7 @@ from held_live import grip_crop
 from held_runtime import K, pose_mouth, square_cover
 
 CLASS_OF = {"eating": "food", "drinking": "cup"}
+EXTRA_OF = {"cup_bottle": "cup", "empty_hand": "empty"}  # held-object corpus folders
 
 
 def class_of(label: str) -> str | None:
@@ -73,7 +80,9 @@ def crop_for(gray: np.ndarray, kp: np.ndarray | None, fit: dict):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("datasets", nargs="+", type=Path, help="folders with manifest.csv + images/all")
+    ap.add_argument("datasets", nargs="*", type=Path, help="folders with manifest.csv + images/all")
+    ap.add_argument("--extra-crops", type=Path, action="append", default=[],
+                    help="existing crop set: train|val/cup_bottle|empty_hand/*.jpg")
     ap.add_argument("--out", type=Path, default=Path("D:/rtdms-data/eating/crops"))
     ap.add_argument("--pose", default="yolo26n-pose.pt", help="Ultralytics pose weights")
     ap.add_argument("--k", type=float, default=K, help="hand-mouth gate, face heights")
@@ -110,6 +119,21 @@ def main() -> int:
             counts[(sp, cls)] += 1
             if i % 200 == 0:
                 print(f"  {i}/{len(items)}", flush=True)
+    for ex in a.extra_crops:
+        n = Counter()
+        for sp in ("train", "val"):
+            for folder, cls in EXTRA_OF.items():
+                for f in sorted((ex / sp / folder).glob("*.jpg")):
+                    dest = a.out / sp / cls / f"extra_{ex.name}_{f.name}"
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(f, dest)
+                    rows.append({"file": dest.name, "split": sp, "class": cls, "driver": "",
+                                 "label": folder, "d": "", "source": f"extra:{ex}"})
+                    counts[(sp, cls)] += 1
+                    n[(sp, cls)] += 1
+        if not n:
+            raise SystemExit(f"--extra-crops {ex}: no train|val/cup_bottle|empty_hand/*.jpg")
+        print(f"{ex}: {dict(n)}")
     a.out.mkdir(parents=True, exist_ok=True)
     with open(a.out / "crops.csv", "w", newline="", encoding="utf8") as fh:
         w = csv.DictWriter(fh, fieldnames=["file", "split", "class", "driver", "label", "d",

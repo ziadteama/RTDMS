@@ -174,21 +174,39 @@ def pipeline_loop(args, shared: Shared) -> None:
         from hybrid import Hybrid
 
         hybrid = Hybrid(resolve_path(args.hybrid_models))
+    # Drinking model: "current" = held_food3 (food counts as an object); "shared" = the eating
+    # folder's food / cup / empty model, P(cup) only, one inference shared with eating. "auto"
+    # takes shared only where eating/eval_events.py --sweep found it at least as good
+    # (eating_params.json drinking.use_shared).
+    mouth, shared_cfg, drink_model = None, {}, "current"
+    if args.eating or args.drink_model == "shared":
+        from mouth_model import MouthModel, shared_drinking
+
+        shared_cfg = shared_drinking(resolve_path(args.eating_models))
+        if args.drink_model == "shared" or (args.drink_model == "auto"
+                                            and shared_cfg.get("use_shared")):
+            drink_model = "shared"
+        if args.eating or drink_model == "shared":
+            mouth = MouthModel(resolve_path(args.eating_models))
     held = None
     if args.held:
         from held_live import HeldLive
 
-        held = HeldLive(resolve_path(args.held_models), pcfg.pose.weights)
+        held = HeldLive(resolve_path(args.held_models), pcfg.pose.weights,
+                        shared=mouth if drink_model == "shared" else None,
+                        p_cup=shared_cfg.get("p_cup"))
     eating = None
     if args.eating:
         from eating_live import EatingLive
 
-        eating = EatingLive(resolve_path(args.eating_models), held, pcfg.pose.weights)
+        eating = EatingLive(resolve_path(args.eating_models), held, pcfg.pose.weights,
+                            model=mouth)
     det_name = "off" if args.no_detect else pcfg.detector.weights
     print(f"[stream] {src.describe()} -> view {pipe.roi.out_w}x{pipe.roi.out_h}; "
           f"detector {det_name}; v2 phone {'on' if hybrid else 'off'}; "
           f"drowsiness {'on' if drowsy else 'off'}; drinking {'on' if held else 'off'}; "
           f"eating {'on' if eating else 'off'}; "
+          f"drinking model {drink_model if held else '-'}; "
           f"texting rule {'on' if rcfg.simple.texting else 'off'}; log {log.path}", flush=True)
     n, fps, t0, last_enc = 0, 0.0, time.perf_counter(), 0.0
     try:
@@ -484,6 +502,10 @@ def parse_args(argv=None):
     p.add_argument("--eating-models", default="models/eating_v1",
                    help="folder with eat_mouth.onnx, classes.json, eating_params.json "
                         "(+ mouth_fit.json without --held)")
+    p.add_argument("--drink-model", choices=["auto", "current", "shared"], default="auto",
+                   help="drinking classifier: current = held_food3; shared = the eating "
+                        "folder's food/cup/empty model (cup only, one inference for both); auto "
+                        "= shared only if eating_params.json says it passed the val check")
     p.add_argument("--no-detect", action="store_true",
                    help="do not run the phone / drink / food box detector at all")
     p.add_argument("--mesh", action="store_true", help="draw every face-mesh point on the view")
