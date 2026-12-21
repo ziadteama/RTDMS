@@ -312,9 +312,10 @@ DRIVEACT_COLS = {"participant_id", "file_id", "frame_start", "frame_end", "activ
 
 
 def driveact(ann_root: str | Path, video_root: str | Path, view: str = "inner_mirror",
-             fps: float | None = None) -> list[Segment]:
-    """Drive&Act: annotation CSVs (columns participant_id, file_id, annotation_id, frame_start,
-    frame_end, activity[, chunk_id]) anywhere under `ann_root`, videos `<file_id>.mp4` under
+             fps: float | None = None, level: str = "midlevel") -> list[Segment]:
+    """Drive&Act: `<level>*.csv` annotation files (columns participant_id, file_id,
+    annotation_id, frame_start, frame_end, activity[, chunk_id]) under `ann_root`, videos
+    `<file_id>.mp4` under
     `video_root` (the `inner_mirror` NIR view = camera at the rear-view mirror). The same
     annotation appears in several split / 3 s-chunk files; rows are merged per
     (file_id, annotation_id, activity) to the full span. Frames -> seconds with the video's
@@ -329,7 +330,7 @@ def driveact(ann_root: str | Path, video_root: str | Path, view: str = "inner_mi
     if sub is not None:
         ann_root = sub
     spans: dict[tuple[str, str, str, str], list[int]] = {}
-    for f in sorted(ann_root.rglob("*.csv")):
+    for f in sorted(ann_root.rglob(f"{level}*.csv")):
         with f.open(newline="", encoding="utf8") as fh:
             rows = csv.DictReader(fh)
             if not DRIVEACT_COLS <= set(rows.fieldnames or ()):
