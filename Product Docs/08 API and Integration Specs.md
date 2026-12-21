@@ -75,7 +75,7 @@ OpenAPI 3.1: [[openapi/sos-service-v2.yaml]] (`status: draft`). Surface:
 | Emergency | `POST /v2/emergencies` (crash/manual/unresponsive; idempotent `client_id`), `GET /v2/emergencies/{client_id}`, `POST /v2/emergencies/{client_id}/cancel`, `POST /v2/emergencies/{client_id}/acknowledgements` (contact), `GET /v2/inbox` (contact) |
 | Ops | `GET /v2/health` |
 
-Errors use RFC 9457 problem details; `429` with `Retry-After`. Auth schemes: `installAuth` (per-install bearer), `contactAuth` (OTP-verified identity token). Open decisions (not modelled as settled): primary SMS path; countdown length.
+Errors use RFC 9457 problem details; `429` with `Retry-After`. Auth schemes: `installAuth` (per-install bearer), `contactAuth` (OTP-verified identity token). Decided 2026-12-21 (to be modelled in v2): phone SMS is the primary path and cloud SMS + push is second, deduplicated per contact; crash countdown 30 s; push payload is alert-only.
 
 ## 5. Known mismatches (verified 2026-12-21 against the worktree)
 
@@ -86,7 +86,7 @@ Errors use RFC 9457 problem details; `429` with `Retry-After`. Auth schemes: `in
 | MM-3 | Port inconsistency 8080 / 8090 / 8081 | contract + API.md: all on 8080; `rtdms-pi-user.service`: stream 8080, runtime `--port 8090`; `config.py` `incident_port=8081`; `check.sh` probes 8090 `/health` | clients cannot know where `/incidents` lives; on the real Pi incidents are on 8081 (temporary) | merge into one server per contract or amend contract |
 | MM-4 | Poll rate: `app/docs/API.md` says 5 Hz `/status`, `/alert`; contract v1.2 says BLE 1 Hz (HTTP fallback 1 Hz) | API.md table vs CONTRACT.md §Version history 1.2 | wrong expectations for mock-pi/tests | update API.md (or label as legacy) |
 | MM-5 | `unresponsive` SOS kind is not in the relay v1 contract or `relay/src` (`crash`|`manual` only); app type includes it; `incident_request` has no `kind` | `relay/src/domain/validate.ts`; `app/src/services/relay/types.ts` | a relay would reject unresponsive SOS (400) | v2 includes all three; add optional `kind` to `incident_request` (assumption — confirm) |
-| MM-6 | Countdown default | `app/docs/ux/flow-5-sos.md` 45 s; build plan says app uses 30 s; `settings.ts` default 45 (choices 30/45/60); manual SOS 10 s | UX/acceptance ambiguity | decide OD-2 |
+| MM-6 | Countdown default | `app/docs/ux/flow-5-sos.md` 45 s; `settings.ts` default 45 (choices 30/45/60); decided 30 s; manual SOS 10 s | code and flow-5 disagree with the decision | change to 30 s (issue "Set the SOS countdown to 30 seconds"); OD-2 closed |
 | MM-7 | App docs still describe WhatsApp relay | `app/docs/ARCHITECTURE.md` | stale | update on migration |
 | MM-8 | Token provisioning: contract says token generated on Pi and shown in QR; dev open mode in use; Astra consult flags a discrepancy with `Open Items and Next Steps.md` | Astra §4 | pairing not truly enforced on the Pi today | resolve before secure pairing phase |
 | MM-9 | `FrameRing` jpeg is `None` | `Subsystems/Pi Runtime.md`, build plan | incident clips have no real frames | fix `main.py` |

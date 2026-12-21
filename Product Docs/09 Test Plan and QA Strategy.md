@@ -81,7 +81,7 @@ Map to TC ids as `TC-DEV-D<n>` and `TC-MAN-M<n>`.
 | TC-SOS-3 | Offline: no data at crash time | phone's own SMS still goes (if kept as primary — open decision) |
 | TC-SOS-4 | Retry / idempotency: same `client_id` sent twice | one delivery per contact |
 | TC-SOS-5 | Rate limit and abuse: burst of requests, unregistered contact | 429 / reject, no SMS sent |
-| TC-SOS-6 | SOS countdown length (30 s vs 45 s, open decision) | the chosen value equals the UX flow doc and the code |
+| TC-SOS-6 | SOS countdown length (decided 30 s crash, 10 s manual) | the chosen value equals the UX flow doc and the code |
 | TC-SOS-7 | Replay drops, impacts and sunglasses against SOS triggers **before automatic escalation is turned on** | no unintended trigger |
 | TC-LIFE-1 | Two-hour screen-off drive with heartbeat logs on the realme phone | foreground service alive, no gaps |
 | TC-PERF-1 | Dial and timeline prototype: frame time and battery | within D1; battery figure recorded |

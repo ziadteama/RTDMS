@@ -11,7 +11,7 @@ sources: [app/docs/UX.md, app/docs/ux/, app/docs/LIFECYCLE.md, app/docs/lifecycl
 > **Audience:** designers, app developers, delegated agents, testers.
 > **Keep current:** when a flow doc is updated, change its Status here; when a new screen gets a wireframe, move it from §3 to §1. Requirement IDs refer to [04 PRD - SRS](04%20PRD%20-%20SRS.md).
 
-Decisions that made older docs stale (2026-12-21): no WhatsApp; SOS = SMS + cloud push; cloud allowed for SOS/push (older docs say "zero-cloud", "no FCM"); no automatic emergency dialling assumed (OPEN, FR-SOS-7); countdown 30 s vs 45 s OPEN; secure owner-only pairing replaces dev open pairing; Clips live in Trips, Unit in Settings; contact-only mode added.
+Decisions that made older docs stale (2026-12-21): no WhatsApp; SOS = SMS + cloud push; cloud allowed for SOS/push (older docs say "zero-cloud", "no FCM"); no automatic emergency dialling assumed (OPEN, FR-SOS-7); countdown 30 s decided (manual 10 s); secure owner-only pairing replaces dev open pairing; Clips live in Trips, Unit in Settings; contact-only mode added.
 
 ## 1. Existing journey docs
 
@@ -22,7 +22,7 @@ Design foundations: [DESIGN.md](../app/docs/DESIGN.md) (tokens, dark default, se
 | Permissions and OEM background protection | [flow-1](../app/docs/ux/flow-1-permissions.md) | FR-SET-2 | Valid. Add notifications for contact push |
 | Monitoring status (Drive) | [flow-2](../app/docs/ux/flow-2-status.md) | FR-DRV-1, 6 | Valid but to be re-presented (ProtectionDial, ReadinessStrip) |
 | Wrong-alert feedback and "why" | [flow-3-4](../app/docs/ux/flow-3-4-feedback-why.md) | FR-ALT-6 | Valid; not built |
-| **SOS** and two-stage escalation | [flow-5](../app/docs/ux/flow-5-sos.md) | FR-SOS-1..7 | **STALE**: names WhatsApp relay in dispatch, assumes automatic 123 dialling after a motionless stage 2, 45 s default (code uses 30 s). Needs rewrite: SMS + push, delivery rows per contact, retraction, tap-to-call |
+| **SOS** and two-stage escalation | [flow-5](../app/docs/ux/flow-5-sos.md) | FR-SOS-1..7 | **STALE**: names WhatsApp relay in dispatch, assumes automatic 123 dialling after a motionless stage 2, 45 s default (decided: 30 s; the code default is also 45 s until changed). Needs rewrite: SMS + push, delivery rows per contact, retraction, tap-to-call |
 | Calibration warning, score, streaks | [flow-6-7](../app/docs/ux/flow-6-7-calibration-score.md) | FR-TRP-2, FR-UNT-3 | Partly stale: score needs explained deductions, rolling 14 days, disputes (§3) |
 | Clip consent, state matrix, accessibility | [flow-8](../app/docs/ux/flow-8-clip-matrix-a11y.md) | FR-CLP-4, NFR-11 | Valid for consent/a11y; clip library and real footage retrieval not covered |
 | Eye calibration | [flow-9](../app/docs/ux/flow-9-eye-calibration.md) | FR-UNT-3 | Valid (implemented) |
@@ -30,7 +30,7 @@ Design foundations: [DESIGN.md](../app/docs/DESIGN.md) (tokens, dark default, se
 | Install → driving (states 1–8) | [states-setup](../app/docs/lifecycle/states-setup.md) | FR-UNT-1, FR-SET-* | Stale at pairing (State 4: dev/QR token model; needs one-owner pairing window) |
 | Trip end → deletion (states 9–16) | [states-running](../app/docs/lifecycle/states-running.md) | FR-SET-3, FR-UNT-5 | Stale at State 16 (uninstall/deletion must include cloud records) |
 | Hard cases (OEM kill, arming, reboot, deletion) | [hard-cases](../app/docs/lifecycle/hard-cases.md) | NFR-5, FR-SOS-3, FR-SET-7 | Valid core; §4.5.3 "Zero-Cloud Verification" and the no-push assumption in §4.1 stale (FCM now allowed; push can wake an app killed by ColorOS) |
-| Open questions | [open-questions](../app/docs/lifecycle/open-questions.md) | — | Review against OD-1/OD-2 |
+| Open questions | [open-questions](../app/docs/lifecycle/open-questions.md) | — | Review against the closed OD-1/OD-2 decisions ([[ADR-013 SOS by SMS plus push no WhatsApp]]) |
 
 Stale count: **5 docs** confirmed or likely stale (flow-5, LIFECYCLE, hard-cases verified by text search; states-setup and states-running judged stale from the decisions, not re-read in full — assumption, confirm), plus 2 partial (UX.md, flow-6-7).
 

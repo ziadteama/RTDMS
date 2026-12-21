@@ -27,8 +27,14 @@ sources: [Subsystems/Project Log 2026-11.md, Subsystems/Project Log 2026-12.md, 
 | ADR-010 | Single GATT service for all phone characteristics | accepted | 2026-11-21 | [[ADR-010 Single GATT service]] |
 | ADR-011 | Eye calibration runs on the unit's own camera | accepted | 2026-11-24 | [[ADR-011 Calibration on the unit camera]] |
 | ADR-012 | SOS via WhatsApp first (Baileys relay), SMS as backup | superseded | 2026-11-22 | [[ADR-012 WhatsApp SOS via Baileys]] |
-| ADR-013 | SOS by SMS to every contact plus push, no WhatsApp | accepted | 2026-12-21 | [[ADR-013 SOS by SMS plus push no WhatsApp]] |
+| ADR-013 | SOS by SMS to every contact plus push, no WhatsApp; phone SMS primary, cloud second; 30 s countdown (amended) | accepted | 2026-12-21 | [[ADR-013 SOS by SMS plus push no WhatsApp]] |
 | ADR-014 | Cloud hosting allowed for SOS and push; trips, biometrics and footage stay on device | accepted | 2026-12-21 | [[ADR-014 Cloud for SOS push only on-device data]] |
 | ADR-015 | SOS SMS is link-free: plain coordinates, one part | accepted | 2026-11-22 | [[ADR-015 Link-free SOS SMS]] |
+| ADR-016 | Brand identity: logo C "Night Road", tagline "Stay Sahi." | accepted | 2026-12-21 | [[ADR-016 Brand identity logo C Night Road]] |
+| ADR-017 | APK for the driver pilot; Google Play later | accepted | 2026-12-21 | [[ADR-017 APK pilot then Google Play]] |
+| ADR-018 | Cloud SOS service on Cloud Run + Postgres, reusing `relay/` | accepted | 2026-12-21 | [[ADR-018 Cloud Run plus Postgres reusing relay]] |
+| ADR-019 | Push carries the alert only; details fetched after sign-in | accepted | 2026-12-21 | [[ADR-019 Alert-only push]] |
+| ADR-020 | Watch "I'm OK" cancel disabled until authenticated and incident-bound | accepted | 2026-12-21 | [[ADR-020 Watch cancel disabled until authenticated]] |
+| ADR-021 | Heart rate stored on the phone by default, with disclosure and delete | accepted | 2026-12-21 | [[ADR-021 Heart rate stored on the phone by default with disclosure]] |
 
 Backfilled 2026-12-21 from the vault; dates marked "(assumption — confirm)" inside an ADR are inferred. Decision numbers (D1…D35) refer to [[Project Log 2026-11]].

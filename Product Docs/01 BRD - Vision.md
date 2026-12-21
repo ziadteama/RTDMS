@@ -73,6 +73,6 @@ BR-1…BR-12 targets above, plus: driver pilot completes first-drive setup unass
 | Future fleets/OEMs | later |
 
 ## 10. Open decisions
-- Primary SMS path: phone-native SMS (works with no data; Claude's recommendation) vs cloud-provider SMS (astra's proposal).
-- SOS countdown 30 s (app) vs 45 s (`flow-5-sos.md`).
+- Closed 2026-12-21: the phone's own SMS is the primary SOS path, cloud SMS + push second ([[ADR-013 SOS by SMS plus push no WhatsApp]]).
+- SOS countdown: decided 30 s crash / 10 s manual on 2026-12-21; the code default (45 s) and `flow-5-sos.md` are being changed.
 - Who sets up the unit in the car (driver vs installer); QR provisioning ([[Mobile App End-User Scope]] open questions).

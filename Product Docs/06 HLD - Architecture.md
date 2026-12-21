@@ -96,7 +96,7 @@ flowchart TB
 
 ### 2.1 Unit (`pi/`, `models/`, `fusion/`)
 - Pipeline: camera → face mesh / distraction models → `dms_fusion.decide()` → `AlertPolicy` (stable episodes: hold 3 s, per-pattern cooldown, silent while calibrating) → buzzer + BLE `alert`. Fusion owns alert decisions; models emit scores + quality only.
-- `EmergencyMonitor` (fusion/emergency.py) produces `alert.emergency = "unresponsive"` — see [[07 LLD - Data Model]] §6.3.
+- `EmergencyMonitor` (fusion/emergency.py) produces `alert.emergency = "unresponsive"` — see [[07 LLD - Data Model]] §4.3.
 - Services/ports are in §6 (inconsistent today).
 - Pi performance rule: everything runs concurrently; budgets are validated with all models running.
 
@@ -105,16 +105,14 @@ Garmin FR265 is the **proof-of-concept** wearable and wrist vibration, not the p
 
 ### 2.3 Phone app (`app/`)
 - **Transport layer:** BLE (GATT) first; HTTP polling on the Pi's Wi-Fi AP as fallback (1 Hz; BLE online ⇒ no HTTP polls; stale = >3 s without notify). Wi-Fi is joined only for live view / calibration / clip download. `PiTransport` abstraction + demo/mock transports. Detail: `app/src/services/ble-link.ts`, `app/src/pi/linked-transport.ts`.
-- **Monitor / crash detector:** foreground location service + `sahi-native` IMU at 100 Hz; `detectCrash` runs every 500 ms; phone-only, independent of the unit link.
-- **SOS:** `triggerSos(kind)` → incident row + incident-queue write to the unit → full-screen countdown (`/sos`) → `runEmergency` → parallel channels. Today the channels are WhatsApp relay + link-free SMS (code not yet migrated); planned: phone SMS + cloud (SMS + push). 
+- **Monitor / crash detector:** foreground location service + `sahi-native` IMU at 100 Hz; `detectCrash` runs every 500 ms (a valid crash can take over 8 s to confirm; astra C4); phone-only, independent of the unit link.
+- **SOS:** `triggerSos(kind)` → incident row + incident-queue write to the unit → full-screen countdown (`/sos`) → `runEmergency` → parallel channels. Today the channels are WhatsApp relay + link-free SMS (code not yet migrated); planned: phone SMS (primary) + cloud (SMS + push, second), one coordinated send per contact. Known defects C1–C2 (countdown tied to a mounted screen; composer launch counted as success) are listed in [[04 PRD - SRS]] §4. 
 - **Storage:** SQLite (`sahi.db`, KV) and Android Keystore (SecureStore) — [[07 LLD - Data Model]].
 
 ### 2.4 Cloud SOS service *(planned — not built)*
 Per [[Sahi 1.0 Build Plan]] and [[Sahi 1.0 Astra Consult 2026-12-21]]: rebuild `relay/` (Node/TS, keep Docker/validation/tests, drop Baileys/WhatsApp) on Cloud Run + managed Postgres + Cloud Tasks queue + Secret Manager; direct FCM HTTP v1 (app adds `expo-notifications`); commercial SMS provider chosen after Egyptian carrier tests; anonymous install auth; phone OTP for contacts who enrol. Emergency records: idempotent ids, separate SMS and push jobs, delivery and acknowledgement as separate states, coordinates deleted after 24 h. API draft: [[openapi/sos-service-v2.yaml]].
 
-**Open decisions (not resolved):**
-- OD-1 SMS primary path: phone-native SMS (works without data; built) vs cloud-provider SMS (needs data). The build plan recommends phone-native first, cloud SMS + push second. This HLD draws both.
-- OD-2 SOS countdown 30 s vs 45 s (see §7 reconciliation).
+**Decided 2026-12-21:** OD-1 closed: the phone's own SMS is primary, cloud SMS + push second, deduplicated per contact ([[ADR-013 SOS by SMS plus push no WhatsApp]]). OD-2 closed: 30 s crash countdown, 10 s manual (code default 45 s until the issue "Set the SOS countdown to 30 seconds" lands). Cloud: Cloud Run + Postgres reusing `relay/` ([[ADR-018 Cloud Run plus Postgres reusing relay]]); push carries the alert only ([[ADR-019 Alert-only push]]).
 
 ## 3. Data flows
 
@@ -147,7 +145,7 @@ sequenceDiagram
   participant D as Driver
   participant CH as Channels
   participant Ct as Contacts
-  M->>S: CrashEvent (armed, >4 g, stopped, still)
+  M->>S: CrashEvent (armed, ≥4 g, stopped, still)
   S->>S: incident row outcome=pending
   S-->>U: incident write (BLE) → keep ring ≥20 s (retry queue)
   S->>D: /sos countdown (full-screen, notification)
@@ -163,7 +161,7 @@ sequenceDiagram
 Crash detection, SMS and the countdown never wait on the unit or the cloud.
 
 ### 3.3 Unresponsive-driver SOS
-Unit: eyes closed ≥ 8 s → alarm at MAX, wait for a response (10 s watch worn, 20 s camera only, 5 s if HR clearly abnormal at good quality) → `alert.emergency="unresponsive"` over BLE → app `startUnresponsiveMonitor` fires `triggerSos('unresponsive')` once per episode unless another SOS is pending → same countdown/dispatch as 3.2. The countdown is the driver's last chance to cancel (also via watch ACK, `watch-ack-cancel.ts`).
+Unit: eyes closed ≥ 8 s → alarm at MAX, wait for a response (10 s watch worn, 20 s camera only, 5 s if HR clearly abnormal at good quality) → `alert.emergency="unresponsive"` over BLE → app `startUnresponsiveMonitor` fires `triggerSos('unresponsive')` once per episode unless another SOS is pending → same countdown/dispatch as 3.2. The countdown is the driver's last chance to cancel, on the phone. Watch "I'm OK" cancel (`watch-ack-cancel.ts`) is disabled until an authenticated wearable identity bound to one incident exists ([[ADR-020 Watch cancel disabled until authenticated]]).
 
 ### 3.4 Clip retrieval
 Phone writes `incident` (BLE) → unit maps `t_crash` onto its ring with the clock offset, saves `clip.avi`, transcodes to `clip.mp4` (`clip_ready`) → phone later joins the unit's Wi-Fi AP (credentials from the QR, bound to that network only — *planned*: Wi-Fi only for video) → `GET /incidents`, `/incidents/<id>/clip.mp4`, `data.jsonl` (bearer token). Footage never leaves phone↔unit.
@@ -187,12 +185,12 @@ Unit generates token `K` once (file `token`, 0600) and Wi-Fi PSK → QR `WIFI:�
 | TB-2 | Phone ↔ unit Wi-Fi AP | MJPEG, clips | WPA2 PSK + bearer token on `/incidents*` |
 | TB-3 | Watch ↔ unit | RR, ACK, watch_alert | BLE bond (Garmin side) |
 | TB-4 | Phone ↔ cloud | SOS payload, contacts | relay v1: bearer key in APK + `X-Install-Id` → v2: install auth + OTP |
-| TB-5 | Cloud ↔ FCM | push payload (name, kind, location) | Google; data minimised |
+| TB-5 | Cloud ↔ FCM | push payload: alert only (emergency id, generic title); name and location fetched after sign-in ([[ADR-019 Alert-only push]]) | Google; data minimised |
 | TB-6 | Cloud ↔ SMS provider | contact number + text | provider; Egypt carrier behaviour untested |
 | TB-7 | Phone → Google Maps | location, user-initiated | link/intent only; Maps gets nothing from our servers |
 | TB-8 | Phone → carrier | SMS text incl. coordinates | carrier sees plain SMS |
 
-Egyptian regulation of automated emergency messages is not a constraint (decision 2026-12-21). Privacy: ≥24 h deletion of coordinates; no trips/biometrics/footage to cloud.
+Egyptian regulation of automated emergency messages is not a constraint (decision 2026-12-21). Privacy: coordinates deleted within a 24 h hard maximum including queues and logs (assumption — confirm); coordinate-free metadata 30 days; no trips/biometrics/footage to cloud.
 
 ## 6. Pi services and ports (reconciled)
 
@@ -210,7 +208,7 @@ Contract and `app/docs/API.md` say everything is on 8080; code default for the `
 |---|---|---|---|
 | SOS channels | `app/docs/ARCHITECTURE.md`: WhatsApp relay + link-free SMS | decision 2026-12-21: no WhatsApp | ARCHITECTURE.md is stale; this HLD supersedes. Update it when `emergency.ts` is migrated |
 | Poll rate | ARCHITECTURE/API: poller 5 Hz HTTP | contract v1.2: BLE 1 Hz, HTTP fallback 1 Hz | contract wins; HTTP 5 Hz applies to mock/legacy only |
-| SOS countdown | `ux/flow-5-sos.md`: 45 s; build plan: "app uses 30 s" | `settings.ts` default 45, choices 30/45/60 | code default is 45; open decision OD-2 |
+| SOS countdown | `ux/flow-5-sos.md` and `settings.ts` default: 45 s | decision 2026-12-21: 30 s (manual 10 s) | 30 s wins; code and flow-5 to be changed (issue "Set the SOS countdown to 30 seconds") |
 | SOS kinds | app/`relay/types.ts`: crash/manual/unresponsive | relay v1 contract & `relay/src`: crash/manual only | v2 includes all three |
 | Report §3.1 architecture | camera/HR sensor MAX30102 wristband, Random Forest fatigue | pivot 2026-11-23: Garmin, HR not a fatigue detector | report text is Project 1 intent; HLD follows the pivot |
 | Phone SMS + 123 dial | older ARCHITECTURE: stage-2 call | `emergency.ts` header: "No phone call / 123 dial" | no auto-dial today |

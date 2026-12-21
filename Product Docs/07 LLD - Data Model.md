@@ -21,7 +21,7 @@ See also [[06 HLD - Architecture]], [[08 API and Integration Specs]].
 |---|---|---|
 | `trips` | `id` PK autoinc, `started_at` INT ms NOT NULL, `ended_at` INT NULL, `demo` INT 0/1, `score` REAL NULL, `summary` TEXT (JSON `TripSummary`) | open trip = `ended_at IS NULL`; closed at last recorded moment on next start |
 | `events` | `id` PK, `trip_id` FK→trips CASCADE, `t` INT ms, `kind` TEXT, `value` TEXT, `detail` TEXT NULL; index `(trip_id,t)` | alert onsets, crash/sos/unresponsive |
-| `hr` | `trip_id` FK, `t`, `bpm` REAL; index `(trip_id,t)` | only if setting `saveTripHeartRate` |
+| `hr` | `trip_id` FK, `t`, `bpm` REAL; index `(trip_id,t)` | when setting `saveTripHeartRate` is on — **on by default** (ADR-021); disclosure and a delete control required |
 | `incidents` | `id` PK, `trip_id` INT NULL, `t` INT, `data` TEXT (JSON) | JSON holds: `kind` crash/manual/unresponsive, `gPeak`, `lat`, `lon`, `piId`, `outcome` pending/cancelled/sent/failed, `checks`, `motion [[t,g]]` ~20 Hz, `clipPath`, `smsSent`, `called` |
 
 `PRAGMA foreign_keys = ON` is executed *after* table creation (assumption — confirm that cascade holds; `deleteTrip` deletes children explicitly anyway). `deleteDemo()` and `wipe()` exist. Note: `incidents` has no per-contact delivery rows today (channel states live in memory in `sos-channels.ts`) — a gap for the planned delivery history.
@@ -33,7 +33,7 @@ See also [[06 HLD - Architecture]], [[08 API and Integration Specs]].
 | `sahi.settings` (zustand persist, version 1) | `Settings` below |
 | `sahi.incident-queue` | `{entries[], sent[]}` retry queue for the unit's `incident` write (states pending→sent/failed, backoff 2→60 s, dedupe by `client_id`) |
 
-`Settings`: `consentedAt`, `onboarded`, `theme` (dark/light/system), `units` (kmh/mph), `baseUrl` (default `http://10.42.0.1:8080`), `demo`, `paused`, `saveTripHeartRate`, `sound`, `volume`, `vibration` (off/light/strong), `crashDetection`, `callTarget`, `emergencyNumber` (3–15 digits, default 123), `sosCountdownSeconds` (30/45/60, **default 45**), `relayUrl?`, `relayKey?` (legacy WhatsApp relay, to be removed), `driverName` (default "Driver"), `eyeCalibration` (`closedRatio, earOpen, earClosed, snr, quality, at, syncedAt`), `bleName`, `bleDeviceId`.
+`Settings`: `consentedAt`, `onboarded`, `theme` (dark/light/system), `units` (kmh/mph), `baseUrl` (default `http://10.42.0.1:8080`), `demo`, `paused`, `saveTripHeartRate`, `sound`, `volume`, `vibration` (off/light/strong), `crashDetection`, `callTarget`, `emergencyNumber` (3–15 digits, default 123), `sosCountdownSeconds` (30/45/60, **default 45 today; decided default is 30 s** — issue "Set the SOS countdown to 30 seconds"; manual SOS is 10 s), `relayUrl?`, `relayKey?` (legacy WhatsApp relay, to be removed), `driverName` (default "Driver"), `eyeCalibration` (`closedRatio, earOpen, earClosed, snr, quality, at, syncedAt`), `bleName`, `bleDeviceId`.
 
 ### 1.3 Secure store (Android Keystore via `expo-secure-store`, `secure.ts`)
 
@@ -149,7 +149,7 @@ Table notes:
 - `contact_relationships`: ≤5 per installation (carried from v1). Phone numbers are personal data — mask in logs (last 4). A contact without the app is SMS-only (`contact_identity_id` NULL); accepting the invite + OTP links an identity and enables push.
 - `delivery_attempts`: SMS rows get statuses from provider callbacks; push rows from FCM send results. "Delivered" only with explicit provider evidence; push `sent` ≠ seen.
 - `acknowledgements`: a human acting (distinct from delivery).
-- Retention: nightly + on-write purge nulls `lat/lon` when `coords_purge_at` (created_at + 24 h) passes; emergency row without coordinates may be kept for up to 30 days to show delivery history (assumption — confirm); rate-limit counters in cache.
+- Retention: coordinates have a **hard maximum of 24 h** from creation, including queued jobs, logs and backups (assumption — confirm). The on-write purge and a frequent sweep (not only a nightly job) null `lat/lon` at `coords_purge_at` (created_at + 24 h); queued send payloads carry no coordinates beyond that point; logs mask them. The coordinate-free emergency row is kept for 30 days to show delivery history (assumption — confirm); rate-limit counters in cache.
 - Rate limits carried from v1 (assumption — confirm): 5 contacts/install, 5 SOS/install/hour, 60 req/min/key.
 
 ## 4. Key algorithms
@@ -159,7 +159,7 @@ Table notes:
 - **Phone** (`app/src/services/alert-policy.ts` `decideAlert`): starts presentation (voice/haptics/notification) only when the `episode` id changes or the pattern escalates (`isEscalation`); identical payloads never restart cadence; repeat voice 8 s for repeating patterns. No model score is compared with a threshold in the app.
 
 ### 4.2 Crash detector (`app/src/crash/detector.ts`, `arm-state.ts`, `stillness.ts`)
-Arm: enabled, not paused, GPS fix ≤10 s, IMU ≤1 s, GPS >20 km/h in the 10 s before impact. Impact: |a| >4 g. Confirm: GPS ≤5 km/h within 5 s and still ≤5 km/h 3 s later, plus IMU stillness (|a|≈1 g ±0.25 g, gyro ≤0.15 rad/s) ≥3 s within 6 s. Optional checks (never required): flipped >60°, Pi face lost, head jerk, HR rise ≥25 bpm/30 s. 60 s refractory; evaluated every 500 ms. No hardware/real-drive validation implied — see replay tests only.
+Arm: enabled, not paused, GPS fix ≤10 s, IMU ≤1 s, GPS >20 km/h in the 10 s before impact. Impact: |a| ≥4 g (code accepts exactly 4 g, `detector.ts:137`). Confirm: GPS ≤5 km/h within 5 s and still ≤5 km/h 3 s later, plus IMU stillness (|a|≈1 g ±0.25 g, gyro ≤0.15 rad/s) ≥3 s within 6 s. Optional checks (never required): flipped >60°, Pi face lost, head jerk, HR rise ≥25 bpm/30 s. 60 s refractory; evaluated every 500 ms. Worst case from impact to confirmation is over 8 s (up to 5 s to stop + 3 s still check + polling), which drives NFR-2's 9 s countdown threshold (astra C4). No hardware/real-drive validation implied — see replay tests only.
 
 ### 4.3 Unresponsive timer (`fusion/src/dms_fusion/emergency.py`)
 `EmergencyMonitor`: NORMAL → WAITING when continuous eye closure ≥ **8 s** (alarm MAX) → EMERGENCY if no response within **10 s** (watch worn) / **20 s** (camera only) / **5 s** (HR <40 or >150 at good quality). Response clears: watch ACK (`ack_age_s ≤ 2.0`, `safety.py`) or eyes open ≥1.5 s; wrist motion and face loss are not responses. Reset while calibrating. Output → `alert.emergency="unresponsive"`; the app (`unresponsive.ts`) fires one SOS per episode unless one is pending.
@@ -173,8 +173,8 @@ Arm: enabled, not paused, GPS fix ≤10 s, IMU ≤1 s, GPS >20 km/h in the 10 s 
 ```mermaid
 stateDiagram-v2
   [*] --> Countdown: triggerSos(kind) / incident row=pending
-  Countdown --> Cancelled: "I'm OK" / watch ACK
-  Countdown --> Dispatching: expiry or Send now (manual 10 s)
+  Countdown --> Cancelled: "I'm OK" on the phone (watch ACK disabled, ADR-020)
+  Countdown --> Dispatching: expiry (crash 30 s) or Send now (manual 10 s)
   Dispatching --> Sent: ≥1 channel evidence
   Dispatching --> Failed: no channel succeeded
   Sent --> Retracted: driver cancels after send (planned retraction message)
@@ -182,7 +182,7 @@ stateDiagram-v2
   Sent --> [*]
   Failed --> [*]
 ```
-Planned (build plan): persist deadlines so the machine survives app kill; per-contact `DeliveryRow` states `queued|sent|delivered|read(WhatsApp, removed)|failed|undeliverable|unknown`, and acknowledgement as a separate flag; retraction message. Today the incident-queue write to the unit is independent and never blocks SMS.
+Planned (build plan; astra C1): persist the incident UUID, deadline and dispatch state atomically so the machine survives app kill and runs in a lifecycle-independent Android component (today the countdown is React state, `sos.tsx:45–52`); per-contact `DeliveryRow` states `queued|sent|delivered|read(WhatsApp, removed)|failed|undeliverable|unknown`, and acknowledgement as a separate flag (a person acting, distinct from delivery; matches the `delivery_attempts` and `acknowledgements` tables and openapi); retraction message. Opening an SMS composer is `unknown`, never `sent` (astra C2). Watch ACK cancel is disabled until authenticated and incident-bound (ADR-020). Today the incident-queue write to the unit is independent and never blocks SMS.
 
 ### 5.2 Pairing
 ```mermaid
