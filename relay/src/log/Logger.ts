@@ -1,37 +1,11 @@
-export interface Logger {
-  info(event: string, fields?: Record<string, string | number | boolean>): void;
-  warn(event: string, fields?: Record<string, string | number | boolean>): void;
-  error(event: string, fields?: Record<string, string | number | boolean>): void;
-}
-
-export function maskPhone(e164: string): string {
-  const digits = e164.replace(/\D/g, "");
-  if (digits.length <= 4) {
-    return `***${digits}`;
-  }
-  return `***${digits.slice(-4)}`;
-}
-
-export function createConsoleLogger(): Logger {
-  function log(level: "INFO" | "WARN" | "ERROR", event: string, fields?: Record<string, string | number | boolean>): void {
-    const entry = {
-      level,
-      event,
-      ts: Date.now(),
-      ...fields,
+const events = new Set(["volatile_storage", "started", "worker_failed", "retention_failed", "startup_failed", "database_error"]);
+export function createConsoleLogger() {
+  // Only fixed event codes cross the logging boundary. Drop all arbitrary fields.
+  function log(level: string) {
+    return (event: string, ...fields: unknown[]) => {
+      const entry = { level, event: events.has(event) ? event : "redacted", ts: Date.now(), redacted: !!fields.length };
+      process.stdout.write(JSON.stringify(entry) + "\n");
     };
-    process.stdout.write(`${JSON.stringify(entry)}\n`);
   }
-
-  return {
-    info(event, fields) {
-      log("INFO", event, fields);
-    },
-    warn(event, fields) {
-      log("WARN", event, fields);
-    },
-    error(event, fields) {
-      log("ERROR", event, fields);
-    },
-  };
+  return { info: log("INFO"), warn: log("WARN"), error: log("ERROR") };
 }

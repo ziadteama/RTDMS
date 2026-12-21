@@ -1,137 +1,69 @@
-# Sahi SOS Relay Server
+# Sahi cloud SOS service v2
 
-A dedicated microservice for relaying crash alerts from the Sahi mobile app to emergency contacts over WhatsApp (via Baileys) with SMS as an independent fallback.
+The app sends native SMS first. This service handles the secondary path, sending provider SMS to emergency contacts and an alert-only push to linked Android devices. It reports cloud delivery and human acknowledgement separately. Both providers are fakes. **No emergency message leaves this process.**
 
-Full specification and protocol rules are documented in [CONTRACT.md](file:///home/teamacs/RTDMS/.claude/worktrees/agent-a889c65bcc8ea92ae/contracts/sos-relay/CONTRACT.md).
+## Local run
 
----
+From `relay/`, set a local `OPS_TOKEN` in `.env` if you want to call retention, then run
 
-## 1. Quick Start & Local Development
-
-### Prerequisites
-- Node.js 22.13+
-- npm
-
-### Installation & Test
-```bash
-cd relay
-npm ci
-npm test              # Run unit tests via vitest
-npm run typecheck     # Validate TypeScript types
-npm run lint          # Run ESLint checks
+```sh
+docker compose up --build
+curl -fsS http://localhost:8080/v2/ready
+curl -sS -X POST http://localhost:8080/v2/installs \
+  -H 'Content-Type: application/json' -d '{"app_version":"2","platform":"android"}'
 ```
 
-### Running Locally in Dry-Run Mode
-Dry-run mode starts the service without attempting real WhatsApp connections or sending messages over the network:
-```bash
-cp .env.example .env
-# Edit .env and ensure:
-# RELAY_DRY_RUN=true
-npm start
-```
+Compose waits for Postgres 17 and persists it in the `db` volume. Startup applies sorted SQL migrations once under an advisory lock. Use `docker compose down` to stop. With dependencies present and Node 22.13+, use `npm start` for a standalone process. Export variables in the shell for standalone runs.
 
----
+| Variable | Default and meaning |
+|---|---|
+| PORT | 8080. Compose publishes 8080 on loopback. |
+| DATABASE_URL | Unset selects volatile MemoryStore and emits a warning. Compose supplies the local Postgres URL. |
+| OPS_TOKEN | Unset disables the retention endpoint. Use a dedicated secret. |
+| SMS_PROVIDER | Only `fake` is supported and is the default. |
+| PUSH_SENDER | Only `fake` is supported and is the default. |
 
-## 2. Running in Docker
+## API
 
-A production-ready multi-stage Dockerfile and Docker Compose configuration are provided:
+Save the 32-byte base64url secret on registration. The store retains only its SHA-256 digest. Send `Authorization: Bearer <install_id>.<secret>`. OTP verification also issues a scoped bearer in the same format. A verified install can use its original credential for contact actions. Contact access requires both a matching recipient snapshot and a current accepted relationship. Errors use `application/problem+json`. A 429 includes `Retry-After` in seconds.
 
-```bash
-cd relay
-cp .env.example .env
-# Set RELAY_API_KEY to a secure random string in .env
-docker compose up -d --build
-docker compose logs -f relay
-```
+All paths below use the `/v2` prefix. All have handlers.
 
-The container runs as non-root user `node`, exposes port `8787` on `127.0.0.1`, and persists data and credentials to `./auth` and `./data`.
-
----
-
-## 3. How to Link the Dedicated WhatsApp Number
-
-> [!IMPORTANT]
-> **Use a dedicated SIM / phone number** exclusively for this relay service. Never link a personal WhatsApp account.
-
-1. Start the relay server (`npm start` or `docker compose up`).
-2. Query health: `curl http://127.0.0.1:8787/v1/health` returns `{"whatsapp": "pairing", "version": "1"}`.
-3. Check the relay terminal logs. A raw QR string is printed when emitted:
-   - To render as an ASCII QR code in your terminal, run:
-     ```bash
-     qrencode -t ANSIUTF8 "<raw-qr-string>"
-     ```
-   - Alternatively, view the QR code in any standard QR generator or terminal tool.
-4. On the dedicated WhatsApp phone:
-   - Open WhatsApp -> **Settings** (or three dots) -> **Linked devices** -> **Link a device**.
-   - Scan the terminal QR code within ~60 seconds before it rotates.
-5. Once scanned, `GET /v1/health` switches to `{"whatsapp": "connected", "version": "1"}`.
-6. The session credentials persist inside the mounted auth directory (`./auth` or `/app/auth`). **Do not delete the auth directory** unless you intentionally want to unlink and re-pair the number.
-
----
-
-## 4. How to Expose Over HTTPS
-
-The relay binds to `127.0.0.1:8787`. HTTPS termination must be handled by an external reverse proxy or tunnel. **Nothing is set up by this repo.** Recommended options:
-
-- **Cloudflare Tunnel (Cloudflared)**: Run `cloudflared tunnel run <tunnel-name>` pointing to `http://127.0.0.1:8787`. Provides DDoS protection, global CDN routing, and free automatic HTTPS without opening inbound firewall ports.
-- **Tailscale Funnel**: Run `tailscale funnel 8787` to route a public Tailscale node DNS name with automatic TLS certificates directly to your relay service on localhost.
-- **VPS with Caddy**: Deploy the container on a VPS with ports 80/443 open. Add a Caddyfile directive `relay.example.com { reverse_proxy 127.0.0.1:8787 }`. Caddy provisions and renews Let's Encrypt TLS certificates automatically.
-
----
-
-## 5. Unofficial Library Ban & ToS Risk
-
-> [!WARNING]
-> This service connects via `@whiskeysockets/baileys` (an unofficial WhatsApp Web reverse-engineered client).
-
-- **User Acceptance**: WhatsApp terms of service strictly prohibit automated and unofficial clients. WhatsApp may ban, flag, or log out the relay account at any moment without notice. This operational risk was explicitly accepted by the user.
-- **SMS Backup**: The mobile app **always** sends an independent direct SMS to emergency contacts when a crash alert fires. SMS requires no mobile data and guarantees alert delivery even if the WhatsApp account is disconnected or banned.
-
----
-
-## 6. Privacy & Security Rules
-
-All privacy constraints defined in [CONTRACT.md](file:///home/teamacs/RTDMS/.claude/worktrees/agent-a889c65bcc8ea92ae/contracts/sos-relay/CONTRACT.md) are strictly enforced:
-
-- **Stored Data**: SQLite stores only install IDs, driver names, registered contact numbers, and opt-out flags.
-- **TTL Limit**: SOS payloads, GPS coordinates, and alert history are **never stored beyond 24 hours** (in-memory or TTL store).
-- **Masked Logs**: Phone numbers are masked in all logs (last 4 digits only, e.g. `***4567`). Message bodies and GPS coordinates are **never logged**.
-- **Opt-in & STOP**: Upon contact registration (`POST /v1/register`), each new contact receives an opt-in message explaining the service. Replying `STOP` immediately marks the contact as `opted_out`.
-- **No Open Relay**: The relay only delivers SOS messages to contacts previously registered for that specific install ID. Arbitrary recipient routing is rejected.
-
----
-
-## 7. API Summary
-
-Refer to [CONTRACT.md](file:///home/teamacs/RTDMS/.claude/worktrees/agent-a889c65bcc8ea92ae/contracts/sos-relay/CONTRACT.md) for full request/response schemas.
-
-| Method | Path | Auth Required | Description |
-|---|---|---|---|
-| `GET` | `/v1/health` | No | Returns WhatsApp transport state (`connected`, `disconnected`, `pairing`) |
-| `POST` | `/v1/register` | Yes | Registers driver and emergency contacts (max 5); sends opt-in message |
-| `DELETE` | `/v1/register` | Yes | Removes the app install ID and its registered contacts |
-| `POST` | `/v1/sos` | Yes | Queues SOS alert for registered contacts; idempotent on `client_id` |
-| `GET` | `/v1/sos/{client_id}` | Yes | Retrieves delivery statuses (`queued`, `sent`, `delivered`, `read`, `failed`) |
-
-Requests require header `X-Install-Id: <uuid>` and `Authorization: Bearer <RELAY_API_KEY>`.
-
----
-
-## 8. Environment Variables
-
-| Variable | Default | Description |
+| Method | Path | Success and access |
 |---|---|---|
-| `RELAY_API_KEY` | *(required)* | Bearer authentication key for API access. |
-| `PORT` | `8787` | Port the HTTP server listens on. |
-| `RELAY_DB_PATH` | `./data/relay.db` | Filepath to SQLite database. |
-| `RELAY_AUTH_DIR` | `./auth` | Filepath to Baileys multi-file authentication session storage. |
-| `RELAY_TZ` | `Africa/Cairo` | Local timezone for alert timestamp formatting. |
-| `RELAY_DRY_RUN` | `false` | When `true`, uses DryRunTransport (no real WhatsApp connection). |
+| POST | /installs | 201 public |
+| DELETE | /installs/me | 204 installation and owned data deleted |
+| PUT | /contacts | 200 driver replaces up to five unique E.164 contacts |
+| POST | /identity/otp | 202 install requests a fake SMS |
+| POST | /identity/verify | 200 install verifies a six-digit code |
+| POST | /contacts/invites/{code}/accept | 200 verified contact |
+| PUT | /device-tokens | 204 install or contact, one Android token per install |
+| POST | /emergencies | 201 queued, 200 existing driver record |
+| GET | /emergencies/{client_id} | 200 owner or linked contact |
+| POST | /emergencies/{client_id}/cancel | 200 owner stops pending sends, status resolved |
+| POST | /emergencies/{client_id}/retract | 200 owner stops pending sends and queues corrections for sent or uncertain channels |
+| POST | /emergencies/{client_id}/acknowledgements | 201 linked contact |
+| GET | /inbox | 200 verified contact, active emergencies under 24 hours old |
+| GET | /health | 200 public liveness |
+| GET | /ready | 200 public storage check, 503 on failure |
+| POST | /internal/retention | 204 with `Authorization: Bearer <OPS_TOKEN>` |
 
----
+Set contacts with `driver_name` and a `contacts` array of `{name, phone}`. Send a UUID `client_id`, `kind` (crash, manual or unresponsive), and epoch milliseconds `t_event`. Optional fields are `location` with lat/lon and `channels` (defaults to sms and push). Reuse the same UUID on retries. An empty channel list or no eligible contacts returns 422. A different owner cannot retrieve a matching UUID. Idempotency lasts for the retained record's lifetime.
 
-## 9. Known Limitations
+## Storage and delivery
 
-1. **Inbound WhatsApp Privacy LIDs**: Contacts whose WhatsApp clients send messages using internal Linked Identity Devices (`@lid`) rather than standard phone JIDs (`@s.whatsapp.net`) cannot have their E.164 phone numbers resolved. Inbound messages from `@lid` are skipped with a masked debug log.
-2. **Receipts Require Recipient Data**: Delivery (`delivered`) and read (`read`) receipts require the recipient's mobile phone to be connected to the internet.
-3. **Session Expiry & Logouts**: WhatsApp Web sessions can expire after prolonged network disconnects or if logged out via the WhatsApp mobile application. If logged out (`401`), the auth directory must be emptied and the number re-paired.
+Postgres stores bounded relationships in installation profiles. Emergency JSONB snapshots contain recipients, independent channel states and acknowledgements. The location has its own nullable column. Each creation transaction inserts the snapshot and unique outbox jobs together. Workers claim one job with SKIP LOCKED and a 60-second lease. The same job ID is the provider idempotency key across up to five attempts with 1/2/4/8 second delays. In-flight delivery is unknown. A successful fake send is sent. Push carries only client_id and a generic title. Contact GET shows only that contact's delivery.
+
+Reads and SMS construction exclude coordinates at 24 hours from server creation. Purges run on startup, emergency submission and the ops endpoint. A background sweep runs every 30 seconds with a one-minute lead for coordinates to avoid overshooting the deadline between polls. Metadata and jobs expire at 30 days. Schedule frequent authenticated retention calls and keep CPU available for the polling worker. Process suspension, outages, database history and backups require infrastructure controls to guarantee physical deletion.
+
+Limits are per process. Signup allows 10/minute per socket IP. Other API calls allow 120/minute per IP and 60/minute per install. Contact updates allow 30/minute per IP and 10/minute per install. New emergencies allow 30/hour per IP and 5/hour per install. OTP requests allow 3/minute per install. Public probes and ops are separate. Confirm trusted proxy handling and shared counters before scaling out.
+
+## Scaffold boundaries and checks
+
+Fakes discard sends in the running server. Tests capture them in memory, including invite and verification codes. Invitations expire after seven days. Codes expire after five minutes or five attempts. Verification binds one phone per install for contact access with a 30-day session. Invite and OTP SMS are synchronous. Real provider integration, callbacks, STOP handling, attestation enforcement, durable invite retries and deployment are pending. Real adapters must deduplicate by job ID across worker restarts.
+
+```sh
+npm run typecheck && npm run lint && npm test
+```
+
+Vitest drives the HTTP listener in process using MemoryStore and fakes. The migration test checks table coverage statically. Run against live Postgres before deployment.

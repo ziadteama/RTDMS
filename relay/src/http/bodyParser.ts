@@ -27,7 +27,6 @@ export async function parseJsonBody(req: IncomingMessage): Promise<BodyParseResu
     req.on("data", (chunk: Buffer) => {
       bytesRead += chunk.length;
       if (bytesRead > MAX_BODY_BYTES) {
-        req.destroy();
         resolve({ ok: false, error: "payload_too_large" });
         return;
       }

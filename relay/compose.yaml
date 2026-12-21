@@ -1,10 +1,28 @@
 services:
-  relay:
+  sos:
     build: .
-    restart: unless-stopped
-    env_file: .env
     ports:
-      - "127.0.0.1:8787:8787"
+      - "127.0.0.1:8080:8080"
+    environment:
+      DATABASE_URL: postgres://sahi:local@postgres:5432/sahi
+      OPS_TOKEN: ${OPS_TOKEN:-}
+      SMS_PROVIDER: fake
+      PUSH_SENDER: fake
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: sahi
+      POSTGRES_PASSWORD: local
+      POSTGRES_DB: sahi
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sahi"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
     volumes:
-      - ./auth:/app/auth
-      - ./data:/app/data
+      - db:/var/lib/postgresql/data
+volumes:
+  db:

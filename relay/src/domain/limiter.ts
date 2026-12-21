@@ -11,6 +11,8 @@ export interface RateLimiter {
 
 export class SlidingWindowLimiter implements RateLimiter {
   private readonly records = new Map<string, number[]>();
+  private nextSweep = 0;
+  private longestWindow = 0;
   private readonly clock: Clock;
 
   constructor(clock: Clock = Date.now) {
@@ -19,6 +21,13 @@ export class SlidingWindowLimiter implements RateLimiter {
 
   check(key: string, limit: number, windowMs: number): LimiterCheckResult {
     const now = this.clock();
+    this.longestWindow = Math.max(windowMs, this.longestWindow);
+    if (now >= this.nextSweep) {
+      for (const [id, times] of this.records) {
+        if (times.at(-1)! <= now - this.longestWindow) this.records.delete(id);
+      }
+      this.nextSweep = now + 60000;
+    }
     const threshold = now - windowMs;
 
     const existing = this.records.get(key) ?? [];

@@ -1,31 +1,20 @@
-import crypto from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { Store } from "../store/Store.ts";
 import { isValidUuid } from "../domain/validate.ts";
 
-export function checkAuth(header: string | undefined, expectedKey: string): boolean {
-  if (!header || !header.startsWith("Bearer ")) {
-    return false;
-  }
-  const token = header.slice("Bearer ".length).trim();
-  const tokenBuf = Buffer.from(token, "utf8");
-  const expectedBuf = Buffer.from(expectedKey, "utf8");
-
-  if (tokenBuf.length !== expectedBuf.length) {
-    crypto.timingSafeEqual(expectedBuf, expectedBuf);
-    return false;
-  }
-
-  return crypto.timingSafeEqual(tokenBuf, expectedBuf);
+export function digest(value: string) {
+  return createHash("sha256").update(value).digest("hex");
 }
 
-export function validateInstallIdHeader(
-  header: string | string[] | undefined,
-): { ok: true; installId: string } | { ok: false; error: string } {
-  if (typeof header !== "string") {
-    return { ok: false, error: "invalid_install_id" };
-  }
-  const trimmed = header.trim();
-  if (!isValidUuid(trimmed)) {
-    return { ok: false, error: "invalid_install_id" };
-  }
-  return { ok: true, installId: trimmed };
+export function matches(secret: string, hash: string) {
+  return timingSafeEqual(Buffer.from(digest(secret)), Buffer.from(hash));
+}
+
+export async function authenticate(store: Store, header = "", now = Date.now()) {
+  const match = /^Bearer ([\da-f-]+)\.([\w-]+)$/i.exec(header);
+  if (!match || !isValidUuid(match[1])) return;
+  const install = await store.install(match[1].toLowerCase());
+  if (matches(match[2]!, install?.hash ?? "0".repeat(64))) return install && { install, contactOnly: false };
+  if (install?.contactHash && matches(match[2]!, install.contactHash) && now < (install.until ?? 0))
+    return { install, contactOnly: true };
 }
