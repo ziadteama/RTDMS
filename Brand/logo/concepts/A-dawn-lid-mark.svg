@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 512 512">
+  <title>Sahi — Dawn Lid mark</title>
+  <g id="symbol" transform="translate(256 256) scale(7.4) translate(-54 -54)" fill="#6EA8FF">
+    <path fill="none" stroke="#6EA8FF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M26 54 C43 34 65 34 82 54 C72 66 64 69 54 69 S36 66 26 54 Z"/>
+    <path d="M43 65 A11 11 0 0 1 65 65 V67 H43 Z"/>
+  </g>
+</svg>
