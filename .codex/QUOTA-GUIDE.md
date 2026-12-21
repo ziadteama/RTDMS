@@ -34,7 +34,7 @@ model_reasoning_effort = "medium"
 model = "gpt-6.3-astra"
 model_reasoning_effort = "medium"
 ```
-Then use `codex -p cheap`, `codex -p dev` or `codex -p safety`. One-off overrides also work: `codex -m gpt-6.3-astra -c model_reasoning_effort="high"`.
+Profiles live in `~/.codex/cheap.config.toml`, `dev.config.toml` and `safety.config.toml` (already set up). Easiest start: `sahi-task SAH-<n>` (picks the profile from `.codex/issues/`), then `sahi-land "<summary>"` from the worktree.
 
 ## 4. Habits that save the most
 1. **Run one task per session.** Start a fresh `codex` for each SAH issue, so old context is not resent.
