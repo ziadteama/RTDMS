@@ -132,3 +132,18 @@ test('trip HR consent defaults on for old installs and persists an opt-out', () 
   expect(stored.state.saveTripHeartRate).toBe(false);
   expect(merge(stored.state, useSettings.getState()).saveTripHeartRate).toBe(false);
 });
+
+test('crash countdown defaults to 30 seconds', () => {
+  expect(DEFAULT_SETTINGS.sosCountdownSeconds).toBe(30);
+});
+
+test.each([[45, 30], [60, 60], [30, 30]])('migrates a v1 countdown of %i to %i once', async (old, expected) => {
+  mockStore.set('sahi.settings', JSON.stringify({ version: 1, state: { sosCountdownSeconds: old } }));
+  await useSettings.persist.rehydrate();
+  expect(useSettings.getState().sosCountdownSeconds).toBe(expected);
+  expect(JSON.parse(mockStore.get('sahi.settings')!).version).toBe(2);
+
+  useSettings.getState().set({ sosCountdownSeconds: 45 });
+  await useSettings.persist.rehydrate();
+  expect(useSettings.getState().sosCountdownSeconds).toBe(45);
+});

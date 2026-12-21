@@ -121,6 +121,7 @@ export function physioAt(t: number): PiPhysio {
   const watch = p.quality !== 'bad';
   return {
     watch_connected: watch,
+    ack_age_s: null,
     hr_bpm: watch ? hr : null,
     rr_ms: watch ? [Math.round(60000 / hr + wobble(t, 15) * 20), Math.round(60000 / hr + wobble(t, 16) * 20)] : [],
     worn: watch,
@@ -137,6 +138,7 @@ export function physioAt(t: number): PiPhysio {
 export function healthAt(t: number, uptimeS: number): PiHealth {
   const s = statusAt(t);
   return {
+    contract: 1,
     cpu_pct: round(61 + wobble(t, 20) * 6, 1),
     temp_c: s.temp_c ?? null,
     throttled: 0,

@@ -14,6 +14,7 @@ export const diagnostics = {
 
   // Unit Health
   'diag.health.system': 'System',
+  'diag.health.contract': 'Contract version',
   'diag.health.cpu': 'CPU',
   'diag.health.temp': 'Temperature',
   'diag.health.throttling': 'Throttling',

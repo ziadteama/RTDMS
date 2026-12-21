@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020';
 
-import { statusAt } from '@/demo/scenario';
+import { healthAt, statusAt } from '@/demo/scenario';
 
 import {
   decodeThrottled,
@@ -123,8 +123,19 @@ describe('other endpoints', () => {
     expect(p!.quality).toBe('good');
   });
 
+  it('reads contract version 1 from the mock Pi health payload', () => {
+    expect(parseHealth(healthAt(0, 3600))?.contract).toBe(1);
+  });
+
+  it('rejects missing and non-integer health contract versions', () => {
+    expect(parseHealth({ cpu_pct: 55 })).toBeNull();
+    expect(parseHealth({ cpu_pct: 55, contract: 1.5 })).toBeNull();
+    expect(parseHealth({ cpu_pct: 55, contract: '1' })).toBeNull();
+  });
+
   it('parses /health; unknown model state is an error, not running', () => {
-    const h = parseHealth({ cpu_pct: 55, throttled: 0x50005, camera: 'ok', models: { face: 'running', phone: 'zzz' } });
+    const h = parseHealth({ contract: 2, cpu_pct: 55, throttled: 0x50005, camera: 'ok', models: { face: 'running', phone: 'zzz' } });
+    expect(h!.contract).toBe(2);
     expect(h!.models).toEqual({ face: 'running', phone: 'error' });
     expect(decodeThrottled(h!.throttled)).toMatchObject({
       underVoltageNow: true,
