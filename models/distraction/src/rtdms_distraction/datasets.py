@@ -290,6 +290,85 @@ def yawdd(root: str | Path) -> list[Segment]:
     return out
 
 
+# --------------------------------------------------------------------------- Drive&Act
+
+# Mid-level activity names (34 in the dataset). Everything not listed -> None (skipped).
+# talking_on_phone is skipped: the ear side is not labelled.
+DRIVEACT_LABELS = {
+    "sittingstill": "normal",
+    "eating": "eating",
+    "drinking": "drinking",
+    "interactingwithphone": "phone_in_hand",
+    # hand + food / bottle, but not at the mouth: hard negatives for an eating model
+    "preparingfood": "neg_preparing_food",
+    "openingbottle": "neg_preparing_food",
+    "closingbottle": "neg_preparing_food",
+    "fetchinganobject": "neg_reaching",
+    "placinganobject": "neg_reaching",
+    "puttingonsunglasses": "neg_hand_on_head",
+    "takingoffsunglasses": "neg_hand_on_head",
+}
+DRIVEACT_COLS = {"participant_id", "file_id", "frame_start", "frame_end", "activity"}
+
+
+def driveact(ann_root: str | Path, video_root: str | Path, view: str = "inner_mirror",
+             fps: float | None = None, level: str = "midlevel") -> list[Segment]:
+    """Drive&Act: `<level>*.csv` annotation files (columns participant_id, file_id,
+    annotation_id, frame_start, frame_end, activity[, chunk_id]) under `ann_root`, videos
+    `<file_id>.mp4` under
+    `video_root` (the `inner_mirror` NIR view = camera at the rear-view mirror). The same
+    annotation appears in several split / 3 s-chunk files; rows are merged per
+    (file_id, annotation_id, activity) to the full span. Frames -> seconds with the video's
+    own fps unless `fps` is given. Driver = participant_id (vp1..vp15)."""
+    import cv2
+
+    ann_root, video_root = Path(ann_root), Path(video_root)
+    # activities_3s/<view>/*.csv: only this view's annotations (other views' frame numbers
+    # need not match our videos)
+    sub = next((d for d in ann_root.rglob("*") if d.is_dir() and norm(d.name) == norm(view)),
+               None)
+    if sub is not None:
+        ann_root = sub
+    spans: dict[tuple[str, str, str, str], list[int]] = {}
+    for f in sorted(ann_root.rglob(f"{level}*.csv")):
+        with f.open(newline="", encoding="utf8") as fh:
+            rows = csv.DictReader(fh)
+            if not DRIVEACT_COLS <= set(rows.fieldnames or ()):
+                continue
+            for r in rows:
+                label = DRIVEACT_LABELS.get(norm(r["activity"]))
+                if label is None:
+                    continue
+                s, e = int(float(r["frame_start"])), int(float(r["frame_end"]))
+                aid = r.get("annotation_id") or f"{s}-{e}"
+                key = (r["participant_id"].strip(), r["file_id"].strip(), aid, label)
+                old = spans.get(key)
+                spans[key] = [min(old[0], s), max(old[1], e)] if old else [s, e]
+    if not spans:
+        raise FileNotFoundError(f"Drive&Act: no annotation CSVs with {sorted(DRIVEACT_COLS)} "
+                                f"under {ann_root}")
+    videos = {norm(v.relative_to(video_root).with_suffix("").as_posix()): v
+              for v in video_root.rglob("*") if v.suffix.lower() in VIDEO_EXT}
+    rates: dict[Path, float] = {}
+    out: list[Segment] = []
+    for (pid, file_id, _, label), (s, e) in sorted(spans.items()):
+        key = norm(file_id)
+        video = videos.get(key) or next((v for k, v in videos.items()
+                                                    if k.endswith(key) or key.endswith(k)), None)
+        if video is None:
+            continue
+        if video not in rates:
+            cap = cv2.VideoCapture(str(video))
+            rates[video] = fps or cap.get(cv2.CAP_PROP_FPS) or 30.0
+            cap.release()
+        r = rates[video]
+        out.append(Segment("driveact", f"da_{norm(pid)}", video, s / r, (e + 1) / r, label, view))
+    if not out:
+        raise FileNotFoundError(f"Drive&Act: annotations found but no file_id matched a video "
+                                f"under {video_root}")
+    return out
+
+
 # --------------------------------------------------------------------------- our recordings
 
 OURS_LABELS = {"talking": "neg_talking", "nod_turn": "normal", "elbow_on_door": "neg_hand_on_head",
@@ -432,4 +511,5 @@ def mdad3_front(root: str | Path, view_token: str = "RGB2", fps: float = 30.0) -
     return out
 
 
-ADAPTERS = {"syndd": syndd, "dmd": dmd, "driver100": driver100, "yawdd": yawdd, "ours": ours}
+ADAPTERS = {"syndd": syndd, "dmd": dmd, "driver100": driver100, "yawdd": yawdd, "ours": ours,
+            "driveact": driveact}

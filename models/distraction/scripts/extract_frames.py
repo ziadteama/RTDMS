@@ -5,6 +5,8 @@
     python scripts/extract_frames.py dmd --src D:/datasets/dmd --stream ir_body
     python scripts/extract_frames.py yawdd --src data/public/yawdd --every 1.0
     python scripts/extract_frames.py driver100 --src D:/datasets/100-Driver --cams Cam4
+    python scripts/extract_frames.py driveact --src D:/rtdms-data/raw/driveact/activities_3s \
+        --videos "D:/Data Sets/inner_mirror" --every 0.2 --labels eating,neg_preparing_food
 
 Writes <root>/<dataset>/images/all/<name>.jpg with provenance in the name
     <dataset>__<driver>__<session>__<label>__<t_ms>.jpg
@@ -66,13 +68,15 @@ def main() -> int:
     p.add_argument("--labels", help="comma list of labels to keep (default all)")
     p.add_argument("--stream", default="ir_body", help="DMD stream")
     p.add_argument("--cams", default="Cam4", help="100-Driver cameras, comma list")
+    p.add_argument("--videos", help="Drive&Act video folder (--src = annotation folder)")
     args = p.parse_args()
 
     cfg = yaml.safe_load((ROOT / "configs" / "data.yaml").read_text(encoding="utf8"))
     out = Path(args.out) if args.out else Path(cfg["root"]) / args.dataset / "images" / "all"
     out.mkdir(parents=True, exist_ok=True)
     kw = {"dmd": {"stream": args.stream},
-          "driver100": {"cams": tuple(args.cams.split(","))}}.get(args.dataset, {})
+          "driver100": {"cams": tuple(args.cams.split(","))},
+          "driveact": {"video_root": args.videos or args.src}}.get(args.dataset, {})
     items = D.ADAPTERS[args.dataset](args.src, **kw)
     keep_labels = set(args.labels.split(",")) if args.labels else None
     if keep_labels:
