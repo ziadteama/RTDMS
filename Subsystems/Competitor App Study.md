@@ -13,6 +13,8 @@ status: research
 researched: 2026-11-21
 ---
 
+> [!info] Superseded in depth (2026-12-21) by `reports/Driver safety companion apps.md` — deep research plus ~7,500 app-store complaints. See [[Project Log 2026-12]].
+
 # Competitor App Study — what established apps teach Sahi
 
 ↑ [[Home]] | Link design: [[Phone-Pi Link]] | Business benchmarks: the commercial DMS set in `CLAUDE.md` and the report §4.2.2
