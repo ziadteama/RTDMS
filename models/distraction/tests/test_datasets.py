@@ -160,6 +160,10 @@ def test_driveact_merges_chunks_and_maps_labels(tmp_path):
     (ann / "midlevel.chunks_90.split_0.train.csv").write_text(head + rows, encoding="utf8")
     (ann / "midlevel.chunks_90.split_1.val.csv").write_text(head + rows, encoding="utf8")
     (ann / "unrelated.csv").write_text("a,b\n1,2\n", encoding="utf8")
+    other = tmp_path / "activities_3s" / "a_column_driver"
+    other.mkdir()
+    (other / "midlevel.chunks_90.split_0.train.csv").write_text(
+        head + f"3,{fid},99,0,39,drinking,0\n", encoding="utf8")
     segs = D.driveact(tmp_path / "activities_3s", tmp_path / "inner_mirror")
     assert [(s.label, s.start_s, s.end_s) for s in segs] == [
         ("eating", 0.0, 2.0), ("neg_preparing_food", 2.0, 3.0)]

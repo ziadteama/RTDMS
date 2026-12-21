@@ -322,6 +322,12 @@ def driveact(ann_root: str | Path, video_root: str | Path, view: str = "inner_mi
     import cv2
 
     ann_root, video_root = Path(ann_root), Path(video_root)
+    # activities_3s/<view>/*.csv: only this view's annotations (other views' frame numbers
+    # need not match our videos)
+    sub = next((d for d in ann_root.rglob("*") if d.is_dir() and norm(d.name) == norm(view)),
+               None)
+    if sub is not None:
+        ann_root = sub
     spans: dict[tuple[str, str, str, str], list[int]] = {}
     for f in sorted(ann_root.rglob("*.csv")):
         with f.open(newline="", encoding="utf8") as fh:
