@@ -504,4 +504,5 @@ def mdad3_front(root: str | Path, view_token: str = "RGB2", fps: float = 30.0) -
     return out
 
 
-ADAPTERS = {"syndd": syndd, "dmd": dmd, "driver100": driver100, "yawdd": yawdd, "ours": ours}
+ADAPTERS = {"syndd": syndd, "dmd": dmd, "driver100": driver100, "yawdd": yawdd, "ours": ours,
+            "driveact": driveact}
