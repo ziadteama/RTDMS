@@ -230,7 +230,7 @@ test('D9 nothing is shared before consent, and it is asked every time', async ()
 test('no sharing and no playback while driving', async () => {
   clip('downloaded');
   params({ id: 'pi:x' });
-  useLive.setState({ speedKmh: 60 });
+  useLive.setState({ speedKmh: 60, gpsAt: Date.now() });
   await render(<Player />);
   expect(screen.getByRole('button', { name: 'Play clip' }).props.accessibilityState.disabled).toBe(true);
   expect(screen.queryByText('Agree and open share sheet')).toBeNull();
