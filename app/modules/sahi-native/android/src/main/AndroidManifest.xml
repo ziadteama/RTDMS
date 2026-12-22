@@ -29,6 +29,7 @@
   <application android:usesCleartextTraffic="true">
     <service android:name=".SosService" android:foregroundServiceType="shortService" android:exported="false" />
     <receiver android:name=".SosResult" android:exported="false" />
+    <receiver android:name=".MonitorStopped" android:exported="false" />
     <receiver android:name=".SosWake" android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />

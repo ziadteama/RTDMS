@@ -234,15 +234,15 @@ Evidence: **none** = no test or run; **unit** = automated test exists (container
 
 | FR | Code path | Test reference | Evidence |
 |---|---|---|---|
-| FR-DRV-1 | `app/src/screens/live/`, `pi/src/rtdms_pi/health.py` | D1, D2, TC-DRV-READY | unit (parse); device TBD |
+| FR-DRV-1 | `app/src/screens/drive/`, `app/src/services/monitor-view.ts`, `pi/src/rtdms_pi/health.py` | D1, D2, TC-DRV-READY | `monitor-view.test.ts`, `drive.test.tsx`; device TBD |
 | FR-DRV-2 | `app/src/services/monitor.ts`, `app/src/trips/` | `monitor.test.ts`, TC-DRV-TRIP | unit |
-| FR-DRV-3 | `app/src/screens/live/use-driving-lock.ts` | D4 | none (device) |
-| FR-DRV-4/5 | `app/src/screens/settings/privacy-section.tsx` (pause) | TC-DRV-PREDRIVE | none |
-| FR-DRV-6 | `app/src/services/poller*.ts` | D7, D9, `poller-ble.test.ts` | unit |
+| FR-DRV-3 | `app/src/screens/drive/use-driving-lock.ts` | D4 | `use-driving-lock.test.ts`; device TBD |
+| FR-DRV-4/5 | `app/src/screens/drive/health*`, `app/src/services/monitor-status.ts` | TC-DRV-PREDRIVE | `health-problems.test.ts`, `monitor-status.test.ts`; device TBD |
+| FR-DRV-6 | `app/src/services/poller*.ts`, `monitor-status.ts`, `sahi-native/Monitoring.kt` | D7, D9 | `poller-offline.test.ts`, `monitor-status.test.ts`; screen-off device TBD |
 | FR-ALT-1 | `fusion/src/dms_fusion/`, `pi/src/rtdms_pi/buzzer.py`, `app/src/pi/alert.ts` | `alert.test.ts`, TC-ALT-LAT | unit; buzzer never run on Pi |
 | FR-ALT-2 | `app/src/services/alerts.ts` | D8, `alerts.test.ts` | unit |
 | FR-ALT-3 | `models/face`, `models/distraction` | TC-DET-* | model evals (see subsystem notes) |
-| FR-ALT-4..6 | `app/src/screens/settings/alerts-section.tsx` | TC-ALT-FB | none |
+| FR-ALT-4..6 | `app/src/screens/settings/alerts.tsx`, `app/src/services/alert-policy.ts`, `alerts-sync.ts` | TC-ALT-FB | `alert-policy.test.ts`, `alerts-sync.test.ts` (FR-ALT-6 not here; fusion does not apply sensitivity yet) |
 | FR-ALT-7 | `pi/src/rtdms_pi/watch_alert.py`, `app/src/services/watch-ack-cancel.ts` | TC-ALT-WATCH | none; **defect C3** (`watch-ack-cancel.ts:15–29` cancels every pending incident on any ACK; Garmin writes bypass phone auth, `phone_service.py:63–67,98–103,131–134`, `garmin_source.py:69–70`) — watch cancel to be disabled per ADR-020 |
 | FR-SOS-1/3 | `app/src/crash/`, `app/src/services/emergency.ts` | `detector.test.ts`, `arm-state.test.ts`, M1–M3 | unit; M-tests none; **defect C4** (`detector.ts:50–61,152–160`: up to 5 s to stop + 3 s GPS confirmation + 500 ms polling, so a valid crash can exceed 8 s; the old "~6 s" claim is withdrawn) |
 | FR-SOS-2 | `SosEngine.kt`, `SosAndroid.kt`, `app/src/app/sos.tsx` | `SosEngineTest.fiveKills`, `race`, TC-SOS-RESUME, D10 | SAH-7 JVM tests passed, C1 device gate open |
@@ -255,12 +255,12 @@ Evidence: **none** = no test or run; **unit** = automated test exists (container
 | FR-UNT-1 | `pi/src/rtdms_pi/pairing.py`, `app/src/screens/pair*.tsx` | D6, TC-UNT-PAIR | partial (token); owner-only not built |
 | FR-UNT-2 | `pi/src/rtdms_pi/ble/`, `app/src/services/ble-link.ts` | `ble-link.test.ts`, bench in [[Phone-Pi Link]] | bench numbers exist (Pi Bluetooth ran) |
 | FR-UNT-3 | `app/src/screens/calibration/`, `pi-calibration/` | D11, `calibration-machine.test.tsx` | unit |
-| FR-UNT-4/5 | `pi/health.py`, `app/src/app/health.tsx` | TC-UNT-HEALTH | none |
+| FR-UNT-4/5 | `pi/health.py`, `app/src/screens/drive/health*` | TC-UNT-HEALTH | `health-problems.test.ts`; device TBD |
 | FR-UNT-6 | new | TC-UNT-OTA | none |
 | FR-CLP-1..3 | `pi/src/rtdms_pi/incidents/`, `app/src/app/incident/[id].tsx` | M5, TC-CLP-* | none (Pi camera path never run) |
 | FR-ACC-* | `app/src/state/secure-install-id.ts`, `app/src/services/relay/`, `relay/` | `secure-install-id.test.ts`, TC-ACC-* | unit (install id) |
 | FR-SET-1..3,5 | `app/src/screens/settings/`, `services/permissions.ts`, `app/privacy.tsx` | D5, D12 | none (device) |
-| FR-SET-7 | none yet | TC-SET-GAP | none |
+| FR-SET-7 | `app/src/services/monitor-status.ts`, `sahi-native/Monitoring.kt` | TC-SET-GAP | `monitor-status.test.ts`; device TBD (no restart after reboot) |
 | FR-DET-1..4 | `models/`, `fusion/`, `pi/` | model suites + [[HIL Test Campaign]] | see [[Face Subsystem]], [[Distraction Subsystem]] |
 | FR-DET-5 | `models/physiology/`, `pi/garmin_source.py` | physiology Docker verify | unit/replay |
 | FR-DET-6 | `pi/` | TC-DET-PERF (Pi concurrent bench) | pending |

@@ -6,7 +6,7 @@
  */
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import SahiNative from '@modules/sahi-native';
 import { armState, gpsLost } from '@/crash/arm-state';
@@ -117,20 +117,28 @@ export function startMonitor(): () => void {
     while (hr.length && hr[0]!.t < now - 60_000) hr.shift();
   });
 
+  // Android can refuse a foreground service; it is retried each time the app comes forward.
+  const startService = () =>
+    Location.startLocationUpdatesAsync(LOCATION_TASK, {
+      accuracy: Location.Accuracy.BestForNavigation,
+      timeInterval: 1000,
+      distanceInterval: 0,
+      foregroundService: {
+        notificationTitle: t('service.title'),
+        notificationBody: t('service.starting'),
+        killServiceOnDestroy: false,
+      },
+    }).catch(() => setLive({ gpsAt: null, serviceRefused: true }));
+  const app = AppState.addEventListener('change', (state) => {
+    if (state === 'active' && Platform.OS === 'android' && useLive.getState().serviceRefused)
+      void locationPermission().then((granted) => (granted && !stopped ? startService() : undefined));
+  });
+
   void (async () => {
     if (!(await locationPermission())) {
       setLive({ gpsAt: null, speedKmh: null });
     } else if (Platform.OS === 'android') {
-      await Location.startLocationUpdatesAsync(LOCATION_TASK, {
-        accuracy: Location.Accuracy.BestForNavigation,
-        timeInterval: 1000,
-        distanceInterval: 0,
-        foregroundService: {
-          notificationTitle: t('service.title'),
-          notificationBody: t('service.body'),
-          killServiceOnDestroy: false,
-        },
-      }).catch(() => setLive({ gpsAt: null }));
+      await startService();
     } else {
       watch = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 1000, distanceInterval: 0 },
@@ -163,6 +171,7 @@ export function startMonitor(): () => void {
 
   return () => {
     stopped = true;
+    app.remove();
     stopUnresponsive();
     unsub();
     timers.forEach(clearInterval);

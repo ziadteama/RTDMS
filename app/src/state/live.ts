@@ -30,6 +30,10 @@ export type LiveState = {
   /** Phone-only readiness: enabled, fresh GPS and IMU, recent speed above the arming floor. */
   armed: boolean;
   armReason: ArmReason;
+  /** Android is not running the monitoring service: nothing watches with the screen off. */
+  serviceRefused: boolean;
+  /** Per-category sensitivity on the unit: `saved` only after the unit sent it back. */
+  sensitivitySync: 'waiting' | 'saved' | 'unsupported' | 'failed';
 };
 
 export const INITIAL_LIVE: LiveState = {
@@ -48,6 +52,8 @@ export const INITIAL_LIVE: LiveState = {
   location: null,
   armed: false,
   armReason: 'no_gps',
+  serviceRefused: false,
+  sensitivitySync: 'waiting',
 };
 
 export const useLive = create<LiveState>(() => INITIAL_LIVE);

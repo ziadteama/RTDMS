@@ -7,10 +7,12 @@ import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 
 import { startAlertEngine } from './alerts';
+import { startSensitivitySync } from './alerts-sync';
 import { startBleLink } from './ble-link';
 import { startCalibrationSync } from './calibration-sync';
 import { startIncidentDelivery } from './incident-delivery';
 import { startMonitor } from './monitor';
+import { startMonitorStatus } from './monitor-status';
 import { startPoller } from './poller';
 import { syncRelayContacts } from './relay/contacts';
 import { startTripManager } from './trips';
@@ -64,7 +66,9 @@ export function useRuntime(): void {
 
   useEffect(() => {
     if (!onboarded || paused) return;
-    const stops = [startPoller(), startTripManager(), startAlertEngine(), startMonitor()];
+    // Monitor status first: it looks for a gap before the trip manager closes the old trip, and
+    // on stop still knows which trip was running.
+    const stops = [startMonitorStatus(), startPoller(), startTripManager(), startAlertEngine(), startMonitor(), startSensitivitySync()];
     return () => stops.forEach((stop) => stop());
   }, [onboarded, paused, demo, baseUrl]);
 }
