@@ -14,9 +14,11 @@ import { EMPTY_SUMMARY, type TripSummary } from '@/trips/model';
 import type { Pose } from '@/trips/moments';
 import { deductionFor, judgeable, SCORE_VERSION, scoreOf, type Measure, type ScoreDeduction } from '@/trips/score';
 
-import { applyRetention } from './trips-data';
+import { applyRetention, deleteTrip } from './trips-data';
 
 const END_AFTER_OFFLINE_MS = 60_000;
+/** Opening the app next to the unit is not a drive: a shorter record with nothing in it is dropped. */
+const MIN_TRIP_MS = 60_000;
 /** Longer silences than this are not counted as watched time (the link is stale). */
 const STALE_MS = 3_000;
 /** Shorter blind spots (a look over the shoulder) are not listed as gaps. */
@@ -43,6 +45,12 @@ export function finalizeTrip(id: number, endedAt?: number, summary?: TripSummary
   // a trip recorded by an older app keeps the score it was given
   if (trip.scoreVersion !== SCORE_VERSION) db.saveTrip(id, { endedAt: end, summary: s });
   else db.saveTrip(id, { endedAt: end, summary: s, score: judgedScore(id, s, (end - trip.startedAt) / 1000) });
+}
+
+function dropIfEmpty(id: number): void {
+  const trip = db.getTrip(id);
+  if (!trip?.endedAt || trip.score !== null || trip.endedAt - trip.startedAt >= MIN_TRIP_MS || db.incidents(id).length) return;
+  if (db.events(id).every((e) => e.kind === 'state' || e.kind === 'connected' || e.kind === 'disconnected')) deleteTrip(id);
 }
 
 function judgedScore(id: number, s: TripSummary, durationS: number): number | null {
@@ -78,6 +86,7 @@ export function startTripManager(): () => void {
   if (stale) {
     try {
       finalizeTrip(stale.id);
+      dropIfEmpty(stale.id);
     } catch {
       // the recap offers to try again
     }
@@ -143,6 +152,7 @@ export function startTripManager(): () => void {
       endSpell(at);
       save();
       finalizeTrip(id, at, summary);
+      dropIfEmpty(id);
       applyRetention();
     } catch {
       // stays open in storage; the recap says it could not finish and offers to try again

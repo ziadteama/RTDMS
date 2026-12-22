@@ -1,6 +1,9 @@
-import { Screen } from '@/components/screen';
+import { useT } from '@/i18n';
+
 import { EmergencySection } from './emergency-section';
+import { Page } from './page';
 
 export default function Emergency() {
-  return <Screen><EmergencySection /></Screen>;
+  const t = useT();
+  return <Page title={t('settings.emergency')}><EmergencySection /></Page>;
 }

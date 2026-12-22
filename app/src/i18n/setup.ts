@@ -66,6 +66,7 @@ export const setup = {
   'onb.consent.trips': 'Trips, clips and heart rate',
   'onb.consent.tripsText': 'Trips and clips stay on this phone and your unit. Heart rate is saved on this phone by default. You can stop saving it or delete it.',
   'onb.consent.sos': 'During an SOS',
+  'onb.consent.sosPhone': 'Your phone texts your location to your emergency contacts. Your mobile operator carries the text.',
   'onb.consent.sosText': 'Location and contact details go through Sahi’s cloud. Cloud copies of coordinates are removed within 24 hours.',
   'onb.consent.agree': 'Agree and continue',
   'onb.perm.askTitle': 'Allow safety features',

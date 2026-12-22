@@ -107,8 +107,8 @@ function Navigator() {
           <Stack.Screen name="trips/clips" options={hidden} />
           <Stack.Screen name="trips/share" options={hidden} />
           <Stack.Screen name="settings/unit" options={hidden} />
-          <Stack.Screen name="settings/alerts" options={{ title: t('settings.alerts') }} />
-          <Stack.Screen name="settings/emergency" options={{ title: t('settings.emergency') }} />
+          <Stack.Screen name="settings/alerts" options={hidden} />
+          <Stack.Screen name="settings/emergency" options={hidden} />
           <Stack.Screen name="settings/about" options={hidden} />
           <Stack.Screen name="settings/permissions" options={hidden} />
           <Stack.Screen name="settings/update" options={hidden} />

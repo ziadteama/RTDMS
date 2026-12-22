@@ -9,7 +9,6 @@ import { Toggle } from '@/components/controls';
 import { Scene, TitleCard } from '@/components/flow';
 import { Row, Section } from '@/components/list';
 import { Card } from '@/components/panel';
-import { Screen } from '@/components/screen';
 import { Segmented } from '@/components/segmented';
 import { Text } from '@/components/text';
 import { useNow } from '@/hooks/use-now';
@@ -21,6 +20,7 @@ import { pi } from '@/services/pi';
 import { useLive } from '@/state/live';
 import { useSettings, type AlertCategory, type AlertPreference } from '@/state/settings';
 import { spacing } from '@/theme';
+import { Page } from './page';
 
 const CATEGORIES: { key: AlertCategory; label: StringKey; face: Face }[] = [
   { key: 'distraction', label: 'alerts.distraction', face: 'away' },
@@ -142,10 +142,10 @@ export default function Alerts() {
   );
 
   const category = CATEGORIES.find((c) => c.key === open);
-  if (category) return <Screen><Category category={category} onDone={() => setOpen(null)} /></Screen>;
-  if (open === 'gentle') return <Screen><Gentle onDone={() => setOpen(null)} /></Screen>;
+  if (category) return <Page title={t('settings.alerts')} onBack={() => setOpen(null)}><Category category={category} onDone={() => setOpen(null)} /></Page>;
+  if (open === 'gentle') return <Page title={t('settings.alerts')} onBack={() => setOpen(null)}><Gentle onDone={() => setOpen(null)} /></Page>;
   return (
-    <Screen>
+    <Page title={t('settings.alerts')}>
       <Card style={{ flexDirection: 'row', alignItems: 'center' }}>
         <View style={{ flex: 1, gap: spacing.xs }}>
           <Text variant="title" accessibilityRole="header">{t('alerts.title')}</Text>
@@ -162,6 +162,6 @@ export default function Alerts() {
         <Row label={t('alerts.gentle')} value={t(gentle)} chevron onPress={() => setOpen('gentle')} />
       </Section>
       <TestAlert />
-    </Screen>
+    </Page>
   );
 }

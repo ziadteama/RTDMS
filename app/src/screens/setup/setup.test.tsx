@@ -8,6 +8,7 @@ import { requestBlePermissions } from '@/pi/ble/permissions';
 import type { PairingGatt } from '@/pi/ble/types';
 import { permission } from '@/services/permissions';
 import { useSecure } from '@/state/secure';
+import { relay } from '@/services/relay/client';
 import { useSettings } from '@/state/settings';
 
 import Consent from './consent';
@@ -78,7 +79,12 @@ describe('A1, A2 and resuming', () => {
   it('discloses heart rate saving and the cloud before recording consent', async () => {
     await render(<Consent />);
     expect(screen.getByText(/Heart rate is saved on this phone by default/)).toBeTruthy();
+    // No cloud service in this build: only the phone's own text is used, and that is what it says.
+    expect(screen.getByText(/Your phone texts your location/)).toBeTruthy();
+    const cloud = jest.spyOn(relay, 'configured').mockReturnValue(true);
+    await screen.rerender(<Consent />);
     expect(screen.getByText(/removed within 24 hours/)).toBeTruthy();
+    cloud.mockRestore();
     await fireEvent.press(screen.getByText('Agree and continue'));
     expect(useSettings.getState().consentedAt).not.toBeNull();
     expect(router.push).toHaveBeenCalledWith('/permissions');

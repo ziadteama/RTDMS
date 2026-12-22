@@ -130,3 +130,15 @@ test('a trip left open is finished from what was saved; an old trip keeps its sc
   stop = startTripManager();
   expect(db.getTrip(old)).toMatchObject({ score: 73, scoreVersion: null, endedAt: expect.any(Number) });
 });
+
+test('opening the app briefly leaves no trip, unless something happened in it', () => {
+  drive(30);
+  stop();
+  expect(db.listTrips()).toHaveLength(0);
+  useLive.setState(INITIAL_LIVE);
+  stop = startTripManager();
+  drive(20);
+  drive(4, drowsy, beep);
+  stop();
+  expect(db.listTrips()).toHaveLength(1);
+});

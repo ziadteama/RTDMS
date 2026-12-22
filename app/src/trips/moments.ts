@@ -48,8 +48,9 @@ export function moments(events: TripEvent[], startedAt: number, endedAt: number)
 /** One plain sentence for the drive: the most serious kind of alert, and how often. */
 export function tripSay(trip: Trip, ms: Moment[], gaps: boolean): Say {
   if (trip.endedAt === null) return { key: 'trips.inProgress' };
-  const crash = ms.find((m) => m.title === 'moment.crash');
-  if (crash) return { key: 'moment.crash' };
+  for (const key of ['moment.crash', 'moment.unresponsive', 'moment.sos'] as const) {
+    if (ms.some((m) => m.title === key)) return { key };
+  }
   for (const pose of ['drowsy', 'phone', 'away', 'other'] as const) {
     const hits = ms.filter((m) => m.pose === pose);
     if (!hits.length) continue;
