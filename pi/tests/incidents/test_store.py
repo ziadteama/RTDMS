@@ -6,10 +6,11 @@ from pathlib import Path
 
 import jsonschema  # type: ignore[import-untyped]
 
+from rtdms_pi.ble.contract import contract_dir
 from rtdms_pi.incidents.ring import Entry
 from rtdms_pi.incidents.store import IncidentStore
 
-CONTRACT = Path(__file__).resolve().parents[3] / "contracts/pi-link"
+CONTRACT = contract_dir()
 DiskUsage = namedtuple("DiskUsage", ["total", "used", "free"])
 
 
@@ -86,12 +87,14 @@ def test_list_items_validates_schema(tmp_path: Path) -> None:
     items = store.list_items()
     assert len(items) == 1
     assert items[0]["clip_ready"] is False
+    assert items[0]["clip_state"] == "unavailable"  # no frames were recorded
     jsonschema.validate(items[0], schema)
 
     # Make clip.mp4 exist and verify clip_ready changes to True
     (tmp_path / "2024-11-20T15-40-02-400Z" / "clip.mp4").write_bytes(b"dummy-mp4")
     items2 = store.list_items()
     assert items2[0]["clip_ready"] is True
+    assert items2[0]["clip_state"] == "ready"
     jsonschema.validate(items2[0], schema)
 
 
@@ -149,9 +152,10 @@ def test_save_incident_tolerant_of_none_jpegs(tmp_path: Path) -> None:
     ]
     meta = {"id": "2024-11-20T15-40-02-400Z", "t_crash": 1732117202400, "g_peak": 3.0}
     target = store.save_incident("2024-11-20T15-40-02-400Z", meta, entries)
-    assert (target / "clip.avi").is_file()
+    assert not (target / "clip.avi").exists()  # no empty, unplayable container
     saved_meta = json.loads((target / "meta.json").read_text())
     assert saved_meta["frames"] == 0
+    assert saved_meta["mp4_error"] == "no frames"
 
 
 def test_path_traversal_rejection(tmp_path: Path) -> None:
@@ -170,3 +174,14 @@ def test_path_traversal_rejection(tmp_path: Path) -> None:
     assert store.path("../", "meta.json") is None
     assert store.path("2024-11-20T15-40-02-400Z", "../meta.json") is None
     assert store.path("2024-11-20T15-40-02-400Z", "evil.txt") is None
+
+
+def test_clip_state_is_pending_until_converted_or_failed(tmp_path: Path) -> None:
+    store = IncidentStore(root=tmp_path)
+    inc_id = "2024-11-20T15-40-02-400Z"
+    store.save_incident(inc_id, {"t_crash": 1, "g_peak": 5.0}, [])
+    meta_path = tmp_path / inc_id / "meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    del meta["mp4_error"]
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    assert store.list_items()[0]["clip_state"] == "pending"

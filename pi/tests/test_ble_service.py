@@ -10,7 +10,7 @@ import pytest
 from conftest import Clock
 from dms_fusion import AlertPattern, FusionDecision
 
-from rtdms_pi.ble.contract import CONTRACT_VERSION, validate
+from rtdms_pi.ble.contract import CONTRACT_VERSION, contract_dir, validate
 from rtdms_pi.ble.gatt import GattWriteRejected
 from rtdms_pi.ble.phone_service import PhoneService
 from rtdms_pi.ble.uuids import GARMIN_CHAR_UUID, Char
@@ -18,7 +18,7 @@ from rtdms_pi.incidents_api import MemoryIncidentSink
 from rtdms_pi.payloads import to_json_bytes
 from rtdms_pi.sources import ScriptedFrameSource
 
-CONTRACT = Path(__file__).resolve().parents[2] / "contracts/pi-link"
+CONTRACT = contract_dir()
 
 
 def fixture(name: str) -> dict:
@@ -41,7 +41,7 @@ def test_auth_gate(service: PhoneService, char: Char) -> None:
         write(service, Char.AUTH, {"token": "wrong" * 4})
     assert not service.auth.authed
     with patch(
-        "rtdms_pi.ble.auth.hmac.compare_digest", wraps=__import__("hmac").compare_digest
+        "rtdms_pi.ownership.hmac.compare_digest", wraps=__import__("hmac").compare_digest
     ) as cmp:
         unlock(service)
         cmp.assert_called_once()
@@ -171,6 +171,9 @@ def test_sink_thread_safety() -> None:
 
 
 def test_read_without_auth_and_budget(service: PhoneService) -> None:
+    for char in (Char.ALERT, Char.STATUS, Char.PHYSIO, Char.HEALTH, Char.SETTINGS):
+        assert service.port.read(char.uuid) == b""
+    unlock(service)
     service.state.set_decision(FusionDecision(AlertPattern.MAX, ["眼" * 400] * 10))
     for char in (Char.ALERT, Char.STATUS, Char.PHYSIO, Char.HEALTH, Char.SETTINGS):
         raw = service.port.read(char.uuid)
@@ -215,7 +218,7 @@ async def test_disconnect_and_subscribe(service: PhoneService) -> None:
     port.connect()
     with pytest.raises(GattWriteRejected):
         write(service, Char.CLOCK, fixture("clock"))
-    assert len(port.characteristics) == 12
+    assert len(port.characteristics) == 13
     assert port.characteristics[GARMIN_CHAR_UUID].props == {"write", "write_no_response"}
     await port.stop()
 
@@ -322,19 +325,18 @@ def test_phone_calibration_failure(service: PhoneService, error: Exception, reas
 
 
 @pytest.mark.asyncio
-async def test_run_ble_calibration_wiring(tmp_path: Path) -> None:
+async def test_run_ble_calibration_wiring(tmp_path: Path, owner) -> None:
     import asyncio
 
     from rtdms_pi.ble.fake_gatt import FakeGatt
     from rtdms_pi.ble.server import run_ble
     from rtdms_pi.buzzer import PatternPlayer, SilentBuzzer
     from rtdms_pi.config import RuntimeConfig
-    from rtdms_pi.pairing import load_or_create_token
     from rtdms_pi.runtime import Runtime
     from rtdms_pi.sources import NullPhysioSource
     from rtdms_pi.state import RuntimeState
 
-    token = load_or_create_token(tmp_path / "token")
+    token = fixture("auth")["token"]
     profile = fixture("phone_calibration")
 
     class Central(FakeGatt):

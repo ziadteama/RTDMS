@@ -48,6 +48,17 @@ class SettingsStore:
                 candidate["detectors"] = (
                     deepcopy(self._data.get("detectors", {})) | subset["detectors"]
                 )
+            if "category_sensitivity" in subset:
+                categories = subset["category_sensitivity"]
+                if not isinstance(categories, dict) or any(
+                    k not in {"drowsiness", "distraction", "phone", "drinking"}
+                    or v not in ("low", "normal", "high")
+                    for k, v in categories.items()
+                ):
+                    raise ValueError("invalid category sensitivity")
+                candidate["category_sensitivity"] = (
+                    self._data.get("category_sensitivity", {}) | categories
+                )
             return candidate
 
     def update(self, validated: dict[str, Any]) -> None:

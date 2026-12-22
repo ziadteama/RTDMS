@@ -10,7 +10,7 @@ from typing import Any
 from ..config import RuntimeConfig
 from ..health import HealthProbe
 from ..incidents_api import IncidentSink, MemoryIncidentSink
-from ..pairing import load_or_create_token
+from ..ownership import Ownership
 from ..runtime import Runtime
 from ..settings import SettingsStore
 from ..sources import GarminPhysioSource
@@ -46,6 +46,7 @@ async def run_ble(
     port: GattPort | None = None,
     incidents: IncidentSink | None = None,
     settings: SettingsStore | None = None,
+    owner: Ownership | None = None,
 ) -> None:
     port = port if port is not None else FakeGatt() if fake else BlessGatt()
     stop = stop if stop is not None else asyncio.Event()
@@ -66,7 +67,7 @@ async def run_ble(
         incident_sink,
         time.monotonic,
         AuthGate(
-            load_or_create_token(config.state_dir / "token"), open_mode=config.ble_open
+            owner or Ownership(config.state_dir), open_mode=config.ble_open
         ),
         health_reader(runtime, config, settings_store),
         garmin=garmin if isinstance(garmin, GarminPhysioSource) else None,
@@ -90,6 +91,7 @@ async def run_runtime_ble(
     *,
     incidents: IncidentSink | None = None,
     settings: SettingsStore | None = None,
+    owner: Ownership | None = None,
 ) -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -105,6 +107,7 @@ async def run_runtime_ble(
             fake=config.fake_ble,
             incidents=incidents,
             settings=settings,
+            owner=owner,
         )
     finally:
         runtime.stop()

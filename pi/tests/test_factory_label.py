@@ -14,8 +14,8 @@ spec.loader.exec_module(factory_label)
 
 def test_factory_label_prints_secrets_without_tty(tmp_path: Path) -> None:
     psk_file = tmp_path / "wifi_psk"
-    token_file = tmp_path / "token"
-    token_file.write_text("test-secret-token-1234\n", encoding="utf-8")
+    token_file = tmp_path / "setup_code"
+    token_file.write_text("ABCD2345EFGH6789\n", encoding="utf-8")
     psk_file.write_text("test-wifi-psk-5678\n", encoding="utf-8")
 
     buf = io.StringIO()
@@ -37,6 +37,7 @@ def test_factory_label_prints_secrets_without_tty(tmp_path: Path) -> None:
 
     assert exit_code == 0
     output = buf.getvalue()
+    assert "ABCD-2345-EFGH-6789" in output
     # Verifies output contains the QR string with ssid and secrets
-    assert "WIFI:T:WPA;S:Factory-SSID;P:test-wifi-psk-5678;" in output
-    assert ";B:Factory-BLE;K:test-secret-token-1234;V:1;;" in output
+    assert "WIFI:T:WPA;S:Factory-SSID;P:FhAbxExSR_QXXeDGwwFyyx4a;" in output
+    assert ";B:Factory-BLE;K:ABCD2345EFGH6789;V:1;;" in output

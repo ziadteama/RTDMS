@@ -16,7 +16,7 @@ from ..watch_alert import WatchAlert
 from .auth import AuthGate
 from .contract import validate
 from .gatt import GattPort, GattWriteRejected
-from .handlers_clock_auth import handle_auth, handle_clock
+from .handlers_clock_auth import handle_clock
 from .handlers_command import handle_command, log_command
 from .handlers_incident import handle_incident
 from .handlers_settings import handle_settings
@@ -69,7 +69,8 @@ class PhoneService:
 
     def _register(self) -> None:
         readable = {
-            Char.ALERT, Char.STATUS, Char.PHYSIO, Char.SETTINGS, Char.HEALTH, Char.WATCH_ALERT
+            Char.ALERT, Char.STATUS, Char.PHYSIO, Char.SETTINGS, Char.HEALTH, Char.WATCH_ALERT,
+            Char.AUTH, Char.PAIRING,
         }
         writable = {Char.SETTINGS, Char.COMMAND, Char.INCIDENT, Char.CLOCK, Char.AUTH}
         notifiable = {Char.ALERT, Char.STATUS, Char.PHYSIO, Char.RESULT, Char.WATCH_ALERT}
@@ -108,6 +109,12 @@ class PhoneService:
     def read(self, char: Char) -> bytes:
         if char == Char.WATCH_ALERT:
             return self.watch_alert.read()  # raw bytes for the watch, not JSON
+        if char == Char.PAIRING:
+            return to_json_bytes(self.auth.owner.public())
+        if char == Char.AUTH:
+            return to_json_bytes(self.auth.result)
+        if not self.auth.authed:
+            return b""
         snapshot = self.state.snapshot()
         builders: dict[Char, Callable[[], dict[str, Any]]] = {
             Char.ALERT: lambda: alert_payload(
@@ -125,7 +132,7 @@ class PhoneService:
         limit = 512 if char == Char.HEALTH else 240 if char != Char.SETTINGS else None
         if limit is not None and len(encoded) > limit:
             raise ValueError("outgoing payload exceeds budget")
-        return encoded
+        return encoded if self.auth.authed else b""
 
     def write(self, char: Char, raw: bytes) -> None:
         if char == Char.AUTH and self.auth.open_mode:
@@ -137,7 +144,15 @@ class PhoneService:
         except (ValueError, UnicodeError, RecursionError):
             self.stats.bad_writes += 1
             if char == Char.AUTH:
+                self.auth.reject()
                 raise GattWriteRejected("insufficient authentication") from None
+            return
+        if char == Char.AUTH:
+            if not isinstance(obj, dict) or not self.auth.accept(obj):
+                if not isinstance(obj, dict):
+                    self.auth.reject()
+                self.stats.bad_writes += 1
+                raise GattWriteRejected("insufficient authentication")
             return
         # Null has the same meaning as an omitted profile for calibration.
         if (
@@ -162,23 +177,21 @@ class PhoneService:
             clean = validate(schema, obj)
             if clean is not None:
                 self._dispatch(char, clean)
-                if char != Char.AUTH:
-                    self.auth.touch()
+                self.auth.touch()
                 return
         self.stats.bad_writes += 1
-        if char == Char.AUTH:
-            raise GattWriteRejected("insufficient authentication")
 
     @staticmethod
     def _reject_constant(value: str) -> None:
         raise ValueError("non-finite JSON number")
 
     def _dispatch(self, char: Char, payload: dict[str, Any]) -> None:
-        if char == Char.AUTH:
-            handle_auth(payload, self.auth)
-        elif char == Char.CLOCK:
+        if char == Char.CLOCK:
             handle_clock(payload, self.state, int(self.clock() * 1000))
         elif char == Char.COMMAND:
+            if payload["cmd"] == "forget_owner":
+                self.auth.forget()
+                return
             self._emit(
                 Char.RESULT,
                 "command_result",
@@ -204,12 +217,14 @@ class PhoneService:
                 raise ValueError("invalid outgoing payload")
             payload = clean
         data = to_json_bytes(payload)
-        if char != Char.RESULT and len(data) > 240:
+        if len(data) > 240:
             raise ValueError("notify budget exceeded")
-        self.port.notify(char.uuid, data)
+        if self.auth.authed:
+            self.port.notify(char.uuid, data)
 
     def _emit_raw(self, char: Char, data: bytes) -> None:
-        self.port.notify(char.uuid, data)
+        if char == Char.WATCH_ALERT:
+            self.port.notify(char.uuid, data)
 
     def set_throttle(self, factor: float) -> None:
         self.notifier.set_throttle(factor)

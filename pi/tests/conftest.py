@@ -20,7 +20,29 @@ def clock() -> Clock:
 
 
 @pytest.fixture
-def service(clock: Clock):
+def owner(tmp_path, clock):
+    from rtdms_pi.ownership import Ownership
+    from rtdms_pi.pairing import provision
+
+    unit = Ownership(tmp_path, clock)
+    unit.open_window()
+    assert unit.claim(provision(tmp_path), TOKEN) is None
+    return unit
+
+
+TOKEN = "example_owner_secret_0123456789abcdef"
+
+
+def authorized(request, **kwargs):
+    from urllib.request import Request, urlopen
+    if isinstance(request, str):
+        request = Request(request)
+    request.add_header("Authorization", f"Bearer {TOKEN}")
+    return urlopen(request, **kwargs)
+
+
+@pytest.fixture
+def service(clock: Clock, owner):
     from test_ble_service import fixture
 
     from rtdms_pi.ble.auth import AuthGate
@@ -39,7 +61,7 @@ def service(clock: Clock):
         SettingsStore(),
         MemoryIncidentSink(),
         clock,
-        AuthGate(fixture("auth")["token"]),
+        AuthGate(owner, clock=clock),
         lambda: fixture("health"),
     )
     yield service

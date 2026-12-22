@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
-import hmac
+import hashlib
 import json
+import os
+import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import BinaryIO
 
 from ..ble.contract import validate
+from ..ownership import Ownership
 from .sink import IncidentReporter
 from .store import IncidentStore
 
 
 def _stream_range(
-    file_path: Path, start: int, length: int, chunk_size: int = 65536
+    file: BinaryIO, start: int, length: int, chunk_size: int = 65536
 ) -> Iterator[bytes]:
-    with open(file_path, "rb") as f:
+    with file as f:
         f.seek(start)
         remaining = length
         while remaining > 0:
@@ -27,13 +31,11 @@ def _stream_range(
 
 
 def _handle_range(
-    file_path: Path, file_size: int, range_header: str
+    file: BinaryIO, file_size: int, range_header: str
 ) -> tuple[int, dict[str, str], bytes | Iterator[bytes] | Path]:
-    if not range_header.startswith("bytes="):
+    if not re.fullmatch(r"bytes=[0-9]*-[0-9]*", range_header):
         return (416, {"Content-Range": f"bytes */{file_size}"}, b"")
     spec = range_header[len("bytes=") :].strip()
-    if "-" not in spec:
-        return (416, {"Content-Range": f"bytes */{file_size}"}, b"")
     start_str, end_str = spec.split("-", 1)
     try:
         if not start_str:
@@ -53,7 +55,7 @@ def _handle_range(
         return (416, {"Content-Range": f"bytes */{file_size}"}, b"")
     end = min(end, file_size - 1)
     length = end - start + 1
-    stream = _stream_range(file_path, start, length)
+    stream = _stream_range(file, start, length)
     return (
         206,
         {
@@ -93,6 +95,17 @@ def _handle_post_incident(
     )
 
 
+def _clip_failed(store: IncidentStore, inc_id: str) -> bool:
+    """True when no clip will ever come (as opposed to one still being converted)."""
+    meta = store.path(inc_id, "meta.json")
+    if meta is None:
+        return False
+    try:
+        return "mp4_error" in json.loads(meta.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def _handle_get_incident_file(
     path: str, headers: Mapping[str, str], store: IncidentStore
 ) -> tuple[int, dict[str, str], bytes | Iterator[bytes] | Path]:
@@ -107,22 +120,30 @@ def _handle_get_incident_file(
 
     target_path = store.path(inc_id, name)
     if target_path is None or not target_path.is_file():
+        if name == "clip.mp4" and _clip_failed(store, inc_id):
+            return (404, {"Content-Type": "application/json"}, b'{"error":"clip unavailable"}')
         return (404, {"Content-Type": "application/json"}, b'{"error":"not found"}')
 
     size = target_path.stat().st_size
     if name == "clip.mp4":
-        range_hdr = next((v for k, v in headers.items() if k.lower() == "range"), None)
-        if range_hdr is not None:
-            return _handle_range(target_path, size, range_hdr)
-        return (
-            200,
-            {
-                "Content-Type": "video/mp4",
-                "Content-Length": str(size),
-                "Accept-Ranges": "bytes",
-            },
-            target_path,
-        )
+        # Hash and serve the same open inode even if a new clip replaces this path.
+        file = target_path.open("rb")
+        try:
+            size = os.fstat(file.fileno()).st_size
+            etag = '"' + hashlib.file_digest(file, "sha256").hexdigest() + '"'
+            common = {"ETag": etag, "Accept-Ranges": "bytes"}
+            request = {k.lower(): v for k, v in headers.items()}
+            if "range" in request and request.get("if-range", etag) == etag:
+                status, response, body = _handle_range(file, size, request["range"])
+                if status == 416:
+                    file.close()
+                    response["Content-Length"] = "0"
+                return status, common | response, body
+            common.update({"Content-Type": "video/mp4", "Content-Length": str(size)})
+            return 200, common, _stream_range(file, 0, size)
+        except BaseException:
+            file.close()
+            raise
     content_type = "application/x-ndjson" if name == "data.jsonl" else "application/json"
     return (
         200,
@@ -138,11 +159,10 @@ def handle(
     body: bytes,
     store: IncidentStore,
     reporter: IncidentReporter,
-    token: str,
+    owner: Ownership,
 ) -> tuple[int, dict[str, str], bytes | Iterator[bytes] | Path]:
     auth = next((v for k, v in headers.items() if k.lower() == "authorization"), None)
-    expected_auth = f"Bearer {token}"
-    if auth is None or not hmac.compare_digest(auth, expected_auth):
+    if auth is None or not owner.bearer(auth):
         return (401, {"Content-Type": "application/json"}, b'{"error":"unauthorized"}')
 
     if method == "GET" and path == "/incidents":

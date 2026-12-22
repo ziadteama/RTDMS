@@ -5,6 +5,7 @@ Description=RTDMS Pi runtime (camera + fusion + BLE link)
 StartLimitIntervalSec=0
 
 [Service]
+Environment=RTDMS_PAIRING_PIN=17
 Type=simple
 # Site settings (camera rotation, extra flags such as --buzzer gpio); written once by install.sh,
 # never overwritten.
@@ -14,7 +15,7 @@ Environment=RTDMS_EXTRA_ARGS=
 ExecStartPre=/usr/bin/mkdir -p %h/.local/state/rtdms
 ExecStartPre=/usr/bin/chmod 700 %h/.local/state/rtdms
 ExecStartPre=%h/rtdms-pi/pi/deploy/bin/wait-bluetooth.sh
-ExecStart=%h/rtdms/.venv/bin/rtdms-pi --camera --rotate ${RTDMS_ROTATE} --stream-port 8080 --ble --buzzer none --port 8090 $RTDMS_EXTRA_ARGS
+ExecStart=%h/rtdms/.venv/bin/rtdms-pi --production --camera --rotate ${RTDMS_ROTATE} --stream-port 8080 --ble --buzzer none --port 8090 $RTDMS_EXTRA_ARGS
 WorkingDirectory=%h/rtdms-pi
 Environment=PYTHONPATH=%h/rtdms/distraction/src:%h/rtdms/face/src
 Environment=STATE_DIRECTORY=%h/.local/state/rtdms

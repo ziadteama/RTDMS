@@ -28,16 +28,18 @@ def _calls(tmp_path: Path) -> list[str]:
 
 def test_unit_contents() -> None:
     text = UNIT.read_text()
-    assert "--no-camera --ble --buzzer none --port 8090" in text
-    assert "Environment=STATE_DIRECTORY=%h/.local/state/rtdms" in text
+    lines = text.splitlines()
     for line in (
-        "Restart=on-failure",
-        "Nice=10",
-        "CPUWeight=20",
-        "IOSchedulingClass=idle",
+        "ExecStart=%h/rtdms/.venv/bin/rtdms-pi --production --camera --rotate ${RTDMS_ROTATE} "
+        "--stream-port 8080 --ble --buzzer none --port 8090 $RTDMS_EXTRA_ARGS",
+        "Environment=STATE_DIRECTORY=%h/.local/state/rtdms",
+        "Restart=always",
+        "Nice=0",
+        "CPUWeight=100",
+        "IOSchedulingClass=best-effort",
         "WantedBy=default.target",
     ):
-        assert line in text
+        assert line in lines
     assert "password" not in text.lower()
     assert "secret" not in text.lower()
 
@@ -65,15 +67,17 @@ def test_uninstall(tmp_path: Path) -> None:
     assert calls[-1] == "--user daemon-reload"
 
 
-def test_open_flag_writes_dropin_and_default_removes_it(tmp_path: Path) -> None:
+def test_production_installer_rejects_open_and_removes_old_dropin(tmp_path: Path) -> None:
+    import pytest
+
     dropin = tmp_path / "units" / "rtdms-pi-user.service.d" / "open.conf"
-    _run(tmp_path, "--open", fake=True)
-    assert dropin.read_text() == "[Service]\nEnvironment=RTDMS_BLE_OPEN=1\n"
+    dropin.parent.mkdir(parents=True)
+    dropin.write_text("[Service]\nEnvironment=RTDMS_BLE_OPEN=1\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        _run(tmp_path, "--open", fake=True)
     _run(tmp_path, fake=True)
     assert not dropin.exists()
-    _run(tmp_path, "--open", fake=True)
-    _run(tmp_path, "--uninstall", fake=True)
-    assert not dropin.exists()
+    assert "--production" in (SYSTEMD / "rtdms-pi.service").read_text()
 
 
 def test_unit_has_no_open_mode_by_default() -> None:

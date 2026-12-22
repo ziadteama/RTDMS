@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Idempotent installer, run ON the Pi as the normal user (deploy.sh --install does it for you).
 # Safe to re-run: it only changes what differs, and restarts the runtime only if its unit changed.
-#   install.sh [--open | --secure] [--no-system] [--dry-run] [--uninstall]
-#   --open       DEV: drop-in RTDMS_BLE_OPEN=1 (no BLE token, anyone in range can connect)
+#   install.sh [--secure] [--no-system] [--dry-run] [--uninstall]
 #   --secure     (default) token mode; removes the open drop-in
 #   --no-system  skip the steps that need sudo (BLE controller config, journald, linger)
 #   --uninstall  remove the units and drop-ins (leaves venv, code and system config alone)
@@ -16,12 +15,11 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 MODE=secure SYSTEM=1 DRY=0 UNINSTALL=0 CHANGED=0
 for a in "$@"; do
   case "$a" in
-    --open) MODE=open ;;
     --secure) MODE=secure ;;
     --no-system) SYSTEM=0 ;;
     --dry-run) DRY=1 ;;
     --uninstall) UNINSTALL=1 ;;
-    *) echo "usage: $0 [--open|--secure] [--no-system] [--dry-run] [--uninstall]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--secure] [--no-system] [--dry-run] [--uninstall]" >&2; exit 2 ;;
   esac
 done
 say() { echo "install: $*"; }
@@ -52,6 +50,8 @@ for d in pi fusion models/physiology contracts; do
   [ -d "$HOME/rtdms-pi/$d" ] || { echo "install: ~/rtdms-pi/$d missing: run deploy.sh first" >&2; exit 1; }
 done
 
+command -v ffmpeg >/dev/null || say "WARNING: ffmpeg missing, incidents will have no video clip (sudo apt install ffmpeg)"
+
 # 2. python packages (only when an import fails) ------------------------------------------------
 if ! "$VENV/bin/python" -c 'import bless, bleak, dbus_fast, scipy, qrcode, rtdms_pi, dms_fusion, dms_physiology' 2>/dev/null; then
   say "installing runtime packages into $VENV"
@@ -74,11 +74,7 @@ if [ -f "$D/camera.conf" ]; then
   say "retire hand-made camera.conf (saved in $CONF_DIR/backup)"; CHANGED=1
   run mv "$D/camera.conf" "$CONF_DIR/backup/camera.conf.$STAMP"
 fi
-if [ "$MODE" = open ]; then
-  tmp="$(mktemp)"; printf '[Service]\nEnvironment=RTDMS_BLE_OPEN=1\n' >"$tmp"
-  put "$tmp" "$D/open.conf"; rm -f "$tmp"
-  say "WARNING: BLE OPEN mode (dev only): no token, anyone in Bluetooth range can connect"
-elif [ -f "$D/open.conf" ]; then
+if [ -f "$D/open.conf" ]; then
   say "remove open.conf (token mode)"; CHANGED=1; run rm -f "$D/open.conf"
 fi
 if [ ! -f "$CONF_DIR/deploy.env" ]; then

@@ -8,6 +8,8 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ..http_auth import protected
+from ..ownership import Ownership
 from .http_routes import handle
 from .sink import IncidentReporter
 from .store import IncidentStore
@@ -16,7 +18,7 @@ from .store import IncidentStore
 def make_incident_handler(
     store: IncidentStore,
     reporter: IncidentReporter,
-    token: str,
+    owner: Ownership,
 ) -> type[BaseHTTPRequestHandler]:
     class IncidentHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
@@ -41,15 +43,23 @@ def make_incident_handler(
 
         def do_GET(self) -> None:
             headers = {k: v for k, v in self.headers.items()}
-            code, hdrs, body = handle("GET", self.path, headers, b"", store, reporter, token)
+            if len(self.headers.get_all("Range", [])) > 1:
+                headers["Range"] = "invalid"
+            code, hdrs, body = handle("GET", self.path, headers, b"", store, reporter, owner)
             self._send(code, hdrs, body)
 
         def do_POST(self) -> None:
             headers = {k: v for k, v in self.headers.items()}
-            length = int(self.headers.get("Content-Length", "0"))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 <= length <= 4096:
+                    raise ValueError
+            except ValueError:
+                self.send_error(400)
+                return
             body_bytes = self.rfile.read(length) if length > 0 else b""
             code, hdrs, body = handle(
-                "POST", self.path, headers, body_bytes, store, reporter, token
+                "POST", self.path, headers, body_bytes, store, reporter, owner
             )
             self._send(code, hdrs, body)
 
@@ -57,7 +67,7 @@ def make_incident_handler(
             self.request.settimeout(10)
             super().setup()
 
-    return IncidentHandler
+    return protected(IncidentHandler, owner)
 
 
 class IncidentServer(ThreadingHTTPServer):
@@ -68,10 +78,10 @@ class IncidentServer(ThreadingHTTPServer):
         server_address: tuple[str, int],
         store: IncidentStore,
         reporter: IncidentReporter,
-        token: str,
+        owner: Ownership,
     ) -> None:
         self.address_family = socket.AF_INET6 if ":" in server_address[0] else socket.AF_INET
-        handler_cls = make_incident_handler(store, reporter, token)
+        handler_cls = make_incident_handler(store, reporter, owner)
         super().__init__(server_address, handler_cls)
         self._thread = threading.Thread(
             target=self.serve_forever, daemon=True, name="incident-http"
@@ -96,10 +106,10 @@ def serve(
     port: int,
     store: IncidentStore,
     reporter: IncidentReporter,
-    token: str,
+    owner: Ownership,
     start: bool = True,
 ) -> IncidentServer:
-    server = IncidentServer((host, port), store, reporter, token)
+    server = IncidentServer((host, port), store, reporter, owner)
     if start:
         server.start()
     return server

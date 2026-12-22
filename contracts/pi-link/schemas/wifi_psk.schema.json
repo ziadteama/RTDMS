@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wifi_psk",
+  "description": "Test vector: psk = base64url(HMAC-SHA256(key=setup_code, msg=label))[:24]. Not a wire payload.",
+  "type": "object",
+  "required": [
+    "typed",
+    "setup_code",
+    "label",
+    "psk"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "typed": {
+      "type": "string"
+    },
+    "setup_code": {
+      "type": "string",
+      "pattern": "^[A-HJ-NP-Z2-9]{16}$"
+    },
+    "label": {
+      "const": "Sahi-WiFi-v1"
+    },
+    "psk": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{24}$"
+    }
+  }
+}

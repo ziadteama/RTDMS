@@ -133,18 +133,20 @@ async def test_one_service_and_dispatch(monkeypatch, service, bless, dbus) -> No
     await port.start("test")
     server = port.server
     assert server.services == [SERVICE_UUID]
-    assert len(server.chars) == 12  # eleven phone entries (incl. watch_alert) plus Garmin
+    assert len(server.chars) == 13
     assert server.chars[GARMIN_CHAR_UUID].props == Props.write | Props.write_without_response
     assert server.chars[Char.SETTINGS.uuid].props == Props.read | Props.write
     assert server.chars[Char.RESULT.uuid].props == Props.notify
-    assert server.read_request_func(server.chars[Char.HEALTH.uuid])
+    assert not server.read_request_func(server.chars[Char.HEALTH.uuid])
     monkeypatch.setitem(sys.modules, "dbus_next.errors", None)
     with pytest.raises(GattWriteRejected):
         server.write_request_func(server.chars[Char.CLOCK.uuid], b'{"phone_ms":1}')
     port.notify(Char.ALERT.uuid, b"value")
     assert server.chars[Char.ALERT.uuid].value == b"value"
     assert server.updates == [(SERVICE_UUID, Char.ALERT.uuid)]
-    service.auth.authed = True
+    from test_ble_service import unlock
+    unlock(service)
+    assert service.auth.authed
     port.on_disconnect()
     assert not service.auth.authed and server.started and server.stops == 0
     await port.stop()
@@ -162,8 +164,8 @@ async def test_server_lifecycle(tmp_path, service) -> None:
     stop.set()
     await task
     assert not service.port.advertising
-    assert len((tmp_path / "token").read_text().strip()) >= 16
-    assert (tmp_path / "token").stat().st_mode & 0o777 == 0o600
+    assert len((tmp_path / "setup_code").read_text().strip()) >= 16
+    assert (tmp_path / "setup_code").stat().st_mode & 0o777 == 0o600
 
 
 def test_cli_switches() -> None:
@@ -222,9 +224,10 @@ async def test_bluez_disconnect(bless, dbus, service) -> None:
         "type='signal',interface='org.freedesktop.DBus.Properties',"
         "member='PropertiesChanged',path_namespace='/org/bluez'"
     ]
-    service.auth.authed = True
+    from test_ble_service import unlock
+    unlock(service)
+    assert service.auth.authed
     for interface, changed in [
-        ("org.bluez.Device1", {"Connected": SimpleNamespace(value=True)}),
         ("org.bluez.Adapter1", {"Connected": SimpleNamespace(value=False)}),
         ("org.bluez.Device1", {"Paired": SimpleNamespace(value=False)}),
     ]:
@@ -238,8 +241,11 @@ async def test_bluez_disconnect(bless, dbus, service) -> None:
     ]:
         bus.fire(body, **overrides)
     assert calls == [] and service.auth.authed
-    bus.fire(body)
+    bus.fire(["org.bluez.Device1", {"Connected": SimpleNamespace(value=True)}, []])
     assert calls == [True] and not service.auth.authed
+    unlock(service)
+    bus.fire(body)
+    assert calls == [True, True] and not service.auth.authed
     assert server.started and server.stops == 0
     await port.stop()
     await port.stop()

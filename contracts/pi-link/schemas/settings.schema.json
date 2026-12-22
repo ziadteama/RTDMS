@@ -40,6 +40,40 @@
       "additionalProperties": {
         "type": "boolean"
       }
+    },
+    "category_sensitivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "drowsiness": {
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ]
+        },
+        "distraction": {
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ]
+        },
+        "phone": {
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ]
+        },
+        "drinking": {
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ]
+        }
+      }
     }
   }
 }

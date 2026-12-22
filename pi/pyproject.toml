@@ -49,5 +49,9 @@ follow_untyped_imports = false
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+module = ["cv2"]  # part of the Pi's vision stack, not a package dependency
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = ["dms_physiology.*"]
 follow_imports = "silent"

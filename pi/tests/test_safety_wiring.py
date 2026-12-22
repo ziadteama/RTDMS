@@ -116,9 +116,10 @@ def test_emergency_change_notifies_phone_at_once(service, clock: Clock) -> None:
     import json
 
     from dms_fusion import FusionDecision
+    from test_ble_service import unlock
 
     from rtdms_pi.ble.uuids import Char
-
+    unlock(service)
     service.state.set_decision(FusionDecision(AlertPattern.MAX, ["driver not responding"]))
     service.notifier.step()
     service.state.set_decision(FusionDecision(AlertPattern.MAX, ["emergency: unresponsive"],
