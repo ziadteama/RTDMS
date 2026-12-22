@@ -1,69 +1,58 @@
 # Sahi cloud SOS service v2
 
-The app sends native SMS first. This service handles the secondary path, sending provider SMS to emergency contacts and an alert-only push to linked Android devices. It reports cloud delivery and human acknowledgement separately. Both providers are fakes. **No emergency message leaves this process.**
+The app sends phone SMS first. The relay provides fallback SMS and alert-only Android push. See the [v2 contract](../contracts/sos-relay/CONTRACT.md) for endpoints, field shapes, access, and limits. Contact decline, opt-out and driver revocation end app access. Active contacts remain eligible for SMS under FR-CON-6.
 
 ## Local run
 
-From `relay/`, set a local `OPS_TOKEN` in `.env` if you want to call retention, then run
+From `relay/`, run `docker compose up --build` for a local Postgres 17 and both fake channels. Compose publishes port 8080 on loopback and persists the database in the `db` volume. Startup applies sorted migrations once under an advisory lock. For a standalone process with dependencies already installed, export the environment variables and run `npm start` on Node 22.13+.
 
 ```sh
-docker compose up --build
 curl -fsS http://localhost:8080/v2/ready
 curl -sS -X POST http://localhost:8080/v2/installs \
   -H 'Content-Type: application/json' -d '{"app_version":"2","platform":"android"}'
 ```
 
-Compose waits for Postgres 17 and persists it in the `db` volume. Startup applies sorted SQL migrations once under an advisory lock. Use `docker compose down` to stop. With dependencies present and Node 22.13+, use `npm start` for a standalone process. Export variables in the shell for standalone runs.
-
 | Variable | Default and meaning |
 |---|---|
-| PORT | 8080. Compose publishes 8080 on loopback. |
-| DATABASE_URL | Unset selects volatile MemoryStore and emits a warning. Compose supplies the local Postgres URL. |
-| OPS_TOKEN | Unset disables the retention endpoint. Use a dedicated secret. |
-| SMS_PROVIDER | Only `fake` is supported and is the default. |
-| PUSH_SENDER | Only `fake` is supported and is the default. |
+| PORT | `8080` |
+| DATABASE_URL | Unset uses volatile MemoryStore. Compose supplies the local Postgres URL. |
+| OPS_TOKEN | Unset disables authenticated `POST /v2/internal/retention`. Use a dedicated secret. |
+| SMS_PROVIDER | `fake`. Real vendors implement `SmsProvider.send(key, phone, text)`. |
+| PUSH_SENDER | `fake`. Set `fcm` to use Firebase Cloud Messaging HTTP v1. |
+| FCM_SERVICE_ACCOUNT_JSON | Service-account JSON, injected from a secret. Takes precedence over the file. |
+| GOOGLE_APPLICATION_CREDENTIALS | Path of a mounted service-account JSON file. |
+| SOS_TIME_ZONE | `Africa/Cairo`. IANA display zone for SMS, which uses the phone wording and GSM-7 rules. |
 
-## API
+## Calling the API
 
-Save the 32-byte base64url secret on registration. The store retains only its SHA-256 digest. Send `Authorization: Bearer <install_id>.<secret>`. OTP verification also issues a scoped bearer in the same format. A verified install can use its original credential for contact actions. Contact access requires both a matching recipient snapshot and a current accepted relationship. Errors use `application/problem+json`. A 429 includes `Retry-After` in seconds.
+- Save the install secret and use `Authorization: Bearer <install_id>.<secret>`. `POST /identity/verify` returns a scoped alternative for the contact role.
+- `PUT /contacts` replaces the current list. Use the `active` or `sms_only` flag to suspend app access without dropping prior consent, `POST /contacts/{id}/revoke` to end it, and `driver_phone: null` to remove a shared callback number.
+- A verified contact can accept or decline at `POST /contacts/invites/{code}/accept` or `/decline`. `POST /contacts/opt-out` takes a specific `driver_id` or an empty JSON object for all existing relationships. App access to an emergency requires both the snapshot and current consent.
+- The inbox is `GET /inbox`. Emergency operations use `/emergencies`: create with POST, read by client ID with GET, or POST to a particular emergency's `/facts`, `/acknowledgements`, `/cancel` or `/retract`. Use `/cancel` to stop pending sends without correction. Use `/retract` for all clear after dispatch, including when the original alert used just phone SMS. Supply the `phone_sms` facts on the same request and include any phone all clear that already reached or may have reached the contact.
+- `PUT /device-tokens` stores one Android token per install. `DELETE /installs/me` deletes that install. `GET /health` and `GET /ready` are public.
+- The invite alphabet gives 32^10 = 2^50 possibilities. An invite lives seven days. Over that life each verified install can try at most 70 codes, and each socket IP 140. A single IP's chance of guessing one particular invite is at most 140 / 2^50, about 1.25 × 10^-13, even before matching the verified phone. Both invitation actions share the same rolling budgets in Postgres. The remaining rate limits are per process. The service uses the socket address and ignores forwarding headers. A shared proxy socket shares one quota.
 
-All paths below use the `/v2` prefix. All have handlers.
+## Set up Firebase push
 
-| Method | Path | Success and access |
-|---|---|---|
-| POST | /installs | 201 public |
-| DELETE | /installs/me | 204 installation and owned data deleted |
-| PUT | /contacts | 200 driver replaces up to five unique E.164 contacts |
-| POST | /identity/otp | 202 install requests a fake SMS |
-| POST | /identity/verify | 200 install verifies a six-digit code |
-| POST | /contacts/invites/{code}/accept | 200 verified contact |
-| PUT | /device-tokens | 204 install or contact, one Android token per install |
-| POST | /emergencies | 201 queued, 200 existing driver record |
-| GET | /emergencies/{client_id} | 200 owner or linked contact |
-| POST | /emergencies/{client_id}/cancel | 200 owner stops pending sends, status resolved |
-| POST | /emergencies/{client_id}/retract | 200 owner stops pending sends and queues corrections for sent or uncertain channels |
-| POST | /emergencies/{client_id}/acknowledgements | 201 linked contact |
-| GET | /inbox | 200 verified contact, active emergencies under 24 hours old |
-| GET | /health | 200 public liveness |
-| GET | /ready | 200 public storage check, 503 on failure |
-| POST | /internal/retention | 204 with `Authorization: Bearer <OPS_TOKEN>` |
+1. Enable the Firebase Cloud Messaging API in the Firebase project used by the Android build.
+2. Create a service account with permission to send FCM messages in that project, such as the Firebase Cloud Messaging API Admin role. Put its JSON into a secret and inject it through `FCM_SERVICE_ACCOUNT_JSON`, or mount it and set `GOOGLE_APPLICATION_CREDENTIALS`.
+3. Run with `PUSH_SENDER=fcm`. Startup exits with `fcm_credentials_invalid` if credentials are missing or malformed. The relay uses RS256 to sign the OAuth assertion and caches the resulting token until expiry. FCM 401 clears the cached token and permits retry.
+4. Register an Android token from a build configured for that Firebase project. The device must create the `sahi-emergency` notification channel. Verify initial alert and retraction on the device. The 120-second TTL controls how long FCM may hold a push. The same notification tag lets the retraction replace the original title. The payload carries only generic notification text, the emergency ID and delivery settings.
 
-Set contacts with `driver_name` and a `contacts` array of `{name, phone}`. Send a UUID `client_id`, `kind` (crash, manual or unresponsive), and epoch milliseconds `t_event`. Optional fields are `location` with lat/lon and `channels` (defaults to sms and push). Reuse the same UUID on retries. An empty channel list or no eligible contacts returns 422. A different owner cannot retrieve a matching UUID. Idempotency lasts for the retained record's lifetime.
+An unregistered response removes the matching saved token. Network failures, 408, 429 and 5xx retry using the outbox schedule. Other FCM 4xx finish the attempt. A send already handed off can still arrive after revocation.
 
-## Storage and delivery
+## Storage, retention and provider behavior
 
-Postgres stores bounded relationships in installation profiles. Emergency JSONB snapshots contain recipients, independent channel states and acknowledgements. The location has its own nullable column. Each creation transaction inserts the snapshot and unique outbox jobs together. Workers claim one job with SKIP LOCKED and a 60-second lease. The same job ID is the provider idempotency key across up to five attempts with 1/2/4/8 second delays. In-flight delivery is unknown. A successful fake send is sent. Push carries only client_id and a generic title. Contact GET shows only that contact's delivery.
+Emergency creation and its jobs commit together. The worker claims jobs with a 60-second lease and retries at 1/2/4/8 seconds, using the same key. Any real SMS adapter must deduplicate by that key after restarts and uncertain results. There is no SMS vendor or inbound STOP handler. The running service's default fake channels discard sends, and tests can capture simulated sends. OTP and invitation sends are synchronous.
 
-Reads and SMS construction exclude coordinates at 24 hours from server creation. Purges run on startup, emergency submission and the ops endpoint. A background sweep runs every 30 seconds with a one-minute lead for coordinates to avoid overshooting the deadline between polls. Metadata and jobs expire at 30 days. Schedule frequent authenticated retention calls and keep CPU available for the polling worker. Process suspension, outages, database history and backups require infrastructure controls to guarantee physical deletion.
+Only the emergency row stores coordinates. API reads and SMS composition hide the field by 24 hours; the worker process runs a sweep every 30 seconds with a one-minute lead. Startup, new emergencies and the ops endpoint also run retention. At 30 days the relay purges the emergency and jobs. Keep the process scheduled, run authenticated retention frequently, and configure Postgres history, backups and any provider-side copies for the deployment's retention requirements. SMS already delivered to recipients is outside relay storage.
 
-Limits are per process. Signup allows 10/minute per socket IP. Other API calls allow 120/minute per IP and 60/minute per install. Contact updates allow 30/minute per IP and 10/minute per install. New emergencies allow 30/hour per IP and 5/hour per install. OTP requests allow 3/minute per install. Public probes and ops are separate. Confirm trusted proxy handling and shared counters before scaling out.
-
-## Scaffold boundaries and checks
-
-Fakes discard sends in the running server. Tests capture them in memory, including invite and verification codes. Invitations expire after seven days. Codes expire after five minutes or five attempts. Verification binds one phone per install for contact access with a 30-day session. Invite and OTP SMS are synchronous. Real provider integration, callbacks, STOP handling, attestation enforcement, durable invite retries and deployment are pending. Real adapters must deduplicate by job ID across worker restarts.
+## Checks
 
 ```sh
-npm run typecheck && npm run lint && npm test
+npm run typecheck
+npm run lint
+npm test
 ```
 
-Vitest drives the HTTP listener in process using MemoryStore and fakes. The migration test checks table coverage statically. Run against live Postgres before deployment.
+Set `TEST_DATABASE_URL` to run the same API suite with Postgres using disposable schemas. If unset, that suite is skipped and the MemoryStore suite still runs. FCM tests bind a local fake HTTP server and use generated credentials.
