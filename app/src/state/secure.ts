@@ -1,4 +1,3 @@
-import { randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
@@ -70,6 +69,8 @@ export const useSecure = create<SecureState>((set) => ({
     write(INSTALL_ID, null);
     write(PI_TOKEN, null);
     write(CLOUD, null);
+    write(CONTACT_CLOUD, null);
+    write(CONTACT_ID, null);
     set({ contacts: [], wifi: null, piToken: null });
   },
 }));
@@ -79,11 +80,16 @@ export type CloudInstall = { id: string; secret: string; url: string };
 export const getCloudInstall = () => load<CloudInstall | null>(CLOUD, null);
 export const setCloudInstall = (install: CloudInstall | null) => write(CLOUD, install && JSON.stringify(install));
 
-/** Per-install random UUID v4, created on first run and stored in secure store. */
-export function getInstallId(): string {
-  const existing = read(INSTALL_ID);
-  if (existing) return existing;
-  const created = randomUUID();
-  write(INSTALL_ID, created);
-  return created;
-}
+// The contact role registers its own install, so leaving it can never touch the driver's one.
+const CONTACT_CLOUD = 'sahi.contact_install';
+const CONTACT_ID = 'sahi.contact_identity';
+const PENDING = 'sahi.cloud_delete';
+export const getContactInstall = () => load<CloudInstall | null>(CONTACT_CLOUD, null);
+export const setContactInstall = (install: CloudInstall | null) => write(CONTACT_CLOUD, install && JSON.stringify(install));
+/** FR-ACC-2: the verified phone. An empty token means "verify again"; consent is kept. */
+export type ContactIdentity = { phone: string; token: string; expiresAt: number; consented: boolean };
+export const getContactIdentity = () => load<ContactIdentity | null>(CONTACT_ID, null);
+export const setContactIdentity = (identity: ContactIdentity | null) => write(CONTACT_ID, identity && JSON.stringify(identity));
+/** FR-SET-3: installs still to be deleted from the cloud. Survives `wipe()` until the service confirms. */
+export const getPendingDeletion = () => load<CloudInstall[]>(PENDING, []);
+export const setPendingDeletion = (installs: CloudInstall[]) => write(PENDING, installs.length ? JSON.stringify(installs) : null);

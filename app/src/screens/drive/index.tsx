@@ -16,6 +16,8 @@ import { useNow } from '@/hooks/use-now';
 import { useT, type StringKey } from '@/i18n';
 import { driverState } from '@/pi/alert';
 import { calibrationState } from '@/pi/calibration-state';
+import { useNeedsPairing } from '@/services/ble-link';
+import { activeContacts } from '@/services/contact';
 import { triggerSos } from '@/services/emergency';
 import { lastDriveHasGap } from '@/services/monitor-status';
 import { driveView, type DriveView } from '@/services/monitor-view';
@@ -149,7 +151,9 @@ function Parked({ view }: { view: ParkedView }) {
   const insets = useInsets();
   const now = useNow(60_000);
   const trips = useDbQuery(() => db.listTrips());
-  const contacts = useSecure((s) => s.contacts.length);
+  const saved = useSecure((s) => s.contacts);
+  const contacts = useDbQuery(() => activeContacts(saved).length);
+  const needsPairing = useNeedsPairing();
   const crash = useCrashRow();
   const last = trips.find((x) => x.endedAt !== null);
   const week = weeklyTrend(trips, now, 1)[0]?.score ?? null;
@@ -157,6 +161,8 @@ function Parked({ view }: { view: ParkedView }) {
   if (view === 'ready') fix = crash;
   // Without the unit the phone's own protection is the point: say what it really does.
   if (view === 'offline') fix = { ...PROTECTION, detail: crash.label === 'drive.crashOn' ? 'drive.phoneStillDetects' : 'drive.phoneCrashOff' };
+  // A unit that refuses this phone is the one thing to fix first.
+  if (needsPairing) fix = { label: 'unit.pairAgainRow', icon: 'bluetooth', to: '/pair' };
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}

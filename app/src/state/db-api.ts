@@ -58,6 +58,8 @@ export type Db = {
   deleteContact(id: string): void;
   addHr(tripId: number, t: number, bpm: number): void;
   hr(tripId: number): HrPoint[];
+  /** Removes every saved heart-rate reading; trips and scores stay. */
+  deleteHr(): void;
   addIncident(i: Omit<Incident, 'id'>, localId?: number): number;
   saveIncident(id: number, patch: Partial<Omit<Incident, 'id'>>): void;
   getIncident(id: number): Incident | null;

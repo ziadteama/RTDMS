@@ -12,6 +12,7 @@ import { Row, Section } from '@/components/list';
 import { Segmented } from '@/components/segmented';
 import { Text } from '@/components/text';
 import { useT } from '@/i18n';
+import { activeContacts } from '@/services/contact';
 import { permission } from '@/services/permissions';
 import { validCountdown } from '@/state/emergency-settings';
 import { useSecure } from '@/state/secure';
@@ -47,7 +48,8 @@ export function EmergencySection() {
     })),
   );
   const set = useSettings((x) => x.set);
-  const contacts = useSecure((x) => x.contacts.length);
+  const saved = useSecure((x) => x.contacts);
+  const contacts = activeContacts(saved).length;
   const { locationOff, overLock } = useDeviceChecks();
   const [confirmOff, setConfirmOff] = useState(false);
 

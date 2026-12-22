@@ -41,10 +41,12 @@ See also [[06 HLD - Architecture]], [[08 API and Integration Specs]].
 |---|---|
 | `sahi.contacts` | JSON `Contact[]` `{id,name,phone,relayStatus?}` |
 | `sahi.wifi` | JSON `{ssid,password}` of the unit's AP |
-| `sahi.install_id` | UUID v4, created on first use (`getInstallId`) — **uses `Math.random`** (assumption — confirm; weak for an auth-bearing id, planned install auth should use a CSPRNG) |
+| `sahi.cloud_install`, `sahi.contact_install` | per-install id, secret and service URL: driver role and contact role separately |
+| `sahi.contact_identity` | verified contact phone, session token, expiry, consent |
+| `sahi.cloud_delete` | cloud installs still to delete after "delete all data"; survives the wipe |
 | `sahi.pi_token` | BLE/HTTP pairing token `K` |
 
-`wipe()` clears all four. Web build uses `localStorage` (dev only).
+`wipe()` clears them, except `sahi.cloud_delete`. Web build uses `localStorage` (dev only).
 
 ### 1.4 Memory only
 `useLive` (connection, last status/alert/physio, GPS, armed, `armReason`), sample buffers (~20 s IMU/GPS).

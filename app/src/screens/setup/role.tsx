@@ -16,7 +16,9 @@ import { resumeRoute } from './progress';
 
 // FR-CON-1. Selecting a path does not grant consent or complete enrolment.
 function choose(role: Exclude<Role, 'both'>) {
-  useSettings.getState().set({ role });
+  // Someone who already helps a driver keeps that role while setting up their own car.
+  const { role: current, set } = useSettings.getState();
+  set({ role: role === 'driver' && current === 'both' ? 'both' : role });
   router.push(role === 'driver' ? '/consent' : '/contact/invite');
 }
 

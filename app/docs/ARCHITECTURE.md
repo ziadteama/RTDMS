@@ -147,6 +147,12 @@ refractory). Tests: `crash/detector.test.ts` (unit, synthetic replay, real-recor
   `clip_state` decides what is shown (`pending` is polled every 3 s while on screen; `unavailable`
   is never downloaded). The player puts 0 s ten seconds before the end of the clip.
 
+## Settings, contacts and the contact role (`screens/settings/`, `screens/contact/`)
+
+Settings pages are parked-only. `services/contact.ts` owns emergency contacts: names and numbers in SecureStore, role, state and on/off in the database; only **active** contacts are texted (`emergency.ts`) or mirrored to the cloud, and the service texts each new number its invitation code. `services/privacy.ts` deletes everything: refused during an SOS, the unit is asked to forget the phone, phone data goes, and cloud installs that cannot be reached stay pending in `sahi.cloud_delete` and are retried at start. The unit update flow exists only in demo mode; a real unit shows its version.
+
+The contact role uses its own cloud install (`services/contact-role.ts`, `relay/contact-role.ts`), so opting out never touches the driver's one. Requests are held in memory only (no offline list after a restart), coordinates are dropped after 24 h, and an acknowledgement shows only after the service returns 201. `services/push.ts` loads `expo-notifications` lazily; without Firebase configuration no token is stored and the screens say the phone gets SMS only.
+
 ## Incident retry queue (`services/incident-queue.ts`)
 
 Pure-core queue with injected sender and clock:

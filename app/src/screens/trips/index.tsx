@@ -81,6 +81,22 @@ function Header({ trips }: { trips: StoredTrip[] }) {
   );
 }
 
+/** Crashes and SOS that belong to no saved drive: still reachable. */
+function Loose() {
+  const loose = useDbQuery(() => db.incidents().filter((i) => i.tripId === null));
+  if (!loose.length) return null;
+  return (
+    <View style={{ paddingTop: spacing.xs }}>
+      <ListCard title={t('trips.loose')}>
+        {loose.map((i) => (
+          <LinkRow key={i.id} icon="sos" label={t(`trips.loose.${i.kind}`)} detail={formatDateTime(i.t)}
+            onPress={() => router.push({ pathname: '/incident/[id]', params: { id: String(i.id) } })} />
+        ))}
+      </ListCard>
+    </View>
+  );
+}
+
 export function Trips() {
   const insets = useInsets();
   const trips = useDbQuery(() => db.listTrips());
@@ -101,7 +117,9 @@ export function Trips() {
           </TitleCard>
         }
         ListFooterComponent={
-          trips.length ? (
+          <>
+          <Loose />
+          {trips.length ? (
             <View style={{ paddingTop: spacing.xs }}>
               <ListCard>
                 <LinkRow icon="trips" label={t('trips.coaching')} detail={t('trips.coachingSub')} onPress={() => router.push('/trips/coaching')} />
@@ -112,7 +130,8 @@ export function Trips() {
             <Card style={{ marginTop: spacing.xs, paddingHorizontal: spacing.md }}>
               <LinkRow icon="play" label={t('trips.clips')} onPress={() => router.push('/trips/clips')} />
             </Card>
-          )
+          )}
+          </>
         }
       />
     </ListPage>

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { DarkTheme, DefaultTheme, usePathname, Stack, ThemeProvider as NavigationTheme } from 'expo-router';
+import { DarkTheme, DefaultTheme, router, usePathname, Stack, ThemeProvider as NavigationTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -10,7 +10,10 @@ import { dx } from '@/i18n/diagnostics';
 import { useDrivingLock } from '@/screens/drive/use-driving-lock';
 import { active, snapshots, watchSos } from '@/services/sos-controller';
 import { destination } from '@/state/navigation';
+import { refreshInbox, signedIn, useContact } from '@/services/contact-role';
 import { observeEmergencies } from '@/services/emergency';
+import { retryCloudDeletion } from '@/services/privacy';
+import { watchPush } from '@/services/push';
 import { useRuntime } from '@/services/runtime';
 import { useSettings } from '@/state/settings';
 import { stackOptions, ThemeProvider, useTheme } from '@/theme';
@@ -34,6 +37,15 @@ function hasEmergency() {
 
 const hidden = { headerShown: false };
 
+/** A tapped app alert leads to the inbox, or to the phone check first. Guards keep drivers on the road screens. */
+function openFromPush() {
+  const { identity } = useContact.getState();
+  if (!identity) return;
+  const to = signedIn(identity) && identity.consented ? '/contact/inbox' : '/contact/verify';
+  // A tap that starts the app arrives before the navigator has mounted.
+  setTimeout(() => router.push(to), 0);
+}
+
 function Navigator() {
   const t = useT();
   const { scheme, colors } = useTheme();
@@ -47,6 +59,9 @@ function Navigator() {
   const parked = home === '/live';
   const setup = home === '/role';
   useEffect(observeEmergencies, []);
+  // FR-SET-3: finish a cloud deletion that could not be reached before.
+  useEffect(() => { void retryCloudDeletion().catch(() => {}); }, []);
+  useEffect(() => watchPush(openFromPush, () => { void refreshInbox().catch(() => {}); }), []);
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
   return (
     <NavigationTheme
@@ -70,7 +85,8 @@ function Navigator() {
         <Stack.Protected guard={setup || parked}>
           <Stack.Screen name="keep-running" options={hidden} />
         </Stack.Protected>
-        <Stack.Protected guard={home === '/contact/inbox' || (parked && role === 'both')}>
+        {/* A driver who is also a contact keeps the inbox while setting driving up. */}
+        <Stack.Protected guard={home === '/contact/inbox' || (role === 'both' && (setup || parked))}>
           <Stack.Screen name="contact/inbox" options={hidden} />
           <Stack.Screen name="contact/request/[id]" options={hidden} />
           <Stack.Screen name="contact/preferences" options={hidden} />
@@ -90,10 +106,11 @@ function Navigator() {
           <Stack.Screen name="trips/coaching" options={hidden} />
           <Stack.Screen name="trips/clips" options={hidden} />
           <Stack.Screen name="trips/share" options={hidden} />
-          <Stack.Screen name="settings/unit" options={{ title: t('settings.unit') }} />
+          <Stack.Screen name="settings/unit" options={hidden} />
           <Stack.Screen name="settings/alerts" options={{ title: t('settings.alerts') }} />
           <Stack.Screen name="settings/emergency" options={{ title: t('settings.emergency') }} />
-          <Stack.Screen name="settings/about" options={{ title: t('settings.about') }} />
+          <Stack.Screen name="settings/about" options={hidden} />
+          <Stack.Screen name="settings/permissions" options={hidden} />
           <Stack.Screen name="settings/update" options={hidden} />
           <Stack.Screen name="settings/devices" options={hidden} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -101,9 +118,9 @@ function Navigator() {
           <Stack.Screen name="incident/[id]" options={{ title: t('incident.title') }} />
           <Stack.Screen name="calibrate" options={{ title: t('cal.title'), presentation: 'modal', headerShown: false }} />
           <Stack.Screen name="phone-calibration" options={{ title: t('cal.eye.title'), presentation: 'modal' }} />
-          <Stack.Screen name="contacts" options={{ title: t('contacts.title') }} />
+          <Stack.Screen name="contacts" options={hidden} />
           <Stack.Screen name="pair" options={{ title: t('onb.pair.title'), presentation: 'modal' }} />
-          <Stack.Screen name="privacy" options={{ title: t('settings.whatStored') }} />
+          <Stack.Screen name="privacy" options={hidden} />
           <Stack.Screen
             name="diagnostics"
             options={{

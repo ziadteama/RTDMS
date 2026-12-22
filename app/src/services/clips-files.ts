@@ -66,6 +66,11 @@ export function removeClipFiles(id: string): void {
   }
 }
 
+/** FR-SET-3: the last export holds trips, so it goes with them. */
+export function removeExport(): void {
+  drop(new File(Paths.cache, 'sahi-trips.json'));
+}
+
 export function writeExport(text: string): string {
   const out = new File(Paths.cache, 'sahi-trips.json');
   drop(out);

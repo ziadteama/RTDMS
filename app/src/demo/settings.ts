@@ -1,8 +1,9 @@
-import type { ContactInfo } from '@/state/db-api';
 import { useSettings } from '@/state/settings';
 
-const contacts: ContactInfo[] = [{
-  id: 'demo-contact', role: 'sms', active: true, enrolment: 'unknown', lastTest: null,
-}];
+/** E3 only exists for a unit that can update itself; demo mode shows what that looks like. */
+export const UPDATE_STATES = ['current', 'available', 'moving', 'downloading', 'restarting', 'done', 'rollback', 'failed', 'offline'] as const;
+export type UpdateState = (typeof UPDATE_STATES)[number];
 
-export const useSettingsDemo = () => useSettings(s => s.demo ? contacts : null);
+const update = { version: '1.0', next: '1.1', percent: 64 };
+
+export const useSettingsDemo = () => useSettings((s) => (s.demo ? update : null));

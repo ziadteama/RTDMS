@@ -104,3 +104,12 @@ test.each([['SQLite', db], ['web', webDb]] as const)('%s stores evidence, disput
   expect(store.contact('1')).toBeNull();
   expect(store.clips()).toEqual([]);
 });
+
+test.each([['SQLite', db], ['web', webDb]] as const)('%s deletes heart rate and keeps the drives', (_, store) => {
+  store.wipe();
+  const id = store.startTrip(1, false);
+  store.addHr(id, 2, 70);
+  store.deleteHr();
+  expect(store.hr(id)).toEqual([]);
+  expect(store.getTrip(id)).not.toBeNull();
+});
