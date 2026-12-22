@@ -64,10 +64,9 @@ def test_ble_http_times(service, clock, synced) -> None:
             validate(name, http)
             assert http["t"] == expected[name]
             assert http["t_src"] == ("phone" if synced else "pi")
-            assert (
-                not {"motion", "wrist_still_s", "ack_age_s", "echo_seq", "fatigue_probability"}
-                & http.keys()
-            )
+            if char is Char.PHYSIO:
+                assert http["ack_age_s"] == 2
+            assert not {"motion", "wrist_still_s", "echo_seq", "fatigue_probability"} & http.keys()
         service.state.set_decision(FusionDecision(AlertPattern.MAX, []))
         clock.advance(0.25)
         service.notifier.step()

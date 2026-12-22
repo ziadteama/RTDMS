@@ -28,16 +28,18 @@ def _calls(tmp_path: Path) -> list[str]:
 
 def test_unit_contents() -> None:
     text = UNIT.read_text()
-    assert "--no-camera --ble --buzzer none --port 8090" in text
-    assert "Environment=STATE_DIRECTORY=%h/.local/state/rtdms" in text
+    lines = text.splitlines()
     for line in (
-        "Restart=on-failure",
-        "Nice=10",
-        "CPUWeight=20",
-        "IOSchedulingClass=idle",
+        "ExecStart=%h/rtdms/.venv/bin/rtdms-pi --camera --rotate ${RTDMS_ROTATE} "
+        "--stream-port 8080 --ble --buzzer none --port 8090 $RTDMS_EXTRA_ARGS",
+        "Environment=STATE_DIRECTORY=%h/.local/state/rtdms",
+        "Restart=always",
+        "Nice=0",
+        "CPUWeight=100",
+        "IOSchedulingClass=best-effort",
         "WantedBy=default.target",
     ):
-        assert line in text
+        assert line in lines
     assert "password" not in text.lower()
     assert "secret" not in text.lower()
 
