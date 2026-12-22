@@ -51,6 +51,8 @@ data class Emergency(
   var superseded: Boolean = false
 ) : Serializable {
   val active get() = end == null
+  // When the text leaves: at zero, or a little later while there is no location at all.
+  val sendAt get() = (approved ?: deadline).let { if (fix == null) it.after(FIX_WAIT) else it }
   companion object { private const val serialVersionUID = 1L }
 }
 
@@ -90,6 +92,8 @@ fun betterFix(current: Fix?, candidate: Fix?, now: Long): Fix? {
   return if (a < b || a == b && newer >= 0) new else old
 }
 
+// An SOS without any location waits this long after zero for one, then goes out anyway.
+const val FIX_WAIT = 5000L
 private const val SMS_LIMIT = 160
 
 // Printable GSM-7 only, so one message stays one message with any contact or driver name.
@@ -204,19 +208,21 @@ class SosEngine(private val clock: () -> Moment, private val store: SosStore, pr
       row.end = clock()
     } else {
       row.approved = clock()
-      begin(row)
+      if (row.fix != null || row.stage != Stage.COUNTDOWN) begin(row)
     }
     store.write(rows)
   }
 
-  @Synchronized fun improve(uuid: String, fix: Fix) {
+  // True when the SOS was only waiting for this location.
+  @Synchronized fun improve(uuid: String, fix: Fix): Boolean {
     val rows = store.read()
-    val row = rows.find { it.uuid == uuid && it.stage == Stage.COUNTDOWN } ?: return
+    val row = rows.find { it.uuid == uuid && it.stage == Stage.COUNTDOWN } ?: return false
     val best = betterFix(row.fix, fix, clock().wall)
     if (best != row.fix) {
       row.fix = best
       store.write(rows)
     }
+    return clock().until(row.sendAt) <= 0
   }
 
   // FR-SOS-6. "I'm OK" after the countdown: stop the SOS and tell everyone it reached,
@@ -420,7 +426,7 @@ class SosEngine(private val clock: () -> Moment, private val store: SosStore, pr
         continue
       }
       if (row.stage == Stage.COUNTDOWN) {
-        if (remaining > 0) continue
+        if (now.until(row.sendAt) > 0) continue
         begin(row)
         store.write(rows)
       }
@@ -485,7 +491,7 @@ class SosEngine(private val clock: () -> Moment, private val store: SosStore, pr
       val end = row.end
       when {
         row.decision -> emptyList()
-        end == null -> listOf(if (row.stage == Stage.COUNTDOWN) now.until(row.deadline) else 0L)
+        end == null -> listOf(if (row.stage == Stage.COUNTDOWN) now.until(row.sendAt) else 0L)
         else -> row.contacts.mapNotNull { it.next?.let(now::until) } +
           row.contacts.mapNotNull { it.clearNext?.let(now::until) } +
           listOfNotNull(if (clearPending(row) || row.contacts.any { it.state == SmsState.QUEUED && it.next == null }) 0L else null) +

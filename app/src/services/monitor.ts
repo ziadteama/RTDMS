@@ -129,7 +129,10 @@ export function startMonitor(): () => void {
         killServiceOnDestroy: false,
       },
     }).catch(() => setLive({ gpsAt: null, serviceRefused: true }));
+  const warm = () => { if (!demo) SahiNative?.warmLocation?.(); };
+  warm();
   const app = AppState.addEventListener('change', (state) => {
+    if (state === 'active') warm();
     if (state === 'active' && Platform.OS === 'android' && useLive.getState().serviceRefused)
       void locationPermission().then((granted) => (granted && !stopped ? startService() : undefined));
   });

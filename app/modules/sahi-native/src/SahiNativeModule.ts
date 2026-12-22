@@ -17,6 +17,8 @@ declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   /** Device Location is switched off: an SOS could not say where you are. */
   locationOff(): boolean;
   openLocationSettings(): void;
+  /** Gets a first location early, so an SOS starts with one. */
+  warmLocation?(): void;
   /** Shows the current screen over the lock screen (the SOS countdown). */
   setShowOverLock(on: boolean): void;
   mirroredSos(uuid: string): void;

@@ -43,6 +43,8 @@ function Counting({ row }: { row: SosSnapshot }) {
   // Siren, strobe and the voice check for a crash or an unresponsive driver, not a manual SOS.
   const alarm = useSettings((s) => s.crashAlarm) && !manual && !row.decision;
   const nobody = row.contacts.length === 0;
+  // At zero (or "Send now") without any location, the engine waits up to 5 s for one.
+  const locating = left === 0 && !row.decision && !nobody;
   const title = t(row.kind === 'crash' ? 'sos.crash' : row.kind === 'unresponsive' ? 'sos.unresponsive' : 'sos.manualTitle');
   const leftRef = useRef(left);
 
@@ -108,13 +110,13 @@ function Counting({ row }: { row: SosSnapshot }) {
         contentContainerStyle={{ padding: spacing.gutter, gap: spacing.lg }}>
         <View style={{ gap: spacing.xs }}>
           <Text variant="title" accessibilityRole="header">{title}</Text>
-          <Text tone="secondary">{t(row.decision ? 'sos.late' : nobody ? 'sos.nobody' : 'sos.atZero')}</Text>
+          <Text tone="secondary">{t(row.decision ? 'sos.late' : nobody ? 'sos.nobody' : locating ? 'sos.locating' : 'sos.atZero')}</Text>
         </View>
         <View style={{ gap: spacing.sm }}>
           <Button title={t('sos.ok')} size="xl" onPress={ok} />
           {nobody
             ? <Button title={t('sos.callHelp')} variant="ghost" size="lg" onPress={() => router.push('/sos/call')} />
-            : <Button title={t('sos.sendNow')} variant="ghost" size="lg" onPress={() => control(row.uuid, false)} />}
+            : locating ? null : <Button title={t('sos.sendNow')} variant="ghost" size="lg" onPress={() => control(row.uuid, false)} />}
           {notes.map((note) => <Text key={note} variant="caption" tone="secondary" accessibilityRole="alert">{note}</Text>)}
         </View>
       </ScrollView>

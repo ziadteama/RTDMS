@@ -199,6 +199,7 @@ class SosEngineTest {
     val row = e.start("empty", 1, "unresponsive", 45, emptyList(), null)
     assertEquals(45000L, time.until(row.deadline))
     e.command(row.uuid, false)
+    time = time.after(FIX_WAIT)
     e.recover()
     assertEquals(Stage.DISPATCHED, current().stage)
     assertTrue(modem.isEmpty())
@@ -294,9 +295,52 @@ class SosEngineTest {
     process().clearReport("uuid", index, current().contacts[index].clearAttempt, 0, ok, noSignal)
   private fun dispatch(count: Int): SosEngine {
     val engine = process()
-    time = engine.start("uuid", 1, "crash", 30, List(count) { Recipient("$it", "", "$it") }, null, driver = "Ahmed").deadline
+    time = engine.start("uuid", 1, "crash", 30, List(count) { Recipient("$it", "", "$it") }, Fix(-90.0, 180.0, 0, 5.0), driver = "Ahmed").deadline
     engine.recover()
     return engine
+  }
+
+  private fun unlocated(): SosEngine = process().also {
+    it.start("uuid", 1, "manual", 10, listOf(Recipient("0", "", "0")), null)
+  }
+
+  @Test fun waitsBrieflyForAFirstLocation() {
+    val engine = unlocated()
+    time = current().deadline.after(2400)
+    engine.recover()
+    assertTrue(modem.isEmpty())
+    assertTrue(engine.improve("uuid", Fix(30.0, 31.0, time.wall, 13.0)))
+    engine.recover()
+    assertTrue(current().body!!.contains("30.00000,31.00000"))
+    repeat(3) { process().recover() }
+    assertEquals(1, modem.size)
+  }
+
+  @Test fun sendsWithoutALocationAfterTheWait() {
+    val engine = unlocated()
+    assertEquals(10000 + FIX_WAIT, engine.delay(store().read()))
+    time = current().deadline.after(FIX_WAIT)
+    process().recover()
+    assertTrue(current().body!!.contains("Location unknown"))
+    assertEquals(1, modem.size)
+  }
+
+  @Test fun sendNowWaitsTheSameAndCanStillBeCancelled() {
+    var engine = unlocated()
+    engine.command("uuid", false)
+    engine.recover()
+    assertTrue(modem.isEmpty())
+    assertEquals(FIX_WAIT, engine.delay(store().read()))
+    engine.command("uuid", true)
+    time = time.after(60000)
+    engine.recover()
+    assertTrue(modem.isEmpty())
+    reset()
+    engine = unlocated()
+    engine.command("uuid", false)
+    time = time.after(FIX_WAIT)
+    engine.recover()
+    assertEquals(1, modem.size)
   }
 
   @Test fun allClearOnlyToThoseReachedOrUnknown() {

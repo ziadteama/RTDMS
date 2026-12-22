@@ -77,6 +77,7 @@ class SahiNativeModule : Module() {
     Function("mirroredSos") { uuid: String -> SosRuntime.get(context).mirrored(uuid) }
     Function("allClearSos") { uuid: String -> SosRuntime.get(context).allClear(uuid) }
     Function("retrySos") { uuid: String, contact: String -> SosRuntime.get(context).retry(uuid, contact) }
+    Function("warmLocation") { SosRuntime.get(context).warmLocation() }
     Function("locationOff") { SosRuntime.get(context).locationOff() }
     Function("openLocationSettings") {
       context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -230,7 +230,7 @@ internal class SosRuntime private constructor(val app: Context) {
       if (limited) notifyProblem("SOS alarm only. Open Sahi now.")
       if (requested != active.uuid && active.stage == Stage.COUNTDOWN) {
         requested = active.uuid
-        runCatching { requestFix(active.uuid, now().until(active.deadline)) }
+        runCatching { requestFix(active.uuid, now().until(active.deadline) + FIX_WAIT) }
       }
     }
     if (active == null || active.decision || active.stage != Stage.COUNTDOWN) stopFix()
@@ -305,7 +305,9 @@ internal class SosRuntime private constructor(val app: Context) {
       override fun onLocationChanged(l: Location) {
         val found = fixOf(l)
         receiverWorker.execute {
-          synchronized(this@SosRuntime) { runCatching { engine.improve(uuid, found) } }
+          synchronized(this@SosRuntime) {
+            if (runCatching { engine.improve(uuid, found) }.getOrDefault(false)) safeRun()
+          }
         }
       }
       override fun onProviderEnabled(provider: String) {}
@@ -320,6 +322,26 @@ internal class SosRuntime private constructor(val app: Context) {
     handler.postDelayed(stopListening, remaining.coerceAtLeast(1))
   }
 
+  // Asked for when Sahi opens and when a drive starts, so an SOS begins with a known place:
+  // the first network fix can take longer than the 10 s manual countdown.
+  fun warmLocation() {
+    if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) && !granted(Manifest.permission.ACCESS_COARSE_LOCATION)) return
+    val known = runCatching { lastKnown() }.getOrNull()
+    if (known != null && System.currentTimeMillis() - known.at < 60000) return
+    val once = object : LocationListener {
+      override fun onLocationChanged(l: Location) { locations.removeUpdates(this) }
+      override fun onProviderEnabled(provider: String) {}
+      override fun onProviderDisabled(provider: String) {}
+      override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    }
+    runCatching {
+      if (LocationManager.NETWORK_PROVIDER in locations.allProviders && locations.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+        locations.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 0f, once, Looper.getMainLooper())
+        handler.postDelayed({ locations.removeUpdates(once) }, 60000)
+      }
+    }
+  }
+
   private fun stopFix() {
     handler.removeCallbacks(stopListening)
     listener?.let { runCatching { locations.removeUpdates(it) } }
@@ -331,7 +353,7 @@ internal class SosRuntime private constructor(val app: Context) {
     return JSONArray(store.read().map { row ->
       JSONObject().put("id", row.id).put("uuid", row.uuid).put("kind", row.kind)
         .put("trigger", row.trigger.wall).put("deadline", row.deadline.wall)
-        .put("remaining", now.until(row.deadline)).put("stage", row.stage.name)
+        .put("remaining", now.until(row.approved ?: row.deadline)).put("stage", row.stage.name)
         .put("mirrored", row.mirrored)
         .put("archivedSent", row.archivedSent).put("archivedUnknown", row.archivedUnknown)
         .put("decision", row.decision).put("limited", limited || inexact)
