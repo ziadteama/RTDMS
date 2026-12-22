@@ -1,91 +1,132 @@
 import { router } from 'expo-router';
-import { useWindowDimensions, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 
 import { Button } from '@/components/button';
 import type { Face } from '@/components/car';
+import { Scene, TitleCard } from '@/components/flow';
+import { DashboardUnit } from '@/components/illustrations';
+import { Row, Section } from '@/components/list';
 import { LiveView } from '@/components/live-view';
-import { Card, CarStage, PanelStatusBar, RoundIconButton, useInsets } from '@/components/panel';
+import { Card, CarStage } from '@/components/panel';
+import { ProgressBar } from '@/components/progress-bar';
 import { Text } from '@/components/text';
-import { useT } from '@/i18n';
+import { useT, type StringKey } from '@/i18n';
+import { useDrivingLock } from '@/screens/drive/use-driving-lock';
 import { pi } from '@/services/pi';
+import { startPoller } from '@/services/poller';
+import { useLive } from '@/state/live';
+import { useSettings } from '@/state/settings';
 import { radius, spacing, useTheme } from '@/theme';
 
-import { stepCopy, type State } from './machine';
+import { SetupPage } from '../setup-page';
+import type { State } from './machine';
 import { usePiCalibration } from './use-pi-calibration';
 
-/** The car does what the driver should do, so the step is clear without reading. */
-function calibrationFace({ phase, step }: State, online: boolean): Face {
-  if (phase === 'done') return 'drive';
-  if (phase === 'failed' || step === 'waiting_face') return 'noFace';
-  if (phase === 'following' && (step === 'closed' || step === 'countdown_closed')) return 'closed';
-  return online ? 'ok' : 'offline';
-}
+/** Step length from FR-UNT-3; the seconds left always come from the unit. */
+const OPEN_S = 10;
+const CLOSED_S = 3;
 
-function Instruction({ phase, step, left, online }: State & { online: boolean }) {
+/** Unit video over a car that does what the driver should do (there is no video over Bluetooth). */
+function Preview({ face, video }: { face: Face; video: boolean }) {
   const t = useT();
   const { colors } = useTheme();
-  if (phase === 'intro')
-    return (
-      <View style={{ gap: spacing.sm }}>
-        <Text variant="title">{t(online ? 'cal.introTitle' : 'live.notConnected')}</Text>
-        <Text tone="secondary">{t(online ? 'cal.intro' : 'banner.offlineHint')}</Text>
-      </View>
-    );
-  if (phase === 'done') return <Text variant="title">{t('cal.done')}</Text>;
-  if (phase === 'failed')
-    return (
-      <Text variant="headline" color={colors.alert.continuous} selectable>
-        {t('cal.failed')}
-      </Text>
-    );
+  const url = video ? pi().streamUrl() : null;
   return (
-    <View style={{ gap: spacing.xs, minHeight: 130 }} accessibilityLiveRegion="assertive">
-      <Text variant="title">{step ? t(stepCopy[step]) : t('cal.starting')}</Text>
-      {phase === 'following' && left !== null ? <Text variant="metric">{`${Math.ceil(left)} s`}</Text> : null}
-    </View>
+    <Card style={{ flexGrow: 1, minHeight: 240, padding: spacing.sm, gap: spacing.xs, backgroundColor: colors.panel.calm.bg }}>
+      <View style={{ flex: 1, borderRadius: radius.md, overflow: 'hidden' }}>
+        <CarStage face={face} style={{ flex: 1 }} />
+        {url ? (
+          <View style={{ position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 }}>
+            <LiveView url={url} label={t('live.camera')} />
+          </View>
+        ) : null}
+      </View>
+      <Text variant="caption" color={colors.panel.calm.fg2}>{t('cal.view')}</Text>
+    </Card>
   );
+}
+
+function view({ phase, step }: State): { title: StringKey; copy?: StringKey; face: Face } {
+  if (phase === 'starting' && !step) return { title: 'cal.starting', face: 'ok' };
+  if (step === 'waiting_face') return { title: 'cal.framing', copy: 'cal.waitingFace', face: 'noFace' };
+  if (step === 'countdown_closed' || step === 'closed') return { title: 'cal.step2', copy: 'cal.closedCopy', face: 'closed' };
+  return { title: 'cal.step1', copy: 'cal.openCopy', face: 'ok' };
 }
 
 export function PiCalibrationScreen({ onDone = () => router.back(), isOnboarding = false }: { onDone?: () => void; isOnboarding?: boolean }) {
   const t = useT();
-  const { scheme, colors } = useTheme();
-  const insets = useInsets();
-  const { height } = useWindowDimensions();
   const calibration = usePiCalibration();
-  const { phase, step, online, start } = calibration;
-  // The camera picture helps to sit right before the run and to find a lost face, not during it.
-  const framing = phase === 'intro' || phase === 'failed' || step === 'waiting_face';
-  const url = framing && online ? pi().streamUrl() : null;
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background, padding: spacing.xs, gap: spacing.xs, paddingBottom: insets.bottom + spacing.xs }}>
-      <View style={{ flex: 1, minHeight: Math.min(200, height * 0.25), backgroundColor: colors.panel.calm.bg, borderRadius: radius.lg, borderCurve: 'continuous', overflow: 'hidden', paddingTop: isOnboarding ? 0 : insets.top + spacing.xs }}>
-        {/* in onboarding the stack header above already has the title and the way back */}
-        {isOnboarding ? null : (
-          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.xs }}>
-            <PanelStatusBar dark={scheme === 'light'} />
-            <RoundIconButton icon="dismiss" label={t('common.cancel')} color={colors.panel.calm.fg} onPress={onDone} />
-            <Text variant="headline" color={colors.panel.calm.fg} accessibilityRole="header">
-              {t('cal.title')}
-            </Text>
-          </View>
+  const { phase, step, left, online, start, rejected } = calibration;
+  const [framing, setFraming] = useState(false);
+  const face = useLive((s) => s.status?.face === true);
+  const onboarded = useSettings((s) => s.onboarded);
+  const moving = useDrivingLock();
+  // The app's own poller starts after setup; during setup this screen needs the unit's reports.
+  useEffect(() => (onboarded ? undefined : startPoller()), [onboarded]);
+
+  const skip = isOnboarding ? <Button title={t('cal.skip')} variant="ghost" onPress={onDone} /> : null;
+  const page = (children: React.ReactNode) => (
+    <SetupPage step="calibrate" progress={isOnboarding}>{children}</SetupPage>
+  );
+  const run = () => { setFraming(false); void start(); };
+
+  if (phase === 'done') {
+    return page(
+      <TitleCard title={t('cal.done')} copy={t('cal.doneCopy')}>
+        <CarStage face="ok" style={{ height: 200 }} />
+        <Button title={t('onb.continue')} onPress={onDone} />
+      </TitleCard>,
+    );
+  }
+  if (phase === 'failed') {
+    return page(
+      <>
+        <Scene><DashboardUnit mode={rejected ? 'focus' : 'failed'} /></Scene>
+        <TitleCard title={t(rejected ? 'cal.poor' : 'cal.failed')} copy={t(rejected ? 'cal.poorCopy' : 'cal.failedCopy')}>
+          <Button title={t('cal.again')} disabled={!online} onPress={run} />
+          {!rejected && onboarded ? <Button title={t('cal.checkUnit')} variant="ghost" onPress={() => router.push('/health')} /> : null}
+          {skip}
+        </TitleCard>
+      </>,
+    );
+  }
+  const video = online && !moving;
+  if (phase === 'intro') {
+    return page(
+      <>
+        <Preview face={online ? (framing && !face ? 'noFace' : 'ok') : 'offline'} video={video} />
+        {framing ? (
+          <TitleCard title={t('cal.framing')} copy={t('cal.framingCopy')}>
+            <Section>
+              <Row icon={face ? 'check' : 'close'} label={t('cal.face')} detail={t(face ? 'cal.ready' : 'cal.notReady')} />
+            </Section>
+            <Button title={t('onb.continue')} disabled={!online || !face} onPress={run} />
+            {skip}
+          </TitleCard>
+        ) : (
+          <TitleCard title={t(online ? 'cal.introTitle' : 'live.notConnected')} copy={t(online ? 'cal.intro' : 'banner.offlineHint')}>
+            <Button title={t('cal.start')} disabled={!online || moving} onPress={() => setFraming(true)} />
+            {skip}
+          </TitleCard>
         )}
-        <View style={{ flex: 1, margin: spacing.md }}>
-          <CarStage face={calibrationFace(calibration, online)} style={{ flex: 1 }} />
-          {url ? (
-            <View style={{ position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 }}>
-              <LiveView url={url} label={t('live.camera')} />
-            </View>
+      </>,
+    );
+  }
+  const now = view(calibration);
+  const total = step === 'open' ? OPEN_S : step === 'closed' ? CLOSED_S : null;
+  return page(
+    <>
+      <Preview face={online ? now.face : 'offline'} video={video} />
+      <View accessibilityLiveRegion="assertive">
+        <TitleCard title={t(now.title)} copy={now.copy ? t(now.copy) : undefined}>
+          {total !== null && left !== null ? (
+            <ProgressBar label={t(step === 'open' ? 'cal.eyesOpen' : 'cal.eyesClosed')} value={Math.max(0, total - left)} max={total} />
           ) : null}
-        </View>
+          {phase === 'following' && left !== null ? <Text variant="metric">{t('cal.left', { s: Math.ceil(left) })}</Text> : null}
+          {skip}
+        </TitleCard>
       </View>
-      <Card>
-        <Instruction {...calibration} />
-        {phase === 'intro' || phase === 'failed' ? (
-          <Button title={phase === 'failed' ? t('cal.again') : t('cal.start')} size="lg" disabled={!online} onPress={() => void start()} />
-        ) : null}
-        {phase === 'done' ? <Button title={t('cal.close')} size="lg" onPress={onDone} /> : null}
-        {isOnboarding && phase !== 'done' ? <Button title={t('cal.skip')} variant="ghost" onPress={onDone} /> : null}
-      </Card>
-    </View>
+    </>,
   );
 }

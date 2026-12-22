@@ -4,6 +4,10 @@ import type { SosJson, SosSnapshot, SosStart, NotifyChannel, SahiNativeModuleEve
 
 declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   hasTelephony(): boolean;
+  /** One test text; the answer comes from Android's sent and delivery callbacks only. */
+  sendTestSms?(phone: string, body: string): Promise<'delivered' | 'sent' | 'failed' | 'unknown'>;
+  /** Android's battery-optimisation exemption. Says nothing about vendor auto-launch. */
+  isBatteryUnrestricted?(): boolean | null;
   startSos(input: SosJson<SosStart>): SosJson<SosSnapshot[]>;
   cancelSos(uuid: string): SosJson<SosSnapshot[]>;
   sendNow(uuid: string): SosJson<SosSnapshot[]>;

@@ -4,7 +4,8 @@ export const RESPONSE_TIMEOUT_MS = 15_000;
 export const RUN_TIMEOUT_MS = 120_000;
 export type Phase = 'intro' | 'starting' | 'following' | 'done' | 'failed';
 export type Step = PiDrowsiness['calibration_step'];
-export type State = { phase: Phase; sawCalibrating: boolean; step: Step; left: number | null };
+/** `rejected`: the unit ran and refused the reading (try again). Otherwise the run never finished. */
+export type State = { phase: Phase; sawCalibrating: boolean; step: Step; left: number | null; rejected?: boolean };
 type Event = { type: 'start' | 'fail' | 'no-response' } | { type: 'status'; value?: PiDrowsiness };
 export const initial: State = { phase: 'intro', sawCalibrating: false, step: null, left: null };
 
@@ -28,7 +29,7 @@ export function reduce(state: State, event: Event): State {
     step: d?.calibration_step ?? null, left: d?.calibration_left_s ?? null,
   };
   if (state.sawCalibrating) {
-    if (d?.calibration === 'failed' || d?.message.startsWith('calibration failed')) return { ...state, phase: 'failed' };
+    if (d?.calibration === 'failed' || d?.message.startsWith('calibration failed')) return { ...state, phase: 'failed', rejected: true };
     if (d?.calibration === 'ok' || d?.message === 'calibrated') return { ...state, phase: 'done' };
   }
   if (d?.calibration_step) return {

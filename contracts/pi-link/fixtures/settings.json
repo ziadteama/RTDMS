@@ -13,5 +13,11 @@
     "distraction": true,
     "phone": true,
     "physiology": true
+  },
+  "category_sensitivity": {
+    "drowsiness": "high",
+    "distraction": "normal",
+    "phone": "low",
+    "drinking": "normal"
   }
 }

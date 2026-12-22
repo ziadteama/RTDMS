@@ -248,13 +248,13 @@ Evidence: **none** = no test or run; **unit** = automated test exists (container
 | FR-SOS-2 | `SosEngine.kt`, `SosAndroid.kt`, `app/src/app/sos.tsx` | `SosEngineTest.fiveKills`, `race`, TC-SOS-RESUME, D10 | SAH-7 JVM tests passed, C1 device gate open |
 | FR-SOS-4/5 | `SosEngine.kt`, `SosResult`, `sos-controller.ts` | `multipartEvidenceAndRetry`, `interruptedSubmission`, `sos-controller.test.ts`, D10 | SAH-7 JVM and composer tests passed, C2 carrier and process-death checks open, cloud pending |
 | FR-SOS-6/9 | new (`relay/`, `contracts/sos-relay`) | TC-SOS-RETRACT, TC-ACC-PURGE | none |
-| FR-SOS-8 | `app/src/screens/contacts.tsx`, `services/phone.ts` | `phone.test.ts` | unit |
+| FR-SOS-8 | `app/src/screens/setup/` (first run, test message), `app/src/screens/settings/contacts.tsx`, `services/phone.ts`, `modules/sahi-native` `TestSms.kt` | `setup.test.tsx`, `phone.test.ts` | unit; test SMS not compiled or sent on a phone |
 | FR-CON-1..5 | new (app contact mode, `relay/`) | AC-CON-1..3, TC-CON-* | none |
 | FR-TRP-1/2 | `app/src/trips/score.ts`, `state/db.ts` | `score.test.ts`, `db.test.ts` | unit |
 | FR-TRP-3..6 | `app/src/app/trip/[id].tsx`, `screens/trips/` | TC-TRP-* | none |
-| FR-UNT-1 | `pi/src/rtdms_pi/pairing.py`, `app/src/screens/pair*.tsx` | D6, TC-UNT-PAIR | partial (token); owner-only not built |
+| FR-UNT-1 | `pi/src/rtdms_pi/pairing.py`, `app/src/pi/pairing.ts`, `app/src/screens/setup/pair.tsx` | D6, TC-UNT-PAIR, `pairing.test.ts`, `setup.test.tsx` | app side against a simulated 1.8 unit; no real unit yet |
 | FR-UNT-2 | `pi/src/rtdms_pi/ble/`, `app/src/services/ble-link.ts` | `ble-link.test.ts`, bench in [[Phone-Pi Link]] | bench numbers exist (Pi Bluetooth ran) |
-| FR-UNT-3 | `app/src/screens/calibration/`, `pi-calibration/` | D11, `calibration-machine.test.tsx` | unit |
+| FR-UNT-3 | `app/src/screens/setup/pi-calibration/` | D11, `calibration.test.tsx` | unit |
 | FR-UNT-4/5 | `pi/health.py`, `app/src/app/health.tsx` | TC-UNT-HEALTH | none |
 | FR-UNT-6 | new | TC-UNT-OTA | none |
 | FR-CLP-1..3 | `pi/src/rtdms_pi/incidents/`, `app/src/app/incident/[id].tsx` | M5, TC-CLP-* | none (Pi camera path never run) |

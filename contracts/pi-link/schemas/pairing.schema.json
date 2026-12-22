@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pairing",
+  "type": "object",
+  "required": [
+    "contract",
+    "state",
+    "window_open",
+    "seconds_left"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "integer"
+    },
+    "state": {
+      "enum": [
+        "unowned",
+        "owned"
+      ]
+    },
+    "window_open": {
+      "type": "boolean"
+    },
+    "seconds_left": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60
+    }
+  }
+}

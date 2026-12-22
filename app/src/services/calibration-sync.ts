@@ -1,6 +1,7 @@
 import type { PhoneCalibrationPayload } from '@/calibration/types';
 import { getBleLink } from '@/pi/ble';
 import { useLive } from '@/state/live';
+import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 
 export type CalibrationSyncStatus = 'ok' | 'rejected' | 'unreachable';
@@ -15,17 +16,19 @@ export class HttpCalibrationTransport implements CalibrationTransport {
 
   async send(payload: PhoneCalibrationPayload): Promise<CalibrationSyncStatus> {
     const baseUrl = this.getBaseUrl();
+    const token = useSecure.getState().piToken;
     try {
       const res = await fetch(`${baseUrl}/calibrate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(4000),
       });
       if (res.status === 200 || res.ok) {
         return 'ok';
       }
-      if (res.status === 408 || res.status === 429) {
+      // 401 says who we are, not what we sent: keep the profile and try again.
+      if (res.status === 401 || res.status === 408 || res.status === 429) {
         return 'unreachable';
       }
       if (res.status >= 400 && res.status < 500) {

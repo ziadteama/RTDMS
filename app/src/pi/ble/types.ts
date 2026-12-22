@@ -20,6 +20,14 @@ export type BleTarget = {
 /** A unit seen while scanning: peripheral id, advertised name, signal in dBm. */
 export type BleUnit = { id: string; name: string; rssi: number | null };
 
+/** A short connection used only for pairing and forgetting, while the running link is held. */
+export interface PairingGatt {
+  /** Parsed JSON, or null when it is not JSON; rejects when the link or characteristic is missing. */
+  read(char: 'pairing' | 'auth'): Promise<unknown>;
+  write(char: 'auth' | 'command', body: unknown): Promise<void>;
+  close(): Promise<void>;
+}
+
 export interface BleLink {
   /** Why the last attempt failed: 'auth' (the unit wants a pairing code) or 'connection'; null when fine. */
   readonly lastError: string | null;
@@ -46,6 +54,10 @@ export interface BleLink {
   incident(body: unknown, timeoutMs?: number): Promise<unknown>;
   /** One-shot scan for units advertising `name`, strongest first. Does not touch the running link. */
   scan(name: string, ms?: number): Promise<BleUnit[]>;
+  /** Is the phone's Bluetooth switched on? */
+  radioOn(): Promise<boolean>;
+  /** Connect to one unit for pairing. Rejects when it cannot be reached. */
+  open(deviceId: string): Promise<PairingGatt>;
   /** Signal strength of the connected peripheral in dBm, or null. */
   readRssi(): Promise<number | null>;
 }

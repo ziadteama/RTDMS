@@ -1,15 +1,18 @@
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 
 import { RoadScene } from '@/components/illustrations';
 import { Row, Section } from '@/components/list';
 import { NightRoad } from '@/components/night-road';
-import { useInsets } from '@/components/panel';
+import { Card, useInsets } from '@/components/panel';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
-import { t } from '@/i18n';
+import { useT } from '@/i18n';
 import { useSettings, type Role } from '@/state/settings';
-import { spacing, useTheme } from '@/theme';
+import { spacing } from '@/theme';
+
+import { resumeRoute } from './progress';
 
 // FR-CON-1. Selecting a path does not grant consent or complete enrolment.
 function choose(role: Exclude<Role, 'both'>) {
@@ -18,18 +21,25 @@ function choose(role: Exclude<Role, 'both'>) {
 }
 
 export default function RoleChoice() {
-  const { colors } = useTheme();
+  const t = useT();
   const insets = useInsets();
+  // An interrupted setup continues where it stopped; Back returns here.
+  useEffect(() => {
+    const route = resumeRoute();
+    if (route) router.push(route);
+  }, []);
   return <Screen contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top }}>
-    <View style={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: spacing.sm }}>
-      <NightRoad wordmark width={172} />
-      <Text color={colors.onInkMuted}>{t('setup.tagline')}</Text>
+    <Card style={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: spacing.sm }}>
+      <NightRoad wordmark />
+      <Text>{t('setup.tagline')}</Text>
       <RoadScene />
+    </Card>
+    <View>
+      <Section>
+        <Text variant="title" accessibilityRole="header" style={{ padding: spacing.gutter }}>{t('setup.choose')}</Text>
+        <Row label={t('setup.driver')} detail={t('setup.driverHint')} icon="live" chevron onPress={() => choose('driver')} />
+        <Row label={t('setup.contact')} detail={t('setup.contactHint')} icon="person" chevron onPress={() => choose('contact')} />
+      </Section>
     </View>
-    <Section>
-      <Text variant="title" accessibilityRole="header" style={{ padding: spacing.gutter }}>{t('setup.choose')}</Text>
-      <Row label={t('setup.driver')} detail={t('setup.driverHint')} icon="live" chevron onPress={() => choose('driver')} />
-      <Row label={t('setup.contact')} detail={t('setup.contactHint')} icon="person" chevron onPress={() => choose('contact')} />
-    </Section>
   </Screen>;
 }

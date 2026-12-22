@@ -195,15 +195,16 @@ The app asks for a native confirmation first.
 
 ## Pairing QR code
 
-A standard Wi-Fi QR with one extra field, so any phone camera can still join the hotspot:
+A standard Wi-Fi QR with extra fields, so any phone camera can still join the hotspot
+(`contracts/pi-link/CONTRACT.md` §Pairing is authoritative):
 
 ```
-WIFI:T:WPA;S:RTDMS-Pi;P:<password>;U:http://10.42.0.1:8080;;
+WIFI:T:WPA;S:<ssid>;P:<password>;U:http://10.42.0.1:8080;B:<ble name>;K:<setup code>;V:1;;
 ```
 
-`U:` (base URL) is optional; without it the app uses `http://10.42.0.1:8080`. A bare
-`http://host:port` QR also works (mock Pi on a laptop). Special characters in fields are escaped
-with `\` as in the Wi-Fi QR format. Parser + tests: `parseQr` in `src/pi/parse.ts`.
+The app needs `K` (16-character setup code, also typed as `XXXX-XXXX-XXXX-XXXX`); it derives the
+hotspot password from it. Parser: `parseUnitLabel` in `src/pi/pairing-code.ts`. A paired unit
+requires `Authorization: Bearer <owner secret>` on every HTTP request, the stream included.
 On Android the app joins with `WifiNetworkSpecifier` and binds its process to that network
 (`sahi-native` `joinWifi`), because the hotspot has no internet and Android would otherwise send
 requests for `10.42.0.1` over mobile data.

@@ -3,7 +3,7 @@ import type { BleManager, Device, Subscription } from 'react-native-ble-plx';
 
 import { authPayload, clockPayload, decode, encode } from './codec';
 import { computeBackoff, defaultManagerFactory, isAuthError, matchesTarget, MONITORED_CHARS, ResultRouter } from './link-util';
-import type { BleLink, BleNotify, BleState, BleTarget, BleUnit } from './types';
+import type { BleLink, BleNotify, BleState, BleTarget, BleUnit, PairingGatt } from './types';
 import { CHAR_UUID, SERVICE_UUID } from './uuids';
 
 export class PlxBleLink implements BleLink {
@@ -27,6 +27,8 @@ export class PlxBleLink implements BleLink {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private scanTimer: ReturnType<typeof setTimeout> | null = null;
   private clockTimer: ReturnType<typeof setInterval> | null = null;
+  private authing: Promise<void> | null = null;
+  private lastAuthAt = 0;
   private onlineSince: number | null = null;
   private btStateSub: Subscription | null = null;
 
@@ -161,9 +163,10 @@ export class PlxBleLink implements BleLink {
     if (!this.current(session)) return;
     await device.discoverAllServicesAndCharacteristics();
     if (!this.current(session)) return;
-    // No token: the unit is in DEV open mode and takes writes without auth (a token-mode unit rejects the clock write below).
+    // No token: a developer's unit in open mode. A release build never talks to a unit unauthenticated.
+    if (!this.target!.token && !__DEV__) throw Object.assign(new Error('BLE: no owner secret'), { attErrorCode: 5 });
     if (this.target!.token) {
-      await device.writeCharacteristicWithResponseForService(SERVICE_UUID, CHAR_UUID.AUTH, encode(authPayload(this.target!.token)));
+      await device.writeCharacteristicWithResponseForService(SERVICE_UUID, CHAR_UUID.AUTH, encode(authPayload(this.target!.token, 1)));
       if (!this.current(session)) return;
     }
     await device.writeCharacteristicWithResponseForService(SERVICE_UUID, CHAR_UUID.CLOCK, encode(clockPayload(Date.now())));
@@ -174,12 +177,44 @@ export class PlxBleLink implements BleLink {
     this.deviceId = device.id;
     this.onlineSince = Date.now();
     this.lastError = null;
+    // One timer. The clock goes every 60 s. Contract 1.8: any BLE connect or disconnect on the unit
+    // (the watch too) ends the session and it falls silent, so authenticate again after 3 s of that.
+    this.lastAuthAt = Date.now();
+    let ticks = 0;
     this.clockTimer = setInterval(() => {
       if (!this.current(session) || this.state !== 'online') return;
-      void device.writeCharacteristicWithResponseForService(SERVICE_UUID, CHAR_UUID.CLOCK, encode(clockPayload(Date.now())))
-        .catch(() => {}); // retried next tick
-    }, 60_000);
+      if (++ticks % 60 === 0) void this.write(device, CHAR_UUID.CLOCK, encode(clockPayload(Date.now()))).catch(() => {});
+      if (this.target?.token && Date.now() - Math.max(this.lastNotifyAt ?? 0, this.lastAuthAt) > 3000)
+        void this.reauth(device, session).catch(() => {});
+    }, 1000);
     this.setState('online');
+  }
+
+  /** A refused owner secret means ownership changed: drop the link and report 'auth'. */
+  private reauth(device: Device, session: number): Promise<void> {
+    const token = this.target?.token;
+    if (!token) return Promise.resolve();
+    this.lastAuthAt = Date.now();
+    this.authing ??= device
+      .writeCharacteristicWithResponseForService(SERVICE_UUID, CHAR_UUID.AUTH, encode(authPayload(token, 1)))
+      .then(() => {}, (error) => {
+        if (isAuthError(error)) this.failed(session, error);
+        throw error;
+      })
+      .finally(() => { this.authing = null; });
+    return this.authing;
+  }
+
+  /** Write with response; a session that has ended is renewed once and the write repeated. */
+  private async write(device: Device, uuid: string, value: string): Promise<void> {
+    const send = () => device.writeCharacteristicWithResponseForService(SERVICE_UUID, uuid, value);
+    try {
+      await send();
+    } catch (error) {
+      if (!isAuthError(error) || !this.target?.token) throw error;
+      await this.reauth(device, this.session);
+      await send();
+    }
   }
 
   private subscribeAll(device: Device, session: number): void {
@@ -227,6 +262,7 @@ export class PlxBleLink implements BleLink {
   private cleanupConnection(): void {
     if (this.clockTimer) clearInterval(this.clockTimer);
     this.clockTimer = null;
+    this.authing = null;
     this.stopScan();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
@@ -253,21 +289,25 @@ export class PlxBleLink implements BleLink {
   async read(char: 'settings' | 'health'): Promise<unknown> {
     const dev = this.needDevice();
     const uuid = char === 'settings' ? CHAR_UUID.SETTINGS : CHAR_UUID.HEALTH;
-    const c = await dev.readCharacteristicForService(SERVICE_UUID, uuid);
-    const val = decode(c.value);
+    let val = decode((await dev.readCharacteristicForService(SERVICE_UUID, uuid)).value);
+    // An empty read means "not authenticated", never data.
+    if (val === null && this.target?.token) {
+      await this.reauth(dev, this.session);
+      val = decode((await dev.readCharacteristicForService(SERVICE_UUID, uuid)).value);
+    }
     if (val === null) throw new Error(`BLE: failed to decode ${char}`);
     return val;
   }
 
   async writeSettings(body: unknown): Promise<void> {
-    await this.needDevice().writeCharacteristicWithResponseForService(SERVICE_UUID, CHAR_UUID.SETTINGS, encode(body));
+    await this.write(this.needDevice(), CHAR_UUID.SETTINGS, encode(body));
   }
 
   private async request(kind: 'command' | 'incident', body: unknown, timeoutMs: number): Promise<unknown> {
     const dev = this.needDevice();
     const encoded = encode(body);
     const uuid = kind === 'command' ? CHAR_UUID.COMMAND : CHAR_UUID.INCIDENT;
-    return this.router.request(kind, timeoutMs, () => dev.writeCharacteristicWithResponseForService(SERVICE_UUID, uuid, encoded));
+    return this.router.request(kind, timeoutMs, () => this.write(dev, uuid, encoded));
   }
   command(body: unknown, timeoutMs = 4000): Promise<unknown> { return this.request('command', body, timeoutMs); }
   incident(body: unknown, timeoutMs = 6000): Promise<unknown> { return this.request('incident', body, timeoutMs); }
@@ -290,6 +330,30 @@ export class PlxBleLink implements BleLink {
         .catch(done);
     });
     return [...found.values()].sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
+  }
+
+  async radioOn(): Promise<boolean> {
+    const manager = (this.manager ??= this.managerFactory());
+    return (await manager.state()) === 'PoweredOn';
+  }
+
+  async open(deviceId: string): Promise<PairingGatt> {
+    const manager = (this.manager ??= this.managerFactory());
+    const device = await manager.connectToDevice(deviceId, { timeout: 8000 });
+    const close = async () => void (await device.cancelConnection());
+    try {
+      try { await device.requestMTU(247); } catch { /* Default MTU fallback. */ }
+      await device.discoverAllServicesAndCharacteristics();
+    } catch (error) {
+      await close().catch(() => {});
+      throw error;
+    }
+    const uuid = { pairing: CHAR_UUID.PAIRING, auth: CHAR_UUID.AUTH, command: CHAR_UUID.COMMAND };
+    return {
+      read: async (char) => decode((await device.readCharacteristicForService(SERVICE_UUID, uuid[char])).value),
+      write: async (char, body) => void (await device.writeCharacteristicWithResponseForService(SERVICE_UUID, uuid[char], encode(body))),
+      close,
+    };
   }
 
   async readRssi(): Promise<number | null> {

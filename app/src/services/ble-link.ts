@@ -10,10 +10,31 @@ import { setLive } from '@/state/live';
 import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 
-/** name + token of the active pairing, or null (demo, or nothing paired over Bluetooth). No token = DEV open link. */
+/** While held, the running link lets go of the unit so pairing can talk to it alone. */
+let holds = 0;
+const holdListeners = new Set<() => void>();
+
+/** Returns the release function. Safe to call it twice. */
+export function holdBleLink(): () => void {
+  holds += 1;
+  holdListeners.forEach((l) => l());
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    holds -= 1;
+    holdListeners.forEach((l) => l());
+  };
+}
+
+/**
+ * name + owner secret of the active pairing, or null (demo, held, or nothing paired). A release
+ * build never connects without the secret; development may use a unit in open mode.
+ */
 function pairing(): { name: string; token: string | null } | null {
   const { demo, bleName } = useSettings.getState();
-  return !demo && bleName ? { name: bleName, token: useSecure.getState().piToken } : null;
+  const token = useSecure.getState().piToken;
+  return holds === 0 && !demo && bleName && (token || __DEV__) ? { name: bleName, token } : null;
 }
 
 export function startBleLink(): () => void {
@@ -51,6 +72,7 @@ export function startBleLink(): () => void {
   });
   const offSettings = useSettings.subscribe(evaluate);
   const offSecure = useSecure.subscribe(evaluate);
+  holdListeners.add(evaluate);
   evaluate();
 
   return () => {
@@ -58,6 +80,7 @@ export function startBleLink(): () => void {
     offState();
     offSettings();
     offSecure();
+    holdListeners.delete(evaluate);
     link.stop();
     setLive({ btOff: false });
   };

@@ -118,6 +118,22 @@
           ]
         }
       }
+    },
+    "software_version": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "capabilities": {
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 32
+      }
+    },
+    "ble_open": {
+      "type": "boolean"
     }
   }
 }
