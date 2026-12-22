@@ -1,0 +1,30 @@
+{
+ "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+ "frame": [
+  360,
+  640,
+  3
+ ],
+ "runtime": "NCNN 4 threads (YOLO); OpenCV DNN (ONNX); laptop CPU, not a Pi",
+ "ms": {
+  "det_v2d NCNN FP32 @512": 24.06,
+  "det_v2h NCNN FP32 @512": 24.97,
+  "stock YOLO26n COCO NCNN @416": 17.28,
+  "IR-4 cup model ONNX (128 crop)": 1.29,
+  "eating GRU backbone ONNX (128 crop)": 1.34,
+  "held_food3 ONNX (128 crop)": 1.29
+ },
+ "frame_pass_ms_per_frame_mean": {
+  "face": 15.48,
+  "sf": 9.3,
+  "hybrid": 9.29,
+  "held": 26.71,
+  "yolo3_batched_gpu": 11.37
+ },
+ "crops_pass_ms_per_crop_mean": {
+  "action": 7.44,
+  "ear_r": 3.26,
+  "ear_l": 3.36,
+  "lap": 3.43
+ }
+}
