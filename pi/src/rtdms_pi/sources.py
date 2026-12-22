@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from .config import RuntimeConfig
 from .garmin_source import GarminPhysioSource as GarminPhysioSource
 from .http_auth import protected
+from .incidents.frames import ClipRecorder
 from .ownership import Ownership
 from .state import FaceReport, PhoneReport, PhysioReport
 
@@ -147,6 +148,8 @@ class StreamPipelineSource:
         self.owner: Ownership | None = None
         self._server: Any = None
         self.shared: Any = None  # boundary to the untyped upstream script
+        self.clip: ClipRecorder | None = None
+        self._frame_t: float | None = None  # capture time of the frame being processed
         self._thread: threading.Thread | None = None
         self._last: float | None = None
 
@@ -177,6 +180,18 @@ class StreamPipelineSource:
 
         class _HookedShared(Shared):
             _ready = False
+            _jpeg: bytes | None = None
+
+            @property
+            def jpeg(self) -> bytes | None:
+                return self._jpeg
+
+            @jpeg.setter
+            def jpeg(self, value: bytes | None) -> None:
+                # Set only while a viewer is connected, after process() on the same thread.
+                self._jpeg = value
+                if self._ready and value is not None:
+                    owner._offer_jpeg(value)
 
             @property
             def status(self) -> dict[str, Any]:
@@ -205,6 +220,8 @@ class StreamPipelineSource:
                 target=self._server.serve_forever, daemon=True, name="stream-http"
             ).start()
 
+        self._tap_pipeline(stream)
+
         def run() -> None:
             try:
                 stream.pipeline_loop(args, self.shared)
@@ -213,6 +230,35 @@ class StreamPipelineSource:
 
         self._thread = threading.Thread(target=run, daemon=True, name="vision")
         self._thread.start()
+
+    def _tap_pipeline(self, stream: Any) -> None:
+        """See each frame's driver view and capture time without changing stream.py."""
+        make = getattr(stream, "DistractionPipeline", None)
+        if self.clip is None or make is None:
+            return
+        make = getattr(make, "_untapped", make)
+
+        def tapped(*args: Any, **kwargs: Any) -> Any:
+            pipe = make(*args, **kwargs)
+            process = pipe.process
+
+            def process_and_tap(frame: Any, t: float) -> Any:
+                result = process(frame, t)
+                self._frame_t = t  # monotonic, stamped by the camera thread
+                # With a viewer the stream encodes this view itself: reuse that JPEG instead.
+                if self.clip is not None and not getattr(self.shared, "viewers", 0):
+                    self.clip.offer_view(result.view, t)
+                return result
+
+            pipe.process = process_and_tap
+            return pipe
+
+        tapped._untapped = make  # type: ignore[attr-defined]
+        stream.DistractionPipeline = tapped
+
+    def _offer_jpeg(self, jpeg: bytes) -> None:
+        if self.clip is not None and self._frame_t is not None:
+            self.clip.offer_jpeg(jpeg, self._frame_t)
 
     def start_calibration(self) -> None:
         if self.shared is None:

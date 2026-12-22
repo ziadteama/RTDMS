@@ -50,6 +50,8 @@ for d in pi fusion models/physiology contracts; do
   [ -d "$HOME/rtdms-pi/$d" ] || { echo "install: ~/rtdms-pi/$d missing: run deploy.sh first" >&2; exit 1; }
 done
 
+command -v ffmpeg >/dev/null || say "WARNING: ffmpeg missing, incidents will have no video clip (sudo apt install ffmpeg)"
+
 # 2. python packages (only when an import fails) ------------------------------------------------
 if ! "$VENV/bin/python" -c 'import bless, bleak, dbus_fast, scipy, qrcode, rtdms_pi, dms_fusion, dms_physiology' 2>/dev/null; then
   say "installing runtime packages into $VENV"

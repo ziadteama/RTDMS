@@ -95,6 +95,17 @@ def _handle_post_incident(
     )
 
 
+def _clip_failed(store: IncidentStore, inc_id: str) -> bool:
+    """True when no clip will ever come (as opposed to one still being converted)."""
+    meta = store.path(inc_id, "meta.json")
+    if meta is None:
+        return False
+    try:
+        return "mp4_error" in json.loads(meta.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def _handle_get_incident_file(
     path: str, headers: Mapping[str, str], store: IncidentStore
 ) -> tuple[int, dict[str, str], bytes | Iterator[bytes] | Path]:
@@ -109,6 +120,8 @@ def _handle_get_incident_file(
 
     target_path = store.path(inc_id, name)
     if target_path is None or not target_path.is_file():
+        if name == "clip.mp4" and _clip_failed(store, inc_id):
+            return (404, {"Content-Type": "application/json"}, b'{"error":"clip unavailable"}')
         return (404, {"Content-Type": "application/json"}, b'{"error":"not found"}')
 
     size = target_path.stat().st_size

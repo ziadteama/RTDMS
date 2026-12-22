@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from .clip import Mp4Transcoder
+from .frames import ClipRecorder
 from .ids import incident_id
 from .ring import FrameRing
 from .store import IncidentStore
@@ -32,10 +33,12 @@ class RingIncidentSink:
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
         scheduler: Callable[[float, Callable[[], None]], Any] | None = None,
+        frames: ClipRecorder | None = None,
     ) -> None:
         self.ring = ring
         self.store = store
         self.transcoder = transcoder
+        self.frames = frames
         # Pi monotonic: the phone clock offset (pi_mono_ms - phone_ms) maps t_crash onto it.
         self.clock, self.wall = clock, wall
         self.scheduler = scheduler or self._default_schedule
@@ -50,6 +53,8 @@ class RingIncidentSink:
                 self._generation += 1
                 self._pending.clear()
             self.ring.clear()
+            if self.frames is not None:
+                self.frames.clear()
             self.store.retire(button)
 
     @staticmethod
@@ -99,7 +104,13 @@ class RingIncidentSink:
         def save() -> None:
             try:
                 entries = self.ring.window(t_start, t_end)
-                inc_dir = self.store.save_incident(inc_id, meta, entries)
+                if self.frames is None:
+                    inc_dir = self.store.save_incident(inc_id, meta, entries)
+                else:
+                    video = self.frames.ring.window(t_start, t_end)
+                    inc_dir = self.store.save_incident(
+                        inc_id, meta, entries, frames=video, fps=self.frames.fps
+                    )
                 if self.transcoder is not None:
                     self.transcoder.enqueue(inc_dir)
             finally:
@@ -148,7 +159,6 @@ class RingIncidentSink:
             "lon": req.get("lon"),
             "clock_synced": synced,
             "created": self.wall(),
-            "duration_s": 25.0,
         }
         self._schedule_snapshot(inc_id, meta, t_start, t_end, delay, generation)
         return inc_id

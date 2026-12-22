@@ -47,6 +47,21 @@ def _filter_alert(data: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in data.items() if k in _ALLOWED_ALERT_KEYS}
 
 
+def constant_rate(entries: list[Entry], fps: float) -> list[bytes]:
+    """One JPEG per 1/fps slot from the first to the last capture, repeating over dropped frames,
+    so a constant-rate container plays at real speed."""
+    shots = [(e.t_mono, e.jpeg) for e in entries if e.jpeg is not None]
+    if not shots:
+        return []
+    start = shots[0][0]
+    frames, i = [], 0
+    for slot in range(round((shots[-1][0] - start) * fps) + 1):
+        while i + 1 < len(shots) and shots[i + 1][0] <= start + (slot + 0.5) / fps:
+            i += 1
+        frames.append(shots[i][1])
+    return frames
+
+
 class IncidentStore:
     def __init__(
         self,
@@ -114,7 +129,10 @@ class IncidentStore:
         inc_id: str,
         meta: dict[str, Any],
         entries: list[Entry],
+        frames: list[Entry] | None = None,
+        fps: float = 10.0,
     ) -> Path:
+        """`entries` become data.jsonl; `frames` (default: the same) become the clip."""
         target_dir = self.root / inc_id
         target_dir.mkdir(parents=True, exist_ok=True)
         meta_path = target_dir / "meta.json"
@@ -122,7 +140,10 @@ class IncidentStore:
 
         free_mb = self._disk_usage(self.root).free / (1024 * 1024)
         if free_mb < self.min_free_mb:
-            disk_meta = dict(meta, id=inc_id, error="disk full", clip_ready=False, frames=0)
+            disk_meta = dict(
+                meta, id=inc_id, error="disk full", mp4_error="disk full",
+                clip_ready=False, frames=0,
+            )
             meta_path.write_text(json.dumps(disk_meta, indent=2), encoding="utf-8")
             if isinstance(client_id, str) and client_id:
                 with self._lock:
@@ -142,15 +163,17 @@ class IncidentStore:
                 }
                 f.write(json.dumps(row, separators=(",", ":")) + "\n")
 
-        jpegs = [e.jpeg for e in entries if e.jpeg is not None]
-        write_mjpeg_avi(target_dir / "clip.avi", jpegs)
-
-        full_meta = dict(
-            meta,
-            id=inc_id,
-            clip_ready=False,
-            frames=len(jpegs),
-        )
+        jpegs = constant_rate(entries if frames is None else frames, fps)
+        full_meta = dict(meta, id=inc_id, clip_ready=False, frames=len(jpegs))
+        if jpegs:
+            try:
+                write_mjpeg_avi(target_dir / "clip.avi", jpegs, fps=fps)
+                full_meta["duration_s"] = len(jpegs) / max(fps, 1.0)
+            except OSError:
+                (target_dir / "clip.avi").unlink(missing_ok=True)
+                full_meta["mp4_error"] = "clip write failed"
+        else:
+            full_meta["mp4_error"] = "no frames"
         meta_path.write_text(json.dumps(full_meta, indent=2), encoding="utf-8")
         if isinstance(client_id, str) and client_id:
             with self._lock:
@@ -192,6 +215,8 @@ class IncidentStore:
                 "t_crash": int(meta["t_crash"]),
                 "g_peak": float(meta["g_peak"]),
                 "clip_ready": is_ready,
+                "clip_state": "ready" if is_ready
+                else "unavailable" if "mp4_error" in meta else "pending",
             }
             if is_ready:
                 item["size_bytes"] = (inc_dir / "clip.mp4").stat().st_size

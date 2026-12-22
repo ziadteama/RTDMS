@@ -108,7 +108,21 @@ Goal: whenever the Pi has power, everything for the product or a presentation is
 
 ## Incidents
 
-20 s of status and alert history at 10 fps is held in memory (JPEG frames feed in later from the stream `Shared`; wiring is a TODO). A phone `incident` write is mapped onto the ring with the clock offset from the last `clock` write; the same `client_id` returns the same incident id. The clip is written as `clip.avi` at once and transcoded by a `nice 19` ffmpeg job to `clip.mp4`; `clip_ready` flips when it exists. Retention is 20 incidents and a 500 MB free-disk floor. HTTP (list, files, `POST /incident`) currently runs on a temporary port 8081 until merged into the single :8080 server. `clip.mp4` supports one Range per request with a strong ETag (SHA-256 of the file, computed per request) and `If-Range`, so a download resumes (FR-CLP-3). List items carry `size_bytes`, and `expires_at_ms` only if the metadata has it (nothing sets it: retention is by count). Because camera frames are not yet fed to the ring (FR-CLP-1), real incidents have no `clip.mp4` yet.
+A phone `incident` write is mapped onto Pi monotonic time with the clock offset from the last `clock` write; the clip covers 20 s before to 5 s after it. The same `client_id` returns the same incident id. Retention is 20 incidents and a 500 MB free-disk floor. HTTP (list, files, `POST /incident`) currently runs on a temporary port 8081 until merged into the single :8080 server. `clip.mp4` supports one Range per request with a strong ETag (SHA-256 of the file, computed per request) and `If-Range`, so a download resumes (FR-CLP-3). List items carry `size_bytes`, and `expires_at_ms` only if the metadata has it (nothing sets it: retention is by count).
+
+### Clip path (FR-CLP-1, built 2026-12-23, never run on a Pi)
+
+1. **Frames** (`incidents/frames.py`, `ClipRecorder`): `sources.py` wraps the imported `DistractionPipeline.process` to get each driver view with its camera capture time (`stream.py` is not edited). With a viewer connected, the JPEG the stream already encoded is stored (no second encode). With none, the latest view is encoded (640 px, q70) on its own `nice 10` thread; the pipeline thread only hands over a reference.
+2. **Rate and memory:** `--clip-fps` / `RTDMS_CLIP_FPS`, default 10 (1 to 15). The frame ring keeps 27 s (270 frames at 10 fps) under a 64 MiB hard cap. Estimate, not a Pi measurement: one repo portrait resized to 640x480 is 34 KB gray / 40 KB colour at q70, so about 9 to 11 MB. Saving a clip builds the AVI in memory, so the peak is briefly higher.
+3. **Save** (`store.py`): frames are put on a constant-rate grid, repeating the last one over dropped frames, so playback runs at real speed. A camera that stops gives a shorter clip; `duration_s` is the real length.
+4. **Convert** (`clip.py`): ffmpeg, `nice 19`, one thread, 300 s timeout: H.264 yuv420p with faststart, written to a temporary file and renamed. `clip.avi` is deleted on success. Pending conversions are queued again at boot.
+5. **No clip:** `meta.json` gets `mp4_error` (no frames, disk full, ffmpeg missing or failed), `clip_ready` stays false and `GET clip.mp4` answers 404 `{"error":"clip unavailable"}`; a pending one answers 404 `not found`. **The list item cannot tell these two apart** (contract gap).
+
+**ffmpeg is a system package** (`sudo apt install ffmpeg`); `install.sh` only warns when it is missing.
+
+Limits: clips recorded while a viewer is connected carry the stream's overlays (mesh dots, alert banner) for that part. The Pi has no "monitoring paused" state (the app's pause only stops the phone), so frames are still buffered in memory. A runtime stop inside the 5 s tail loses that incident.
+
+Tests (`tests/incidents/test_clip_frames.py`) push synthetic JPEGs through the source, ring, sink, store, real ffmpeg and HTTP route and check codec, pixel format, faststart, frame count and duration with ffprobe; they ran on an x86 laptop. They skip without ffmpeg/ffprobe or Pillow, so the Docker `verify` image skips the end-to-end one. The OpenCV encoder (`encode_view`) has not been executed anywhere: the test environment has no OpenCV.
 
 ## Settings and health
 
@@ -146,7 +160,7 @@ Last run 2026-11-21: py3.11 and py3.13 both green (see the PR bodies for the cou
 | H5 | One bless service with watch + phone connected, 11 characteristics | Contract open question 1 (laptop-only run done 2026-11-22; watch and phone not yet) |
 | H6 | Hotspot on 5 GHz channel 36, country EG, phone joins, Garmin loss unchanged | Contract open question 3 |
 | H7 | systemd unit at boot and after a crash | User unit installed and running 2026-11-22; boot and crash restart not yet exercised |
-| H8 | ffmpeg `libx264` clip time at `nice 19` under full load | Budget |
+| H8 | With ffmpeg installed: a real incident clip with and without a viewer, played on Android; conversion time at `nice 19` and clip-encode cost under full load | FR-CLP-1, budget |
 | H9 | Full concurrent budget (fps, CPU, temperature, `get_throttled`) before and after, per `.cursor/rules/pi-performance-pipeline.mdc` | P6 budget, M4 soak |
 
 ## Results

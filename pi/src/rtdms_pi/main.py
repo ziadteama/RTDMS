@@ -85,6 +85,8 @@ def main() -> None:
     from .config import RuntimeConfig
     from .health import HealthProbe
     from .http_debug import DebugServer
+    from .incidents.clip import Mp4Transcoder
+    from .incidents.frames import ClipRecorder
     from .incidents.http_server import serve as serve_incidents
     from .incidents.ring import Entry, FrameRing
     from .incidents.sink import RingIncidentSink
@@ -107,12 +109,16 @@ def main() -> None:
     runtime = build_runtime(config, ble, settings_provider=settings_store.read)
 
     store = IncidentStore(config.state_dir / "incidents")
-    ring = FrameRing(seconds=25.0, fps=10.0)
-    sink = RingIncidentSink(ring=ring, store=store)
+    ring = FrameRing(seconds=27.0, fps=10.0)  # status and alert rows; frames are in `recorder`
+    recorder = ClipRecorder(fps=config.clip_fps)
+    transcoder = Mp4Transcoder()
+    sink = RingIncidentSink(ring=ring, store=store, transcoder=transcoder, frames=recorder)
 
     owner = Ownership(config.state_dir, retire=sink.retire)
     if isinstance(runtime.frame_source, StreamPipelineSource):
         runtime.frame_source.owner = owner
+        runtime.frame_source.clip = recorder
+    transcoder.recover(store.root)  # after ownership has hidden anything it must
     controls = None
 
     orig_start = runtime.frame_source.start
@@ -126,7 +132,6 @@ def main() -> None:
             if now - last_ring_push >= 0.1:  # <= 10 fps
                 last_ring_push = now
                 s = runtime.state.snapshot()
-                # TODO(P5-wiring): jpeg from stream Shared
                 ring.push(
                     Entry(
                         t_mono=now,
@@ -187,6 +192,7 @@ def main() -> None:
         if debug_server:
             debug_server.stop()
         runtime.stop()
+        recorder.close()
 
 
 if __name__ == "__main__":
