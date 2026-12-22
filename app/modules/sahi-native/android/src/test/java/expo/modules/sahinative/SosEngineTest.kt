@@ -300,6 +300,18 @@ class SosEngineTest {
     return engine
   }
 
+  @Test fun aCancelledSosSleepsUntilItsCleanUp() {
+    val engine = start().let { process() }
+    engine.command("uuid", true)
+    engine.recover()
+    assertEquals(Stage.CANCELLED, current().stage)
+    assertEquals(86400000L, engine.delay(store().read()))
+    time = time.after(86400000)
+    engine.recover()
+    assertNull(engine.delay(store().read()))
+    assertTrue(modem.isEmpty())
+  }
+
   private fun unlocated(): SosEngine = process().also {
     it.start("uuid", 1, "manual", 10, listOf(Recipient("0", "", "0")), null)
   }

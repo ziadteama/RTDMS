@@ -195,7 +195,9 @@ internal class SosRuntime private constructor(val app: Context) {
     inexact = runCatching {
       if (Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) false
       else {
-        alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
+        // Deep Doze can hold back even "allow while idle" alarms; an alarm clock is never held back.
+        if (delay <= 180000) alarm.setAlarmClock(AlarmManager.AlarmClockInfo(System.currentTimeMillis() + delay.coerceAtLeast(1), null), wake)
+        else alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
         true
       }
     }.getOrDefault(false).not()

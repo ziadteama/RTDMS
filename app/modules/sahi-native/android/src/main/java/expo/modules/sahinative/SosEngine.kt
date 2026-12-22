@@ -491,6 +491,8 @@ class SosEngine(private val clock: () -> Moment, private val store: SosStore, pr
       val end = row.end
       when {
         row.decision -> emptyList()
+        // Nothing left to send, only the 24 h clean-up.
+        row.stage == Stage.CANCELLED -> listOfNotNull(end?.takeIf { row.fix != null || row.contacts.isNotEmpty() }?.let { now.until(it.after(86400000)) })
         end == null -> listOf(if (row.stage == Stage.COUNTDOWN) now.until(row.sendAt) else 0L)
         else -> row.contacts.mapNotNull { it.next?.let(now::until) } +
           row.contacts.mapNotNull { it.clearNext?.let(now::until) } +
