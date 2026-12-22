@@ -1,161 +1,90 @@
-import { createRelayClient } from './client';
-import type { RegisterContact } from './types';
+import type { CloudInstall } from '@/state/secure';
 
-describe('RelayClient', () => {
-  const fakeConfig = () => ({
-    baseUrl: 'https://relay.example.com',
-    apiKey: 'test-api-key',
+import { createSosClient } from './client';
+import { createCloudSession } from './session';
+
+const URL = 'https://sos.example';
+const EMERGENCY = {
+  client_id: 'abc', status: 'active', contacts: [{
+    contact_id: 'c1', phone_last4: '4567', sms: { state: 'sent' }, push: { state: 'queued' }, acknowledged: true,
+    acknowledgements: [{ kind: 'on_my_way', at: '2026-12-22T15:35:00Z' }, { kind: 'bogus', at: 'x' }],
+  }],
+};
+
+function setup(reply: (path: string, init: RequestInit) => { status: number; body?: unknown } | Promise<never>, saved: CloudInstall | null = null) {
+  let install = saved;
+  const calls: { path: string; init: RequestInit }[] = [];
+  const fetch = jest.fn(async (input: unknown, init?: RequestInit) => {
+    const path = String(input).replace(`${URL}/v2`, '');
+    calls.push({ path, init: init! });
+    const { status, body } = await reply(path, init!);
+    return { status, json: async () => body } as Response;
   });
-  const fakeInstallId = () => 'test-install-uuid-1234';
+  const cloud = createCloudSession({ fetch, baseUrl: () => URL, store: { read: () => install, write: (v) => { install = v; } }, timeoutMs: 50 });
+  return { cloud, client: createSosClient(cloud), calls, install: () => install };
+}
+const installed = { id: 'id-1', secret: 's1', url: URL };
+const header = (init: RequestInit) => (init.headers as Record<string, string>).Authorization;
 
-  it('sends proper headers including Bearer and X-Install-Id for register', async () => {
-    let capturedUrl = '';
-    let capturedInit: RequestInit | undefined;
+it('registers once, keeps the secret and sends it as id.secret', async () => {
+  const { client, calls, install } = setup((path) => path === '/installs'
+    ? { status: 201, body: { install_id: 'id-1', secret: 's1' } }
+    : { status: 200, body: EMERGENCY });
+  const [a, b] = await Promise.all([client.get('abc'), client.get('abc')]);
+  expect(calls.filter((c) => c.path === '/installs')).toHaveLength(1);
+  expect(install()).toEqual(installed);
+  expect(header(calls.at(-1)!.init)).toBe('Bearer id-1.s1');
+  expect(a?.emergency?.contacts[0]).toEqual({ contact_id: 'c1', phone_last4: '4567', sms: 'sent', push: 'queued',
+    acknowledgements: [{ kind: 'on_my_way', at: '2026-12-22T15:35:00Z' }] });
+  expect(b?.status).toBe(200);
+});
 
-    const fakeFetch: typeof fetch = async (input, init) => {
-      capturedUrl = String(input);
-      capturedInit = init;
-      return {
-        ok: true,
-        json: async () => ({
-          contacts: [{ phone_last4: '4567', status: 'pending' }],
-        }),
-      } as unknown as Response;
-    };
+it('uses client_id as given, and /retract for a retraction', async () => {
+  const { client, calls } = setup(() => ({ status: 201, body: EMERGENCY }), installed);
+  await client.create({ client_id: 'abc', kind: 'crash', t_event: 1, location: null, channels: ['push'] });
+  await client.retract('abc');
+  await client.cancel('abc');
+  expect(calls.map((c) => c.path)).toEqual(['/emergencies', '/emergencies/abc/retract', '/emergencies/abc/cancel']);
+  expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ client_id: 'abc', kind: 'crash', t_event: 1, location: null, channels: ['push'] });
+});
 
-    const client = createRelayClient({
-      fetch: fakeFetch,
-      getConfig: fakeConfig,
-      getInstallId: fakeInstallId,
-    });
+it('registers again once when the service no longer knows the install', async () => {
+  const { client, install } = setup((path, init) => path === '/installs'
+    ? { status: 201, body: { install_id: 'id-2', secret: 's2' } }
+    : header(init) === 'Bearer id-2.s2' ? { status: 200, body: EMERGENCY } : { status: 401 }, installed);
+  expect((await client.get('abc'))?.status).toBe(200);
+  expect(install()?.id).toBe('id-2');
+});
 
-    const contacts: RegisterContact[] = [{ name: 'Mum', phone: '+201001234567' }];
-    const res = await client.register('Driver', contacts);
+it('gives null for an unreachable service and no emergency for bad data or errors', async () => {
+  const down = setup(() => Promise.reject(new Error('offline')), installed);
+  expect(await down.client.get('abc')).toBeNull();
+  const bad = setup(() => ({ status: 200, body: { nope: 1 } }), installed);
+  expect((await bad.client.get('abc'))?.emergency).toBeNull();
+  const limited = setup(() => ({ status: 429, body: {} }), installed);
+  expect(await limited.client.get('abc')).toEqual({ status: 429, emergency: null });
+});
 
-    expect(res).toEqual({
-      contacts: [{ phone_last4: '4567', status: 'pending' }],
-    });
-    expect(capturedUrl).toBe('https://relay.example.com/v1/register');
-    expect(capturedInit?.method).toBe('POST');
-    const headers = capturedInit?.headers as Record<string, string>;
-    expect(headers['Authorization']).toBe('Bearer test-api-key');
-    expect(headers['X-Install-Id']).toBe('test-install-uuid-1234');
-    expect(headers['Content-Type']).toBe('application/json');
-    expect(JSON.parse(String(capturedInit?.body))).toEqual({
-      driver_name: 'Driver',
-      contacts,
-    });
-  });
+it('a contact token is used as is, without registering', async () => {
+  const { cloud, calls } = setup(() => ({ status: 200, body: {} }));
+  await cloud.request({ method: 'GET', path: '/inbox', token: 'me.token' });
+  expect(calls.map((c) => c.path)).toEqual(['/inbox']);
+  expect(header(calls[0]!.init)).toBe('Bearer me.token');
+});
 
-  it('unregisters successfully with DELETE /v1/register', async () => {
-    let capturedMethod = '';
-    const fakeFetch: typeof fetch = async (_input, init) => {
-      capturedMethod = init?.method ?? '';
-      return {
-        ok: true,
-        json: async () => ({ ok: true }),
-      } as unknown as Response;
-    };
+it('delete all reads the secret before a wipe can remove it', async () => {
+  const { client, calls, install } = setup(() => ({ status: 204 }), installed);
+  const removed = client.unregister();
+  expect(calls).toHaveLength(1);
+  expect(await removed).toBe(true);
+  expect(install()).toBeNull();
+});
 
-    const client = createRelayClient({
-      fetch: fakeFetch,
-      getConfig: fakeConfig,
-      getInstallId: fakeInstallId,
-    });
-
-    const res = await client.unregister();
-    expect(capturedMethod).toBe('DELETE');
-    expect(res).toEqual({ ok: true });
-  });
-
-  it('queries health without requiring auth headers', async () => {
-    let capturedHeaders: Record<string, string> = {};
-    const fakeFetch: typeof fetch = async (_input, init) => {
-      capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
-      return {
-        ok: true,
-        json: async () => ({ whatsapp: 'connected', version: '1' }),
-      } as unknown as Response;
-    };
-
-    const client = createRelayClient({
-      fetch: fakeFetch,
-      getConfig: fakeConfig,
-      getInstallId: fakeInstallId,
-    });
-
-    const res = await client.health();
-    expect(res).toEqual({ whatsapp: 'connected', version: '1' });
-    expect(capturedHeaders['Authorization']).toBeUndefined();
-    expect(capturedHeaders['X-Install-Id']).toBeUndefined();
-  });
-
-  it('handles 429 rate limit response by returning null', async () => {
-    const fakeFetch: typeof fetch = async () =>
-      ({
-        ok: false,
-        status: 429,
-        statusText: 'Too Many Requests',
-        json: async () => ({ error: 'rate limited' }),
-      }) as unknown as Response;
-
-    const client = createRelayClient({
-      fetch: fakeFetch,
-      getConfig: fakeConfig,
-      getInstallId: fakeInstallId,
-    });
-
-    const res = await client.register('Driver', []);
-    expect(res).toBeNull();
-  });
-
-  it('handles bad JSON or invalid response schema by returning null', async () => {
-    const fakeFetchBadJson: typeof fetch = async () =>
-      ({
-        ok: true,
-        json: async () => {
-          throw new Error('invalid json');
-        },
-      }) as unknown as Response;
-
-    const clientBadJson = createRelayClient({
-      fetch: fakeFetchBadJson,
-      getConfig: fakeConfig,
-      getInstallId: fakeInstallId,
-    });
-    expect(await clientBadJson.register('Driver', [])).toBeNull();
-
-    const fakeFetchInvalidSchema: typeof fetch = async () =>
-      ({
-        ok: true,
-        json: async () => ({ unknown_field: 123 }),
-      }) as unknown as Response;
-
-    const clientInvalid = createRelayClient({
-      fetch: fakeFetchInvalidSchema,
-      getConfig: fakeConfig,
-      getInstallId: fakeInstallId,
-    });
-    expect(await clientInvalid.register('Driver', [])).toBeNull();
-  });
-
-  it('aborts when timeout is exceeded', async () => {
-    const fakeFetch: typeof fetch = async (_input, init) => {
-      return new Promise((resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => {
-          reject(new Error('aborted'));
-        });
-      });
-    };
-
-    const client = createRelayClient({
-      fetch: fakeFetch,
-      getConfig: fakeConfig,
-      getInstallId: fakeInstallId,
-      timeoutDefaultMs: 50,
-    });
-
-    const res = await client.register('Driver', []);
-    expect(res).toBeNull();
-  });
+it('does nothing without a configured service', async () => {
+  const fetch = jest.fn();
+  const client = createSosClient(createCloudSession({ fetch, baseUrl: () => null }));
+  expect(await client.get('abc')).toBeNull();
+  expect(await client.unregister()).toBe(false);
+  expect(client.configured()).toBe(false);
+  expect(fetch).not.toHaveBeenCalled();
 });

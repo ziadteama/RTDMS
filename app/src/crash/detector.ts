@@ -9,7 +9,9 @@ import { postImpactStillness } from './stillness';
  *    Phone sensors operate independently of the Pi.
  * 2. Impact: accelerometer magnitude above `impactG`.
  * 3. Confirm: GPS speed at or below `stopSpeedKmh` within `confirmWithinMs` after the impact, and
- *    still there `holdMs` later. No decision until that much GPS data has arrived.
+ *    still there `holdMs` later. No decision until that much GPS data has arrived, except that a
+ *    late stop is decided on GPS up to `decideByMs` after the impact, so the countdown starts
+ *    within 9 s of it (NFR-2).
  *    IMU stillness for 3 s within 6 s is also required.
  * 4. Optional checks are reported, never required (they would only delay help):
  *    phone flipped (gravity direction turned), Pi lost the face / saw a head jerk, HR spike.
@@ -38,6 +40,8 @@ export type CrashConfig = {
   stopSpeedKmh: number;
   confirmWithinMs: number;
   holdMs: number;
+  /** Cap on the GPS wait, from the impact. */
+  decideByMs: number;
   stillWithinMs: number;
   stillHoldMs: number;
   stillAccelToleranceG: number;
@@ -54,6 +58,7 @@ export const DEFAULT_CRASH_CONFIG: CrashConfig = {
   stopSpeedKmh: 5,
   confirmWithinMs: 5_000,
   holdMs: 3_000,
+  decideByMs: 6_500,
   stillWithinMs: 6_000,
   stillHoldMs: 3_000,
   stillAccelToleranceG: 0.25,
@@ -153,7 +158,8 @@ export function detectCrash(
       (s) => s.t > peak.t && s.t <= peak.t + config.confirmWithinMs && s.kmh <= config.stopSpeedKmh,
     );
     if (!stop) continue;
-    if (lastSpeedT < stop.t + config.holdMs) continue; // not enough GPS after the stop yet
+    // Not enough GPS after the stop yet. There is always at least one fix after the first slow one.
+    if (lastSpeedT <= stop.t || lastSpeedT < Math.min(stop.t + config.holdMs, peak.t + config.decideByMs)) continue;
     const stays = valid
       .filter((s) => s.t >= stop.t && s.t <= stop.t + config.holdMs)
       .every((s) => s.kmh <= config.stopSpeedKmh);

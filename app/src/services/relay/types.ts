@@ -1,34 +1,31 @@
-/**
- * Types for the SOS relay client, strictly matching contracts/sos-relay/CONTRACT.md.
- * One source of truth for the app; no copies elsewhere.
- */
-
-export type ContactRegisterStatus = 'pending' | 'ok' | 'opted_out' | 'invalid' | 'failed';
-
-export type RegisterContact = {
+/** Cloud SOS v2 (`Product Docs/openapi/sos-service-v2.yaml`; `relay/src/http/router.ts` is what runs). */
+export type CloudChannel = 'sms' | 'push';
+export type CloudState = 'not_applicable' | 'queued' | 'sent' | 'delivered' | 'failed' | 'unknown' | 'undeliverable';
+export type AckKind = 'seen' | 'on_my_way' | 'called_driver';
+export type Acknowledgement = { kind: AckKind; at: string };
+export type CloudContact = {
+  id: string;
   name: string;
-  phone: string;
-};
-
-export type RegisterPayload = {
-  driver_name: string;
-  contacts: RegisterContact[];
-};
-
-export type RegisterResponseContact = {
   phone_last4: string;
-  status: ContactRegisterStatus;
+  status: 'invited' | 'accepted' | 'declined' | 'opted_out' | 'invalid';
+  has_app: boolean;
 };
-
-export type RegisterResponse = {
-  contacts: RegisterResponseContact[];
+export type CloudDelivery = {
+  contact_id: string;
+  phone_last4: string;
+  sms: CloudState;
+  push: CloudState;
+  acknowledgements: Acknowledgement[];
 };
-
-export type DeleteRegisterResponse = {
-  ok: boolean;
+export type CloudEmergency = {
+  client_id: string;
+  status: 'active' | 'resolved' | 'retracted';
+  contacts: CloudDelivery[];
 };
-
-export type HealthResponse = {
-  whatsapp: 'connected' | 'disconnected' | 'pairing';
-  version: string;
+export type EmergencyCreate = {
+  client_id: string;
+  kind: 'crash' | 'manual' | 'unresponsive';
+  t_event: number;
+  location: { lat: number; lon: number; accuracy_m?: number; fix_at?: number } | null;
+  channels: CloudChannel[];
 };

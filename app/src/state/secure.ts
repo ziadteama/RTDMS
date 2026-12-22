@@ -11,6 +11,7 @@ const CONTACTS = 'sahi.contacts';
 const WIFI = 'sahi.wifi';
 const INSTALL_ID = 'sahi.install_id';
 const PI_TOKEN = 'sahi.pi_token';
+const CLOUD = 'sahi.cloud_install';
 
 // Web has no keystore: localStorage keeps the UI checkable in a browser.
 const read = (k: string): string | null => {
@@ -68,9 +69,15 @@ export const useSecure = create<SecureState>((set) => ({
     write(WIFI, null);
     write(INSTALL_ID, null);
     write(PI_TOKEN, null);
+    write(CLOUD, null);
     set({ contacts: [], wifi: null, piToken: null });
   },
 }));
+
+/** FR-ACC-1: the cloud SOS install and its secret, bound to the service that issued it. Never logged. */
+export type CloudInstall = { id: string; secret: string; url: string };
+export const getCloudInstall = () => load<CloudInstall | null>(CLOUD, null);
+export const setCloudInstall = (install: CloudInstall | null) => write(CLOUD, install && JSON.stringify(install));
 
 /** Per-install random UUID v4, created on first run and stored in secure store. */
 export function getInstallId(): string {

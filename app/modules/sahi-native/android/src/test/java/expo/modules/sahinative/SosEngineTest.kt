@@ -14,6 +14,7 @@ class SosEngineTest {
   private var kill = false
   private var parts = 1
   private var broken = false
+  private val clears = mutableListOf<Pair<Int, Int>>()
   private fun store() = object : SosStore {
     @Suppress("UNCHECKED_CAST")
     override fun read(): MutableList<Emergency> = bytes?.let {
@@ -34,11 +35,17 @@ class SosEngineTest {
       modem.add(index to row.contacts[index].attempt)
       if (kill) throw Death()
     }
+    override fun submitClear(row: Emergency, index: Int) {
+      assertEquals(SmsState.SUBMITTING, current().contacts[index].clear)
+      assertTrue(row.clearBody!!.contains(" is OK, sent at "))
+      clears.add(index to row.contacts[index].clearAttempt)
+      if (kill) throw Death()
+    }
   })
   private fun current() = store().read().last()
   private fun start(engine: SosEngine = process(), kind: String = "crash") =
     engine.start("uuid", 1, kind, 30, List(2) { Recipient("$it", "", "$it") }, Fix(-90.0, 180.0, 0, 5.0))
-  private fun reset() { bytes = null; modem.clear() }
+  private fun reset() { bytes = null; modem.clear(); clears.clear() }
 
   @Test fun fiveKills() {
     for (offset in listOf(0L,7500L,15000L,22500L,29999L)) {
@@ -158,7 +165,7 @@ class SosEngineTest {
     time = row.deadline
     process().recover()
     val text = current().body!!
-    assertTrue(text.contains("old, paste in Maps"))
+    assertTrue(text.contains("Last location -90.00000,180.00000 at "))
     assertTrue(text.length <= 160 && text.all { it.code in 32..126 } && !text.contains("http"))
     time = time.after(86400000)
     process().recover()
@@ -195,9 +202,8 @@ class SosEngineTest {
     e.recover()
     assertEquals(Stage.DISPATCHED, current().stage)
     assertTrue(modem.isEmpty())
-    assertTrue(current().body!!.endsWith(". The driver is not responding. Location unknown."))
-    val fresh = smsBody("manual", 0, 120000, Fix(-0.000001, 31.5, 0, null))
-    assertTrue(fresh.endsWith("The driver may need help. Location (paste in Maps): -0.00000,31.50000"))
+    assertTrue(current().body!!.startsWith("Sahi SOS: The driver is not responding at "))
+    assertTrue(current().body!!.endsWith(". Location unknown. Please call now."))
   }
 
   @Test fun latePartialDispatchRequiresApprovalWithoutReplayingUnknown() {
@@ -212,5 +218,193 @@ class SosEngineTest {
     process().command("uuid", false)
     process().recover()
     assertEquals(listOf(0 to 1, 1 to 1), modem)
+  }
+
+  // C6. Same strings as services/sos-message.test.ts.
+  @Test fun messagesMatchTheDesign() = cairo {
+    val at = 1797953640000 // 2026-12-22 17:34 Cairo
+    val fix = Fix(30.4659, 31.1848, at, null)
+    assertEquals("Sahi SOS: Ahmed may have crashed. Location 30.46590,31.18480 at 17:34 EET, 22 Dec 2026. Please call now.",
+      smsBody("crash", "Ahmed", at, at + 30000, fix))
+    assertEquals("Sahi SOS: Ahmed may have crashed at 17:34 EET, 22 Dec 2026. Last location 30.46590,31.18480 at 17:29 EET (5 min old). Please call now.",
+      smsBody("crash", "Ahmed", at, at + 30000, fix.copy(at = at - 300000)))
+    assertEquals("Sahi SOS: Ahmed asked for help at 17:34 EET, 22 Dec 2026. Location unknown. Please call now.",
+      smsBody("manual", "Ahmed", at, at, null))
+    assertEquals("Sahi: Ahmed is OK, sent at 17:38 EET, 22 Dec 2026. SOS location was 30.46590,31.18480 at 17:34 EET.",
+      allClearBody("Ahmed", at + 240000, at, fix))
+    assertEquals("Sahi: Ahmed is OK, sent at 17:38 EET, 22 Dec 2026. SOS at 17:34 EET, location unknown.",
+      allClearBody("Ahmed", at + 240000, at, null))
+  }
+
+  @Test fun longestNamesStayOneGsmMessage() = cairo {
+    val at = 1797953640000
+    val worst = Fix(-89.999999, -179.999999, at - 100000000000, null)
+    for (name in listOf("A".repeat(60), "[{|}]~^".repeat(9), "\u0623\u062d\u0645\u062f".repeat(15), "Jos\u00e9 ".repeat(12))) {
+      for (zone in listOf("Africa/Cairo", "Asia/Kathmandu")) {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+        for (text in listOf(smsBody("unresponsive", name, at, at, worst), smsBody("crash", name, at, at, null),
+          allClearBody(name, at, at, worst), allClearBody(name, at, at, null))) {
+          assertTrue(text, text.length <= 160)
+          assertTrue(text, text.all { it.code in 32..126 && it !in "[]{}\\^~|`" })
+        }
+      }
+    }
+    assertTrue(smsBody("crash", "\u0623\u062d\u0645\u062f", at, at, null).startsWith("Sahi SOS: The driver may"))
+  }
+
+  private fun cairo(block: () -> Unit) {
+    val before = java.util.TimeZone.getDefault()
+    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Africa/Cairo"))
+    try { block() } finally { java.util.TimeZone.setDefault(before) }
+  }
+
+  @Test fun locationChoice() {
+    val now = 1000000L
+    val gps = Fix(1.0, 1.0, now - 10000, 8.0)
+    val network = Fix(2.0, 2.0, now - 1000, 900.0)
+    assertEquals(gps, betterFix(gps, network, now))
+    assertEquals(gps, betterFix(network, gps, now))
+    val staleGps = gps.copy(at = now - 40000)
+    assertEquals(network, betterFix(staleGps, network, now))
+    assertEquals(network, betterFix(network, staleGps, now))
+    val stale = gps.copy(at = 1)
+    assertEquals(stale, betterFix(null, stale, now))
+    assertNull(betterFix(null, gps.copy(at = now + 1), now))
+    assertEquals(gps, betterFix(gps, network.copy(at = now + 1), now))
+    assertEquals(gps, betterFix(gps.copy(at = now + 1), gps, now))
+    val vague = Fix(3.0, 3.0, now, null)
+    assertEquals(gps, betterFix(gps, vague, now))
+    assertEquals(gps, betterFix(vague, gps, now))
+    assertNull(betterFix(null, Fix(91.0, 0.0, now, 1.0), now))
+  }
+
+  @Test fun recoveryWithoutAFixTakesOneBeforeTheTextIsFrozen() {
+    process().start("uuid", 1, "crash", 30, listOf(Recipient("0", "", "0")), null)
+    time = time.after(10000)
+    process().improve("uuid", Fix(1.0, 2.0, time.wall - 600000, 20.0))
+    time = time.after(20000)
+    process().recover()
+    assertTrue(current().body!!.contains("Last location 1.00000,2.00000"))
+    process().improve("uuid", Fix(3.0, 4.0, time.wall, 1.0))
+    assertEquals(1.0, current().fix!!.lat, 0.0)
+  }
+
+  private fun sentTo(index: Int) = process().report("uuid", index, current().contacts[index].attempt, 0, false, true)
+  private fun clearResult(index: Int, ok: Boolean, noSignal: Boolean = false) =
+    process().clearReport("uuid", index, current().contacts[index].clearAttempt, 0, ok, noSignal)
+  private fun dispatch(count: Int): SosEngine {
+    val engine = process()
+    time = engine.start("uuid", 1, "crash", 30, List(count) { Recipient("$it", "", "$it") }, null, driver = "Ahmed").deadline
+    engine.recover()
+    return engine
+  }
+
+  @Test fun allClearOnlyToThoseReachedOrUnknown() {
+    val running = dispatch(4)
+    sentTo(0)
+    sentTo(1); process().report("uuid", 1, 1, 0, true, true)
+    process().report("uuid", 2, 1, 0, false, false)
+    // Contact 3 has no result yet: it decides later.
+    running.allClear("uuid")
+    running.recover()
+    assertEquals(listOf(0 to 1, 1 to 1), clears)
+    assertNull(current().contacts[3].clear)
+    sentTo(3)
+    running.recover()
+    assertEquals(listOf(0 to 1, 1 to 1, 3 to 1), clears)
+    assertNull(current().contacts[2].clear)
+    // The SOS itself is never sent again, and repeating the all clear changes nothing.
+    time = time.after(600000)
+    process().allClear("uuid")
+    repeat(3) { process().recover() }
+    assertEquals(4, modem.size)
+    assertEquals(3, clears.size)
+  }
+
+  @Test fun allClearSurvivesProcessDeathWithoutRepeating() {
+    dispatch(2)
+    sentTo(0); sentTo(1)
+    var armed = 0L
+    process().allClear("uuid") { armed = it }
+    assertTrue(armed > 0)
+    assertEquals(0L, process().delay(store().read()))
+    kill = true
+    assertThrows(Death::class.java) { process().recover() }
+    kill = false
+    repeat(3) { process().recover() }
+    assertEquals(SmsState.UNKNOWN, current().contacts[0].clear)
+    assertEquals(listOf(0 to 1, 1 to 1), clears)
+  }
+
+  @Test fun failedAllClearRetriesOnceThenOnRequest() {
+    dispatch(1)
+    sentTo(0)
+    process().allClear("uuid"); process().recover()
+    clearResult(0, false)
+    time = time.after(30000)
+    process().recover()
+    clearResult(0, false)
+    time = time.after(120000)
+    process().recover()
+    assertEquals(listOf(0 to 1, 0 to 2), clears)
+    process().allClear("uuid"); process().recover()
+    assertEquals(0 to 3, clears.last())
+    clearResult(0, true)
+    assertEquals(SmsState.SENT, current().contacts[0].clear)
+  }
+
+  @Test fun aNewSosDropsAPendingAllClear() {
+    dispatch(1)
+    sentTo(0)
+    process().allClear("uuid")
+    process().start("next", 2, "manual", 10, listOf(Recipient("0", "", "0")), null)
+    process().recover()
+    assertTrue(clears.isEmpty())
+  }
+
+  @Test fun allClearBeforeAnySendingIsNotACancelShortcut() {
+    start()
+    process().allClear("uuid")
+    assertEquals(Stage.COUNTDOWN, current().stage)
+  }
+
+  @Test fun noSignalQueuesAndRetriesWithoutDuplicates() {
+    dispatch(1)
+    process().report("uuid", 0, 1, 0, false, false, noSignal = true)
+    assertEquals(SmsState.QUEUED, current().contacts[0].state)
+    time = time.after(29999)
+    process().recover()
+    assertEquals(1, modem.size)
+    time = time.after(1)
+    process().recover()
+    assertEquals(0 to 2, modem.last())
+    // Signal is back, then a real failure: still the one retry.
+    process().report("uuid", 0, 2, 0, false, false)
+    time = time.after(30000)
+    process().recover()
+    assertEquals(0 to 3, modem.last())
+    process().report("uuid", 0, 3, 0, false, false, noSignal = true)
+    time = time.after(1800001)
+    process().recover()
+    assertEquals(SmsState.FAILED, current().contacts[0].state)
+    assertEquals(3, modem.size)
+  }
+
+  @Test fun retryIsForDefiniteFailuresOnly() {
+    dispatch(2)
+    process().report("uuid", 0, 1, 0, false, false)
+    time = time.after(30000)
+    process().recover()
+    process().report("uuid", 0, 2, 0, false, false)
+    time = time.after(3600000)
+    assertEquals(SmsState.UNKNOWN, current().contacts[1].state)
+    val before = modem.size
+    process().retry("uuid", "1"); process().recover()
+    assertEquals(before, modem.size)
+    process().retry("uuid", "0"); process().recover()
+    assertEquals(0 to 3, modem.last())
+    assertEquals(before + 1, modem.size)
+    process().retry("uuid", "0"); process().recover()
+    assertEquals(before + 1, modem.size)
   }
 }

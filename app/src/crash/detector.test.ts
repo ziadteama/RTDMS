@@ -129,6 +129,77 @@ describe('CrashMonitor (streaming)', () => {
   });
 });
 
+describe('replay: crash timing as the app receives data (SAH-10, NFR-2)', () => {
+  const GPS_DELAY = 1_000;
+
+  /** Motion in 200 ms batches, GPS a second late, a check every 500 ms. Returns when events fired. */
+  function stream(samples: MotionSample[], gps: SpeedSample[], checkPhase = 0) {
+    const m = new CrashMonitor();
+    const start = samples[0]!.t;
+    const end = samples[samples.length - 1]!.t + GPS_DELAY;
+    const events: { tImpact: number; at: number }[] = [];
+    let i = 0;
+    let j = 0;
+    for (let now = start + 200; now <= end; now += 100) {
+      if ((now - start) % 200 === 0) {
+        const from = i;
+        while (i < samples.length && samples[i]!.t < now) i++;
+        m.addMotion(samples.slice(from, i));
+      }
+      while (j < gps.length && gps[j]!.t + GPS_DELAY <= now) m.addSpeed(gps[j++]!);
+      if ((now - start) % 500 !== checkPhase) continue;
+      const e = m.check(now);
+      if (e) events.push({ tImpact: e.tImpact, at: now });
+    }
+    return events;
+  }
+
+  const phases = [0, 100, 200, 300, 400];
+  const offsets = [1, 250, 500, 750, 999];
+
+  it.each([1_000, 3_000, 4_000, 4_999])('a stop %i ms after impact starts the countdown within 9 s', (stopAfter) => {
+    const c = synthesizeCrash(T0, 6, 50);
+    for (const offset of offsets) {
+      const gps: SpeedSample[] = [];
+      // A fix exactly at the stop, then 1 Hz; `offset` shifts the impact against that grid.
+      const tStop = c.tImpact + Math.max(offset, stopAfter);
+      for (let t = tStop - 12_000; t <= tStop + 6_000; t += 1_000) gps.push({ t, kmh: t < tStop ? 50 : 0 });
+      for (const phase of phases) {
+        const events = stream(c.samples, gps, phase);
+        expect(events).toHaveLength(1);
+        expect(events[0]!.at - events[0]!.tImpact).toBeLessThanOrEqual(9_000);
+      }
+    }
+  });
+
+  it('exactly 4 g triggers and 3.99 g does not', () => {
+    const impact = T0 + 10_000;
+    const gps = speeds(T0, 20_000, (t) => (t <= impact ? 60 : 0));
+    const at = (g: number) => stream(still(T0, 20_000).map((s) => (s.t === impact ? { ...s, az: g * G } : s)), gps);
+    expect(at(4)).toHaveLength(1);
+    expect(at(3.99)).toHaveLength(0);
+  });
+
+  it('a car that drives on again before the decision is not a crash', () => {
+    const impact = T0 + 10_000;
+    const motion = spikeAt(still(T0, 20_000), impact, 6);
+    const gps = speeds(T0, 20_000, (t) => (t <= impact + 4_000 ? 50 : t <= impact + 5_000 ? 0 : 30));
+    expect(stream(motion, gps)).toHaveLength(0);
+  });
+
+  it('drops, a bump and repeated spikes stay quiet when streamed', () => {
+    for (const fixture of [droppedPhoneStationary(T0, 6), droppedPhoneMovingThenPickedUp(T0, 40, 6),
+      speedBump(T0, 30, 4.5), rollerCoasterSpikes(T0, 60)]) {
+      expect(stream(fixture.samples, fixture.speeds)).toHaveLength(0);
+    }
+  });
+
+  it('bumps, hard braking and real stops stay quiet when streamed', () => {
+    const drive = normalDrive(T0, 5, 100, 11);
+    expect(stream(drive.samples, drive.speeds)).toHaveLength(0);
+  });
+});
+
 describe('replay: hardening cases (dropped phone, speed bump, roller-coaster, missing GPS)', () => {
   it('dropped phone while stationary (no prior speed) → no event', () => {
     const { samples, speeds } = droppedPhoneStationary(T0, 6);

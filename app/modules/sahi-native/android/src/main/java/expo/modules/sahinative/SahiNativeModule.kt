@@ -70,6 +70,13 @@ class SahiNativeModule : Module() {
     Function("currentSos") { SosRuntime.get(context).snapshot() }
     Function("resumeSos") { SosRuntime.get(context).runCycle() }
     Function("mirroredSos") { uuid: String -> SosRuntime.get(context).mirrored(uuid) }
+    Function("allClearSos") { uuid: String -> SosRuntime.get(context).allClear(uuid) }
+    Function("retrySos") { uuid: String, contact: String -> SosRuntime.get(context).retry(uuid, contact) }
+    Function("locationOff") { SosRuntime.get(context).locationOff() }
+    Function("openLocationSettings") {
+      context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    Function("setShowOverLock") { on: Boolean -> alarm().overLock(appContext.currentActivity, on) }
     Function("clearSos") { SosRuntime.get(context).clear() }
 
     // Through Telecom so the call can start on speaker (the driver may not reach the phone).

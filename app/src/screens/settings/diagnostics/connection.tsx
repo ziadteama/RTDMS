@@ -20,8 +20,6 @@ export function ConnectionDiag() {
     useShallow((x) => ({
       baseUrl: x.baseUrl,
       demo: x.demo,
-      relayUrl: x.relayUrl ?? '',
-      relayKey: x.relayKey ?? '',
     })),
   );
   const set = useSettings((x) => x.set);
@@ -29,20 +27,11 @@ export function ConnectionDiag() {
 
   const [addressDraft, setAddressDraft] = useState(s.baseUrl);
   const [addressBad, setAddressBad] = useState(false);
-  const [relayUrlDraft, setRelayUrlDraft] = useState(s.relayUrl);
-  const [relayKeyDraft, setRelayKeyDraft] = useState(s.relayKey);
 
   const commitAddress = () => {
     const url = normalizeBaseUrl(addressDraft);
     setAddressBad(!url);
     if (url && url !== s.baseUrl) set({ baseUrl: url });
-  };
-
-  const commitRelay = () => {
-    set({
-      relayUrl: relayUrlDraft.trim() || undefined,
-      relayKey: relayKeyDraft.trim() || undefined,
-    });
   };
 
   const inputStyle = [
@@ -84,34 +73,6 @@ export function ConnectionDiag() {
       <Row label={dx('diag.conn.pair')} icon="qr" chevron onPress={() => router.push('/pair')} />
       <Row label={dx('diag.conn.demo')} icon="play" right={<Toggle label={dx('diag.conn.demo')} value={s.demo} onChange={(v) => set({ demo: v })} />} />
       {s.demo ? <Row label={dx('diag.conn.fakeCrash')} icon="crash" chevron onPress={simulateCrash} /> : null}
-      <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.sm }}>
-        <Text>{dx('diag.conn.relayUrl')}</Text>
-        <TextInput
-          value={relayUrlDraft}
-          onChangeText={setRelayUrlDraft}
-          onEndEditing={commitRelay}
-          onSubmitEditing={commitRelay}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          accessibilityLabel={dx('diag.conn.relayUrl')}
-          style={inputStyle}
-        />
-      </View>
-      <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.sm }}>
-        <Text>{dx('diag.conn.relayKey')}</Text>
-        <TextInput
-          value={relayKeyDraft}
-          onChangeText={setRelayKeyDraft}
-          onEndEditing={commitRelay}
-          onSubmitEditing={commitRelay}
-          autoCapitalize="none"
-          autoCorrect={false}
-          secureTextEntry
-          accessibilityLabel={dx('diag.conn.relayKey')}
-          style={inputStyle}
-        />
-      </View>
     </Section>
   );
 }

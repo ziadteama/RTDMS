@@ -10,6 +10,13 @@ declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   currentSos(): SosJson<SosSnapshot[]>;
   resumeSos(): SosJson<SosSnapshot[]>;
   clearSos(): void;
+  allClearSos(uuid: string): SosJson<SosSnapshot[]>;
+  retrySos(uuid: string, contactId: string): SosJson<SosSnapshot[]>;
+  /** Device Location is switched off: an SOS could not say where you are. */
+  locationOff(): boolean;
+  openLocationSettings(): void;
+  /** Shows the current screen over the lock screen (the SOS countdown). */
+  setShowOverLock(on: boolean): void;
   mirroredSos(uuid: string): void;
   /** Places the call (CALL_PHONE); `speaker` starts it on speakerphone. */
   call(number: string, speaker: boolean): Promise<void>;

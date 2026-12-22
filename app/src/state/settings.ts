@@ -67,8 +67,6 @@ export type Settings = {
   callTarget: CallTarget;
   emergencyNumber: string;
   sosCountdownSeconds: SosCountdownSeconds;
-  relayUrl?: string;
-  relayKey?: string;
   driverName?: string;
   eyeCalibration: EyeCalibration | null;
   /** Advertised BLE name of the paired unit (QR `B`); null = no Bluetooth pairing. The token is in useSecure. */
@@ -102,8 +100,6 @@ export const DEFAULT_SETTINGS: Settings = {
   callTarget: 'off',
   emergencyNumber: '123',
   sosCountdownSeconds: 30,
-  relayUrl: undefined,
-  relayKey: undefined,
   driverName: 'Driver',
   eyeCalibration: null,
   bleName: null,
@@ -133,7 +129,7 @@ export const useSettings = create<SettingsStore>()(
       reset: () => set(DEFAULT_SETTINGS),
     }),
     {
-      name: 'sahi.settings', version: 4, storage: createJSONStorage(() => kv),
+      name: 'sahi.settings', version: 5, storage: createJSONStorage(() => kv),
       migrate: (persisted, version) => {
         let settings = persisted as Partial<Settings>;
         // Older stores did not distinguish an explicit 45 from the default.
@@ -146,6 +142,11 @@ export const useSettings = create<SettingsStore>()(
             alerts: alertDefaults(settings.sound, settings.vibration !== 'off'),
             gentleStartedAt: settings.onboarded ? settings.consentedAt ?? Date.now() : null,
           };
+        }
+        if (version < 5) {
+          // FR-ACC-1: the shared relay key and typed address are gone; migrating rewrites the store without them.
+          const { relayUrl: _url, relayKey: _key, ...rest } = settings as Partial<Settings> & { relayUrl?: string; relayKey?: string };
+          settings = rest;
         }
         return settings;
       },
