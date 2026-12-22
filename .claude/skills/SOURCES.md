@@ -14,3 +14,10 @@ Deliberately not installed: `animate-expo` (duplicates `expo-animation`), `mobil
 
 Earlier skills (`obsidian-*`, `faithful-brief`, `find-skills`, `ponytail`) came from
 `Z:\Plegmo\.agents\skills\`.
+
+Branding (added 2026-12-21, read before install; markdown only, no scripts):
+- `brand-context`, `brand-strategy`, `brand-positioning`, `brand-voice`, `brand-identity`,
+  `brand-guidelines`, `brand-messaging`, `aso` — from `github.com/arnabbagxd/brand-building-skills`
+  commit `4a0a8b5` (MIT). Evals folders not copied.
+- `svg-logo-designer` — from `github.com/rknall/claude-skills` (`svg-logo-designer/SKILL.md`, HEAD on
+  2026-12-21). Render SVGs locally with `rsvg-convert`, not the online converter it mentions.
