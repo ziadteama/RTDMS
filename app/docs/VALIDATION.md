@@ -73,7 +73,25 @@ release build (`npx expo run:android --variant release`), not Expo Go, not the d
 Ring-buffer and endpoint cost must be measured **with all models running on the Pi**, with
 `vcgencmd get_throttled` checked before and after (`.cursor/rules/pi-performance-pipeline.mdc`).
 
-## TC-SOS-RESUME — SAH-7 / AC-SOS-2/4/5 (device run pending)
+## TC-SOS-RESUME — SAH-7 / AC-SOS-2/4/5 (five kills passed on Android 10; rest pending)
+
+### Device run, 2026-12-23, Huawei FRL-L22, Android 10, one contact
+
+`run-as … kill -9` is refused on this phone, so the process was ended with `am crash`. Android restarted it by itself within about 1 s to 4 s; nobody reopened the app. This is not the same as a process that stays dead until the alarm.
+
+| Killed after commit | New process | UUID, deadline | Submissions | Submitted after the deadline |
+|---|---|---|---|---|
+| 0.05 s | yes | unchanged | 1 | 0.17 s |
+| 2.0 s | yes | unchanged | 1 | 0.18 s |
+| 4.5 s | yes | unchanged | 1 | 0.17 s |
+| 7.4 s | yes | unchanged | 1 | 1.74 s |
+| 8.7 s | yes | unchanged | 1, plus the designed repeat at +61 s (no delivery report yet) | 3.47 s |
+
+The owner confirmed that the messages arrived. They said "Location unknown": Location was off on the phone, and the engine asks only GPS with no fallback (fix in progress). A kill close to the deadline delays the message by the restart time.
+
+Still pending: cancel then kill, Doze, alarms denied, reboot, force-stop, the no-permission cases, two contacts, and Android 16.
+
+### Procedure
 
 Use a debuggable independent Android APK with JS bundled or Metro connected, a test SIM and one consenting test phone. Park the vehicle. Disable demo and automatic calling. Grant SMS, notifications and Alarms & reminders. Confirm the test phone can receive SMS. Do not use an emergency service number. This test sends real SMS.
 
