@@ -85,7 +85,7 @@ Ring-buffer and endpoint cost must be measured **with all models running on the 
 | 2.0 s | yes | unchanged | 1 | 0.18 s |
 | 4.5 s | yes | unchanged | 1 | 0.17 s |
 | 7.4 s | yes | unchanged | 1 | 1.74 s |
-| 8.7 s | yes | unchanged | 1 | 3.47 s |
+| 8.7 s | yes | unchanged | 1, plus the designed repeat at +61 s (no delivery report yet) | 3.47 s |
 
 The owner confirmed that the messages arrived. They said "Location unknown": Location was off on the phone, and the engine asks only GPS with no fallback (fix in progress). A kill close to the deadline delays the message by the restart time.
 
