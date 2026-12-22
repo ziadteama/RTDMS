@@ -5,3 +5,8 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
+
+# Firebase and service credentials never enter this public repository
+google-services.json
+*service-account*.json
+*firebase-adminsdk*.json
