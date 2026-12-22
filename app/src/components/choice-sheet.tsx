@@ -22,11 +22,11 @@ export function ChoiceSheet<T extends string>({ label, value, options, onChange,
         <Pressable accessibilityRole="button" accessibilityLabel="Close options" onPress={onClose}
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} />
         <View style={{
-          maxHeight: '80%', backgroundColor: colors.background,
+          maxHeight: '80%', backgroundColor: colors.surface,
           borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-          padding: spacing.lg, paddingBottom: Math.max(insets.bottom, spacing.lg), gap: spacing.md,
+          paddingTop: spacing.xl, paddingBottom: Math.max(insets.bottom, spacing.lg), gap: spacing.md,
         }}>
-          <Text variant="headline" accessibilityRole="header">{label}</Text>
+          <Text variant="headline" accessibilityRole="header" style={{ paddingHorizontal: spacing.gutter }}>{label}</Text>
           <ScrollView>
             <Section>
               {options.map((option) => (

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const seconds = Number(process.argv[2] ?? 10);
-const WATCH = ['Live', 'Banners', 'State', 'StateIndicator', 'Video', 'LiveView', 'Eyes', 'Heart', 'Phone', 'Speed', 'Sos', 'HoldButton', 'Metric'];
+const WATCH = ['Live', 'Banners', 'State', 'Car', 'Video', 'LiveView', 'Eyes', 'Heart', 'Phone', 'Speed', 'Sos', 'HoldButton', 'Metric'];
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

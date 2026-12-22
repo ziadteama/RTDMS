@@ -82,7 +82,7 @@ The latest `fusion/src/dms_fusion` `decide()` result:
 `pattern` ∈ `none | short_beep | repeated | continuous | max` (`AlertPattern`, fusion's order).
 `t` is UTC epoch seconds; use it when `t_src` is `"phone"`, otherwise use arrival time.
 Optional `emergency: "unresponsive"` starts the cancellable SOS countdown once per episode. **This is the only input to the phone's alert output** (notification,
-voice, haptics, state-indicator color). See [DESIGN.md](DESIGN.md) for the color mapping.
+voice, haptics, warning panel). See [DESIGN.md](DESIGN.md) for the color mapping.
 
 ## `GET /physio` (Pi-link v1.3)
 

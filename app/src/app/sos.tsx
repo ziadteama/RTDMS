@@ -1,12 +1,12 @@
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { BackHandler, ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BackHandler, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/button';
-import { Row, Section } from '@/components/list';
-import { ProgressBar } from '@/components/progress-bar';
+import { CountRing } from '@/components/count-ring';
+import { Icon } from '@/components/icon';
+import { Card, CarStage, PanelStatusBar, useInsets } from '@/components/panel';
 import { Text } from '@/components/text';
 import { useT, type StringKey } from '@/i18n';
 import { announceCountdown, cancelSos, runEmergency } from '@/services/emergency';
@@ -17,7 +17,7 @@ import { db } from '@/state/db';
 import { useLive } from '@/state/live';
 import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
-import { spacing, useTheme } from '@/theme';
+import { CAR_INK, radius, spacing, touch, useTheme } from '@/theme';
 
 type Phase = { kind: 'countdown' } | { kind: 'active' } | { kind: 'cancelled' };
 type TFn = (key: StringKey, params?: Record<string, string | number>) => string;
@@ -35,10 +35,16 @@ function formatSmsStatus(status: ChannelStatus, t: TFn): string {
   return t('sos.status.sent');
 }
 
+const isOut = (s: ChannelStatus) => s === 'sent' || s === 'delivered' || s === 'read';
+
+/** Opened from the notification after a cold start there is no screen to go back to. */
+const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
 export default function Sos() {
   const t = useT();
-  const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
+  const { scheme, colors } = useTheme();
+  const insets = useInsets();
+  const { width, height } = useWindowDimensions();
   const { incident } = useLocalSearchParams<{ incident: string }>();
   const id = Number(incident);
   const kind = db.getIncident(id)?.kind ?? 'manual';
@@ -51,6 +57,7 @@ export default function Sos() {
   const [demoRun, setDemoRun] = useState(false);
   const fired = useRef(false);
   const hasContacts = useSecure((s) => s.contacts.length > 0);
+  const emergencyNumber = useSettings((s) => s.emergencyNumber);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
@@ -92,7 +99,7 @@ export default function Sos() {
   const ok = () => {
     cancelSos(id);
     setPhase({ kind: 'cancelled' });
-    router.back();
+    leave();
   };
 
   const onWatchAck = useEffectEvent(() => {
@@ -107,68 +114,71 @@ export default function Sos() {
     return unsub;
   }, []);
 
-  const bg = phase.kind === 'countdown' ? colors.alert.max : colors.background;
-  const fg = phase.kind === 'countdown' ? colors.onAlert.max : colors.text;
+  const counting = phase.kind === 'countdown';
+  const title = kind === 'crash' ? t('sos.crash') : kind === 'unresponsive' ? t('sos.unresponsive') : t('sos.manualTitle');
+  // Say "help requested" only once a channel took a message; a failed or empty SOS must not look like help is coming.
+  const reached = smsSent > 0 || channels.some((c) => isOut(c.whatsapp) || isOut(c.sms));
+  const failed = !reached && channels.length > 0 && channels.every((c) => c.sms === 'failed' && c.whatsapp !== 'queued');
+  const result = demoRun
+    ? [t('sos.demoDone'), t('sos.demoNote')]
+    : !hasContacts
+      ? [t('sos.nobodyDone'), t('sos.nobodyDoneSub', { n: emergencyNumber })]
+      : failed
+        ? [t('sos.failedTitle'), t('sos.failedSub', { n: emergencyNumber })]
+        : !reached
+          ? [t('sos.sending'), t('sos.waitingSub')]
+          : [t('sos.done'), smsSent === 0 ? t('sos.waitingSub') : smsSent === 1 ? t('sos.smsSentSingle') : t('sos.smsSentPlural', { n: smsSent })];
+  const red = counting || (!demoRun && (!hasContacts || failed));
+  const fill = red ? colors.panel.sos : colors.panel.calm;
+  const ring = Math.min(240, width * 0.62, height * 0.32);
 
   return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: bg,
-        paddingTop: insets.top + spacing.xl,
-        paddingBottom: insets.bottom + spacing.xl,
-        paddingHorizontal: spacing.xl,
-        gap: spacing.xl,
-      }}
-      accessibilityViewIsModal
-    >
-      <Text variant="title" color={fg} accessibilityRole="header">
-        {kind === 'crash' ? t('sos.crash') : kind === 'unresponsive' ? t('sos.unresponsive') : t('sos.manual')}
-      </Text>
-      {phase.kind === 'countdown' ? (
-        <>
-          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: spacing.md }}>
-            <Text variant="headline" color={fg} align="center">
-              {t('sos.sendingIn')}
+    <View style={{ flex: 1, backgroundColor: colors.background, padding: spacing.xs, gap: spacing.xs, paddingBottom: insets.bottom + spacing.xs }} accessibilityViewIsModal>
+      <PanelStatusBar dark={!red && scheme === 'light'} />
+      <View style={{ flex: 1, minHeight: ring + insets.top, backgroundColor: fill.bg, borderRadius: radius.lg, borderCurve: 'continuous', paddingTop: insets.top, alignItems: 'center', justifyContent: 'center' }}>
+        {counting ? (
+          <CountRing seconds={total} left={left} size={ring} color={fill.fg} />
+        ) : (
+          <CarStage face={red ? 'max' : 'ok'} tyre={red ? CAR_INK : undefined} style={{ flex: 1, alignSelf: 'stretch', margin: spacing.lg }} />
+        )}
+      </View>
+      {counting ? (
+        <Card>
+          <View style={{ gap: spacing.sm }}>
+            <Text variant="title" accessibilityRole="header">
+              {title}
             </Text>
-            <Text variant="countdown" color={fg} align="center" accessibilityLiveRegion="assertive" accessibilityLabel={`${left}`}>
-              {left}
-            </Text>
-            <View style={{ width: '100%', paddingHorizontal: spacing.md, marginTop: spacing.md }}>
-              <ProgressBar durationMs={total * 1000} running color={fg} height={spacing.sm} />
-            </View>
+            <Text tone="secondary">{t(hasContacts ? 'sos.atZero' : 'sos.nobody')}</Text>
           </View>
-          <Button title={t('sos.ok')} size="xl" variant="primary" onPress={ok} />
-          <Button title={t('sos.sendNow')} variant="ghost" color={fg} onPress={send} />
-        </>
+          <View style={{ gap: spacing.xs }}>
+            <Button title={t('sos.ok')} size="xl" variant="primary" onPress={ok} />
+            <Button title={t('sos.sendNow')} variant="ghost" onPress={send} />
+          </View>
+        </Card>
       ) : null}
       {phase.kind === 'active' ? (
-        <ScrollView contentContainerStyle={{ gap: spacing.xl, paddingBottom: spacing.lg }} showsVerticalScrollIndicator={false}>
-          <Text variant="headline">{demoRun ? t('sos.demoDone') : t('sos.done')}</Text>
-          {demoRun ? <Text tone="secondary">{t('sos.demoNote')}</Text> : null}
-          {demoRun ? null : (
-            <Text tone="secondary">
-              {!hasContacts
-                ? t('sos.noContacts')
-                : smsSent === 1
-                ? t('sos.smsSentSingle')
-                : t('sos.smsSentPlural', { n: smsSent })}
-            </Text>
-          )}
-          {channels.length > 0 ? (
-            <Section title={t('settings.contacts')}>
-              {channels.map((c) => (
-                <Row
-                  key={c.id}
-                  icon="person"
-                  label={c.name}
-                  detail={`${t('sos.whatsapp')}: ${formatWhatsappStatus(c.whatsapp, t)} · ${t('sos.sms')}: ${formatSmsStatus(c.sms, t)}`}
-                />
-              ))}
-            </Section>
-          ) : null}
-          <Button title={t('sos.close')} size="lg" onPress={() => router.back()} />
-        </ScrollView>
+        <View style={{ flexShrink: 1, backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', overflow: 'hidden' }}>
+          <ScrollView contentContainerStyle={{ padding: spacing.gutter, gap: spacing.lg }} showsVerticalScrollIndicator={false}>
+            <View style={{ gap: spacing.sm }} accessibilityLiveRegion="polite">
+              <Text variant="title" accessibilityRole="header">
+                {result[0]}
+              </Text>
+              <Text tone="secondary">{result[1]}</Text>
+            </View>
+            {channels.map((c) => (
+              <View key={c.id} accessible style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: touch.min }}>
+                <View style={{ flex: 1, gap: spacing.xxs }}>
+                  <Text>{c.name}</Text>
+                  <Text variant="caption" tone="secondary">
+                    {`${t('sos.whatsapp')}: ${formatWhatsappStatus(c.whatsapp, t)} · ${t('sos.sms')}: ${formatSmsStatus(c.sms, t)}`}
+                  </Text>
+                </View>
+                {isOut(c.whatsapp) || isOut(c.sms) ? <Icon name="check" color={colors.alert.none} /> : null}
+              </View>
+            ))}
+            <Button title={t('sos.close')} size="lg" onPress={() => leave()} />
+          </ScrollView>
+        </View>
       ) : null}
     </View>
   );

@@ -37,7 +37,7 @@ function CustomNumber({ number }: { number: string }) {
     <TextInput value={draft} onChangeText={setDraft} keyboardType="phone-pad"
       accessibilityLabel={t('settings.customNumber')} autoCorrect={false}
       style={[type.body, { minHeight: touch.min, paddingHorizontal: spacing.md,
-        borderRadius: radius.sm, backgroundColor: colors.surfaceRaised, color: colors.text }]} />
+        borderRadius: radius.md, backgroundColor: colors.surfaceRaised, color: colors.text }]} />
     <Text variant="caption" tone="secondary">{t('settings.numberHint')}</Text>
     <Button title={t('settings.saveNumber')} disabled={!validEmergencyNumber(draft) || draft === number}
       onPress={() => set({ emergencyNumber: draft })} />

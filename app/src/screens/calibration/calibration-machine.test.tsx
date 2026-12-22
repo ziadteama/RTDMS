@@ -93,6 +93,7 @@ jest.mock('react-native-reanimated', () => {
     }),
     useAnimatedStyle: () => ({}),
     withTiming: (toValue: unknown) => toValue,
+    ReduceMotion: { Never: 'never' },
     cancelAnimation: jest.fn(),
     Easing: {
       linear: (v: unknown) => v,

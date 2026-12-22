@@ -80,6 +80,9 @@ release APK size.
 
 ## Screenshots
 
+> The per-screen images below show the design before **Headlights** (2026-12-22). The current look is
+> [`screenshots/headlights.png`](screenshots/headlights.png), web renders at 390 × 844.
+
 `app/docs/screenshots/{dark,light}-{en,ar}/*.png`: 15 screens × 4 = 60 images, produced by
 `node scripts/screenshots.mjs` against `npm run mock -- --freeze 92` and `expo start --web`,
 390 × 844 pt at 2×. They are **web renders** of the same code: the Android tab bar (NativeTabs)

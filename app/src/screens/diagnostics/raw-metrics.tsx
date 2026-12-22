@@ -2,33 +2,20 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 
 import { Metric } from '@/components/metric';
+import { Card } from '@/components/panel';
 import { Text } from '@/components/text';
 import { dx } from '@/i18n/diagnostics';
 import { useLive } from '@/state/live';
-import { radius, spacing, useTheme } from '@/theme';
+import { spacing, useTheme } from '@/theme';
 
 function MetricGroup({ title, children }: { title: string; children: React.ReactNode }) {
-  const { colors } = useTheme();
   return (
-    <View style={{ gap: spacing.sm }}>
-      <Text variant="label" tone="secondary" accessibilityRole="header" style={{ paddingHorizontal: spacing.lg }}>
+    <Card>
+      <Text variant="headline" accessibilityRole="header">
         {title}
       </Text>
-      <View
-        style={{
-          backgroundColor: colors.surface,
-          borderRadius: radius.md,
-          borderCurve: 'continuous',
-          padding: spacing.lg,
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          rowGap: spacing.lg,
-          columnGap: spacing.xl,
-        }}
-      >
-        {children}
-      </View>
-    </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.lg, columnGap: spacing.xl }}>{children}</View>
+    </Card>
   );
 }
 
@@ -118,7 +105,7 @@ function PhoneMetrics() {
 
 export function RawMetrics() {
   return (
-    <View style={{ gap: spacing.lg }}>
+    <View style={{ gap: spacing.xs }}>
       <EyesMetrics />
       <HeartMetrics />
       <PhoneMetrics />

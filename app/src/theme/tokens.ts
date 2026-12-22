@@ -7,15 +7,22 @@ export const spacing = {
   sm: 8,
   md: 12,
   lg: 16,
+  /** Inside edge of a card. */
+  gutter: 20,
   xl: 24,
   xxl: 32,
   xxxl: 48,
 } as const;
 
 export const radius = {
-  sm: 8,
-  md: 12,
-  lg: 20,
+  /** Chart bars, small previews. */
+  sm: 12,
+  /** Fields, notices, selected rows. */
+  md: 18,
+  /** Buttons and segments. */
+  control: 24,
+  /** Cards and full panels. */
+  lg: 30,
   full: 9999,
 } as const;
 
@@ -25,20 +32,24 @@ export const size = { dot: 10, dotLarge: 12, line: 2, track: 20, trackLabel: 18 
 /** Minimum touch target (Material 48 dp). */
 export const touch = { min: 48, large: 64, huge: 96 } as const;
 
+/** Outfit, two weights. Custom fonts are picked by family name, so no style sets fontWeight. */
+export const font = { regular: 'Outfit-Regular', bold: 'Outfit-Bold' } as const;
+
 /**
  * Type ramp sized for a phone in a dashboard mount: read at arm's length, at a glance.
- * System font (Roboto / SF); numbers use tabular figures so values don't jitter at 5 Hz.
+ * Words are bold, numbers are large and regular; numbers use tabular figures so they don't jitter.
  */
 export const type = {
-  state: { fontSize: 44, lineHeight: 52, fontWeight: '800', letterSpacing: -0.5 },
-  title: { fontSize: 28, lineHeight: 34, fontWeight: '700' },
-  headline: { fontSize: 20, lineHeight: 26, fontWeight: '600' },
-  body: { fontSize: 17, lineHeight: 24, fontWeight: '400' },
-  label: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
-  caption: { fontSize: 13, lineHeight: 18, fontWeight: '400' },
-  metric: { fontSize: 30, lineHeight: 36, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  metricSmall: { fontSize: 20, lineHeight: 26, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  countdown: { fontSize: 120, lineHeight: 132, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  state: { fontFamily: font.bold, fontSize: 56, lineHeight: 58, letterSpacing: -1.4 },
+  title: { fontFamily: font.bold, fontSize: 32, lineHeight: 36, letterSpacing: -0.5 },
+  headline: { fontFamily: font.bold, fontSize: 21, lineHeight: 26 },
+  body: { fontFamily: font.regular, fontSize: 17, lineHeight: 24 },
+  label: { fontFamily: font.bold, fontSize: 16, lineHeight: 21 },
+  caption: { fontFamily: font.regular, fontSize: 14, lineHeight: 19 },
+  metric: { fontFamily: font.regular, fontSize: 38, lineHeight: 42, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
+  metricSmall: { fontFamily: font.regular, fontSize: 20, lineHeight: 26, fontVariant: ['tabular-nums'] },
+  figure: { fontFamily: font.regular, fontSize: 52, lineHeight: 56, letterSpacing: -1.4, fontVariant: ['tabular-nums'] },
+  countdown: { fontFamily: font.regular, fontSize: 104, lineHeight: 112, letterSpacing: -3, fontVariant: ['tabular-nums'] },
 } as const satisfies Record<string, TextStyle>;
 
 export type TypeVariant = keyof typeof type;
@@ -48,10 +59,11 @@ export const motion = {
   fast: 150,
   base: 250,
   slow: 400,
-  /** State change on the live indicator (Alert → Drowsy). */
-  stateSpring: { damping: 26, stiffness: 260, mass: 1 },
-  /** Press feedback. */
-  pressSpring: { damping: 30, stiffness: 500, mass: 0.6 },
+  /** The drive's own card sliding into place when a trip opens. */
+  openSpring: { damping: 29, stiffness: 230, mass: 1 },
   /** Max-alert pulse period. */
   pulse: 700,
 } as const;
+
+/** Height the floating tab bar takes above the bottom safe area; tab screens pad their end by it. */
+export const TAB_BAR = { height: 70, margin: 14, space: 98 } as const;

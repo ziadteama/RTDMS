@@ -18,11 +18,12 @@ export function ConsentStatement() {
   const t = useT();
   const { colors } = useTheme();
   return (
-    <View style={{ gap: spacing.md }}>
+    <View style={{ gap: spacing.xs }}>
       <View
         style={{
           backgroundColor: colors.surface,
-          borderRadius: radius.md,
+          borderRadius: radius.lg,
+          paddingVertical: spacing.md,
           borderCurve: 'continuous',
           overflow: 'hidden',
         }}
@@ -30,9 +31,9 @@ export function ConsentStatement() {
         {GROUPS.map((g, gi) => (
           <Fragment key={g.title}>
             {gi > 0 ? (
-              <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginStart: spacing.lg }} />
+              <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginHorizontal: spacing.gutter }} />
             ) : null}
-            <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.xs }}>
+            <View style={{ paddingHorizontal: spacing.gutter, paddingVertical: spacing.md, gap: spacing.xs }}>
               <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'center' }}>
                 <Icon name={g.icon} size={20} color={colors.textSecondary} />
                 <Text variant="label" accessibilityRole="header" style={{ flex: 1 }}>
@@ -49,10 +50,10 @@ export function ConsentStatement() {
             </View>
           </Fragment>
         ))}
+        <Text variant="caption" tone="secondary" style={{ paddingHorizontal: spacing.gutter, paddingVertical: spacing.sm }}>
+          {t('onb.consent.control')}
+        </Text>
       </View>
-      <Text variant="caption" tone="tertiary">
-        {t('onb.consent.control')}
-      </Text>
     </View>
   );
 }

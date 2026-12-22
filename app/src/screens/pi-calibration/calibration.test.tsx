@@ -10,7 +10,7 @@ import { INITIAL_LIVE, useLive } from '@/state/live';
 import { PiCalibrationScreen } from './index';
 import { usePiCalibration } from './use-pi-calibration';
 
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useIsFocused: () => true }));
 jest.mock('@/services/alerts', () => ({ speak: jest.fn() }));
 jest.mock('@/services/pi', () => ({ pi: () => ({ send: mockSend, streamUrl: () => null }) }));
 jest.mock('@/components/live-view', () => ({ LiveView: () => null }));

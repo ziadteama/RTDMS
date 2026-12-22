@@ -72,7 +72,7 @@ export function Button({
         style={{
           minHeight: size === 'xl' ? touch.huge : size === 'lg' ? touch.large : touch.min,
           paddingHorizontal: variant === 'ghost' ? spacing.md : spacing.xl,
-          borderRadius: radius.md,
+          borderRadius: radius.control,
           borderCurve: 'continuous',
           backgroundColor: bg,
           opacity: off ? 0.45 : reduced && pressed ? 0.7 : 1,

@@ -3,6 +3,7 @@ import { TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Row, Section } from '@/components/list';
+import { Card } from '@/components/panel';
 import { Text } from '@/components/text';
 import { useT } from '@/i18n';
 import { isValidPhone, normalizeE164 } from '@/services/phone';
@@ -42,7 +43,7 @@ function ContactField({
           paddingHorizontal: spacing.lg,
           borderRadius: radius.md,
           borderCurve: 'continuous',
-          backgroundColor: colors.surface,
+          backgroundColor: colors.surfaceRaised,
           color: colors.text,
           textAlign: 'auto',
         },
@@ -92,7 +93,7 @@ export function ContactsRelayEditor() {
   };
 
   return (
-    <View style={{ gap: spacing.lg }}>
+    <View style={{ gap: spacing.xs }}>
       <Section footer={t('contacts.max')}>
         {contacts.length === 0 ? <Row label={t('contacts.empty')} /> : null}
         {contacts.map((c) => (
@@ -106,7 +107,10 @@ export function ContactsRelayEditor() {
         ))}
       </Section>
       {contacts.length < MAX ? (
-        <View style={{ gap: spacing.sm }}>
+        <Card style={{ gap: spacing.sm }}>
+          <Text variant="headline" accessibilityRole="header" style={{ paddingBottom: spacing.xs }}>
+            {t('contacts.add')}
+          </Text>
           <ContactField value={name} onChange={setName} label={t('contacts.name')} />
           <ContactField value={phone} onChange={setPhone} label={t('contacts.phone')} phone />
           {error ? (
@@ -114,12 +118,12 @@ export function ContactsRelayEditor() {
               {error}
             </Text>
           ) : null}
-          <Button title={t('contacts.add')} icon="add" variant="secondary" onPress={add} />
-        </View>
+          <Button title={t('contacts.add')} icon="add" onPress={add} />
+          <Text variant="caption" tone="secondary" style={{ paddingTop: spacing.xs }}>
+            {t('contacts.consentNote')}
+          </Text>
+        </Card>
       ) : null}
-      <Text variant="caption" tone="tertiary">
-        {t('contacts.consentNote')}
-      </Text>
     </View>
   );
 }

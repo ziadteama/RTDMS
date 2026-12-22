@@ -44,7 +44,7 @@ export function PairFind({ busy, onPick, onError }: { busy: boolean; onPick: (un
           accessibilityLabel={u.name}
           disabled={busy}
           onPress={() => onPick(u)}
-          style={{ minHeight: touch.min, paddingHorizontal: spacing.lg, borderRadius: radius.md, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          style={{ minHeight: touch.min, paddingHorizontal: spacing.lg, borderRadius: radius.md, backgroundColor: colors.surfaceRaised, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
         >
           <Text>{u.name}</Text>
           <Text tone="secondary">{u.rssi === null ? '' : t('onb.pair.signal', { dbm: u.rssi })}</Text>
