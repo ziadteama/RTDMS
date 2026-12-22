@@ -43,6 +43,14 @@ class CrashAlarm(private val context: Context) {
   private var tts: TextToSpeech? = null
   private var ttsReady = false
   private var cancelListen: (() -> Unit)? = null
+  private var level = QUIETEST
+  private val grow = object : Runnable {
+    override fun run() {
+      level = (level + 0.065f).coerceAtMost(1f)
+      track?.let { runCatching { it.setVolume(level) } }
+      if (level < 1f) main.postDelayed(this, 1000)
+    }
+  }
 
   fun start(activity: Activity?) {
     main.post { startNow(activity) }
@@ -55,7 +63,15 @@ class CrashAlarm(private val context: Context) {
     }
     showOverLockScreen(activity, true)
     startStrobe()
+    // Starts loud enough to hear and reaches full volume in about ten seconds.
+    main.removeCallbacks(grow)
+    level = QUIETEST
     sirenNow(true)
+    main.postDelayed(grow, 1000)
+  }
+
+  fun overLock(activity: Activity?, on: Boolean) {
+    showOverLockScreen(activity, on)
   }
 
   fun siren(on: Boolean) {
@@ -67,6 +83,7 @@ class CrashAlarm(private val context: Context) {
   }
 
   private fun stopNow(activity: Activity?) {
+    main.removeCallbacks(grow)
     sirenNow(false)
     track?.release()
     track = null
@@ -174,6 +191,7 @@ class CrashAlarm(private val context: Context) {
       return
     }
     val t = track ?: buildSiren().also { track = it }
+    runCatching { t.setVolume(level) }
     runCatching { t.play() }
   }
 
@@ -246,5 +264,9 @@ class CrashAlarm(private val context: Context) {
       if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
+  }
+
+  private companion object {
+    const val QUIETEST = 0.35f
   }
 }

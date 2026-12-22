@@ -1,5 +1,5 @@
 import { Linking } from 'react-native';
-import { clearSos, command, snapshots, startSos, watchSos } from './sos-controller';
+import { allClear, clearSos, command, snapshots, startSos, watchSos } from './sos-controller';
 
 jest.mock('@modules/sahi-native', () => ({ __esModule: true, default: null }));
 const input = { id: 1, uuid: 'one', kind: 'manual' as const, seconds: 30,
@@ -50,5 +50,27 @@ test('empty unresponsive countdown uses configured delay', () => {
   startSos({ ...input, contacts: [], kind: 'unresponsive', seconds: 45 }, false);
   jest.advanceTimersByTime(45000);
   expect(snapshots()[0]?.contacts).toEqual([]);
+  expect(Linking.openURL).not.toHaveBeenCalled();
+});
+
+test('the fallback all clear opens one composer and stays unknown', () => {
+  startSos(input, false);
+  command('one', false);
+  allClear('one');
+  allClear('one');
+  expect(Linking.openURL).toHaveBeenCalledTimes(2);
+  expect(snapshots()[0]).toMatchObject({ cleared: true, contacts: [{ clear: 'UNKNOWN' }] });
+});
+
+test('demo never composes an all clear', () => {
+  startSos(input, true);
+  command('one', false);
+  allClear('one');
+  expect(Linking.openURL).not.toHaveBeenCalled();
+});
+
+test('no all clear during a countdown', () => {
+  startSos(input, false);
+  expect(allClear('one')?.stage).toBe('COUNTDOWN');
   expect(Linking.openURL).not.toHaveBeenCalled();
 });

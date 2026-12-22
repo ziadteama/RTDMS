@@ -1,97 +1,36 @@
-import { getInstallId } from '@/state/secure';
-import { getRelayConfig, type RelayConfig } from './config';
-import {
-  parseDeleteResponse,
-  parseHealthResponse,
-  parseRegisterResponse,
-} from './parse';
-import type {
-  DeleteRegisterResponse,
-  HealthResponse,
-  RegisterContact,
-  RegisterResponse,
-} from './types';
+import { parseContacts, parseEmergency } from './parse';
+import { session, type CloudSession } from './session';
+import type { CloudContact, CloudEmergency, EmergencyCreate } from './types';
 
-export type RelayClientDeps = {
-  fetch?: typeof fetch;
-  getInstallId?: () => string;
-  getConfig?: () => RelayConfig | null;
-  timeoutDefaultMs?: number;
-};
+export type EmergencyResult = { status: number; emergency: CloudEmergency | null };
 
-export type RelayClient = {
-  register(driverName: string, contacts: RegisterContact[]): Promise<RegisterResponse | null>;
-  unregister(): Promise<DeleteRegisterResponse | null>;
-  health(): Promise<HealthResponse | null>;
-};
-
-export function createRelayClient(deps: RelayClientDeps = {}): RelayClient {
-  const fetchFn = deps.fetch ?? globalThis.fetch;
-  const fetchInstallId = deps.getInstallId ?? getInstallId;
-  const fetchConfig = deps.getConfig ?? getRelayConfig;
-  const timeoutDefaultMs = deps.timeoutDefaultMs ?? 10_000;
-
-  async function request(path: string, options: { method: 'GET' | 'POST' | 'DELETE'; body?: unknown; timeoutMs: number; auth: boolean }) {
-    const config = fetchConfig();
-    if (!config && options.auth) return null;
-    const url = `${config?.baseUrl ?? ''}${path}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs);
-    try {
-      const headers: Record<string, string> = {};
-      if (options.auth && config) {
-        headers['Authorization'] = `Bearer ${config.apiKey}`;
-        headers['X-Install-Id'] = fetchInstallId();
-      }
-      if (options.body !== undefined) {
-        headers['Content-Type'] = 'application/json';
-      }
-      const res = await fetchFn(url, {
-        method: options.method,
-        headers,
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-        signal: controller.signal,
-      });
-      if (!res.ok) return null;
-      return await res.json().catch(() => null);
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
+/** The driver side of the v2 API. Null = not set up or unreachable. */
+export function createSosClient(cloud: CloudSession) {
+  const emergency = async (method: 'GET' | 'POST', path: string, body?: unknown): Promise<EmergencyResult | null> => {
+    const res = await cloud.request({ method, path, body });
+    return res && { status: res.status, emergency: res.status < 300 ? parseEmergency(res.body) : null };
+  };
+  const at = (clientId: string) => `/emergencies/${encodeURIComponent(clientId)}`;
   return {
-    async register(driverName: string, contacts: RegisterContact[]): Promise<RegisterResponse | null> {
-      const data = await request('/v1/register', {
-        method: 'POST',
-        body: { driver_name: driverName, contacts },
-        timeoutMs: timeoutDefaultMs,
-        auth: true,
-      });
-      return parseRegisterResponse(data);
+    configured: cloud.configured,
+    registered: cloud.registered,
+    /** Replaces the cloud's contact list. The service invites new numbers by SMS. */
+    async syncContacts(driverName: string, contacts: { name: string; phone: string }[]): Promise<CloudContact[] | null> {
+      const res = await cloud.request({ method: 'PUT', path: '/contacts', body: {
+        driver_name: driverName.slice(0, 60) || 'Driver',
+        contacts: contacts.map(({ name, phone }) => ({ name: name.slice(0, 60), phone })),
+      } });
+      return res?.status === 200 ? parseContacts(res.body) : null;
     },
-
-    async unregister(): Promise<DeleteRegisterResponse | null> {
-      const data = await request('/v1/register', {
-        method: 'DELETE',
-        timeoutMs: timeoutDefaultMs,
-        auth: true,
-      });
-      return parseDeleteResponse(data);
-    },
-
-    async health(): Promise<HealthResponse | null> {
-      const config = fetchConfig();
-      if (!config) return null;
-      const data = await request('/v1/health', {
-        method: 'GET',
-        timeoutMs: timeoutDefaultMs,
-        auth: false,
-      });
-      return parseHealthResponse(data);
-    },
+    create: (input: EmergencyCreate) => emergency('POST', '/emergencies', input),
+    get: (clientId: string) => emergency('GET', at(clientId)),
+    /** Stops queued cloud sends without telling anyone. */
+    cancel: (clientId: string) => emergency('POST', `${at(clientId)}/cancel`, { reason: 'driver_ok' }),
+    /** Stops queued sends and tells those already reached that the driver is OK. */
+    retract: (clientId: string) => emergency('POST', `${at(clientId)}/retract`, { reason: 'driver_ok' }),
+    unregister: cloud.remove,
   };
 }
 
-export const relay = createRelayClient();
+export type SosClient = ReturnType<typeof createSosClient>;
+export const relay = createSosClient(session);

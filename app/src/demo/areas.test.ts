@@ -1,7 +1,8 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 
-import { createRelayClient } from '@/services/relay/client';
+import { createSosClient } from '@/services/relay/client';
+import { createCloudSession } from '@/services/relay/session';
 import { clearSos, command, startSos } from '@/services/sos-controller';
 import { useSettings } from '@/state/settings';
 
@@ -27,12 +28,13 @@ test('all six demo sources are opt-in and leave no fixtures in live mode', async
   expect(result.current.every(x => x === null)).toBe(true);
 });
 
-test('demo blocks configured relay reads, registration, deletion and SMS even on Send now', async () => {
+test('demo blocks configured cloud reads, registration, deletion and SMS even on Send now', async () => {
+  process.env.EXPO_PUBLIC_SOS_URL = 'https://example.invalid';
   const fetch = jest.fn();
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-  useSettings.getState().set({ demo: true, relayUrl: 'https://example.invalid', relayKey: 'test' });
-  const relay = createRelayClient({ fetch });
-  await Promise.all([relay.health(), relay.register('', []), relay.unregister()]);
+  useSettings.getState().set({ demo: true });
+  const relay = createSosClient(createCloudSession({ fetch }));
+  await Promise.all([relay.get('demo'), relay.syncContacts('', []), relay.unregister()]);
   startSos({ kind: 'manual', id: 1, uuid: 'demo', seconds: 30, fix: null,
     contacts: [{ id: '1', phone: '', name: '' }] }, true);
   expect(command('demo', false)?.contacts[0]?.state).toBe('UNKNOWN');
@@ -40,5 +42,6 @@ test('demo blocks configured relay reads, registration, deletion and SMS even on
   expect(open).not.toHaveBeenCalled();
   clearSos();
   open.mockRestore();
+  delete process.env.EXPO_PUBLIC_SOS_URL;
   useSettings.getState().reset();
 });

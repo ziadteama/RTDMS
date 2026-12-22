@@ -57,7 +57,7 @@ test('removes trips and clip copies past their age, never those of an active SOS
 });
 
 test('export holds trips and settings, without clips, heart rate, places or credentials', () => {
-  useSettings.getState().set({ relayKey: 'secret-key', bleDeviceId: 'AA:BB' });
+  useSettings.getState().set({ bleDeviceId: 'AA:BB' });
   const id = trip(1);
   db.addHr(id, now, 123);
   db.addEvent(id, now, 'alert', 'repeated', 'face drowsy');

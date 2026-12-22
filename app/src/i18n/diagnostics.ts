@@ -71,8 +71,6 @@ export const diagnostics = {
   'diag.conn.demo': 'Demo replay mode',
   'diag.conn.demoFooter': 'Replays a recorded drive inside the app. No unit needed. On Drive, tap "Demo drive" to pick one alert.',
   'diag.conn.fakeCrash': 'Simulate crash',
-  'diag.conn.relayUrl': 'Relay service URL',
-  'diag.conn.relayKey': 'Relay auth key',
   'diag.conn.badUrl': 'Invalid URL',
   'diag.link.label': 'Link',
   'diag.link.ble': 'Bluetooth',

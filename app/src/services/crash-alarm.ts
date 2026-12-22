@@ -22,6 +22,10 @@ type Options = {
   sleep?: (ms: number) => Promise<void>;
 };
 
+let stopCurrent: (() => void) | undefined;
+/** Quietens a running alarm without touching the countdown, e.g. so a call can be heard. */
+export const silenceCrashAlarm = () => stopCurrent?.();
+
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Starts the alarm; the returned function stops it (idempotent). */
@@ -46,9 +50,11 @@ export function startCrashAlarm({ voiceCheck, secondsLeft, onOk, native = SahiNa
         await sleep(SIREN_MS);
       }
     })();
-  return () => {
+  const stop = () => {
     if (stopped) return;
     stopped = true;
     native.stopCrashAlarm();
   };
+  stopCurrent = stop;
+  return stop;
 }

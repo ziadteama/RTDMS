@@ -16,7 +16,8 @@ import { useSettings } from '@/state/settings';
 import { speak } from './alerts';
 import { callNumber } from './call-target';
 import { incidentClientId, incidentQueue } from './incident-delivery';
-import { active, command, snapshots, startSos, watchSos } from './sos-controller';
+import { startCloudSos } from './sos-cloud';
+import { active, allClear, command, retry, snapshots, startSos, watchSos } from './sos-controller';
 import { currentTripId } from './trips';
 
 export const SOS_NOTIFICATION_ID = 2001;
@@ -51,15 +52,16 @@ export function triggerSos(kind: 'crash' | 'manual' | 'unresponsive', e?: CrashE
   const uuid = incidentClientId();
   let id = Date.now();
   while (db.getIncident(id)) id++;
-  const { demo, sosCountdownSeconds } = useSettings.getState();
+  const { demo, sosCountdownSeconds, driverName } = useSettings.getState();
   let row: SosSnapshot;
   try {
-    row = startSos({ uuid, id, kind, seconds: sosCountdownSeconds, contacts: useSecure.getState().contacts, fix: live.location }, demo);
+    row = startSos({ uuid, id, kind, seconds: sosCountdownSeconds, contacts: useSecure.getState().contacts, fix: live.location, driver: driverName }, demo);
   } catch {
     Alert.alert(t('sos.error'));
     return -1;
   }
   if (row.uuid !== uuid) return row.id;
+  started.add(uuid);
   if (!demo) fresh.add(uuid);
   db.addIncident({
     tripId,
@@ -83,7 +85,7 @@ export function triggerSos(kind: 'crash' | 'manual' | 'unresponsive', e?: CrashE
   if (!demo) void enqueueClip(uuid, id, at, e?.gPeak ?? null, live.location?.lat ?? null, live.location?.lon ?? null);
 
   if (kind !== 'manual' && SahiNative)
-    SahiNative.notify(SOS_NOTIFICATION_ID, 'sos', t(kind === 'unresponsive' ? 'sos.unresponsive' : 'sos.notifTitle'), t('sos.notifBody'), `sahi://sos?incident=${id}`);
+    SahiNative.notify(SOS_NOTIFICATION_ID, 'sos', t(kind === 'unresponsive' ? 'sos.unresponsive' : 'sos.crash'), t('sos.notifBody'), `sahi://sos?incident=${id}`);
   router.push({ pathname: '/sos', params: { incident: String(id) } });
   return id;
 }
@@ -99,6 +101,9 @@ async function enqueueClip(uuid: string, localId: number, at: number, peak: numb
 }
 
 const fresh = new Set<string>();
+const started = new Set<string>();
+/** A countdown this run of the app did not start was recovered after a restart. */
+export const startedHere = (uuid: string) => started.has(uuid);
 export function sentCount(row: SosSnapshot) {
   return row.archivedSent || row.contacts.filter(c => c.confirmed || c.state === 'SENT' || c.state === 'DELIVERED').length;
 }
@@ -123,11 +128,21 @@ export function mirror(row: SosSnapshot) {
   if (incident.smsSent !== smsSent || incident.outcome !== outcome) db.saveIncident(id, { smsSent, outcome });
 }
 
+/** An SOS that finished while the app was dead: its result has never been shown. */
+function unseen(row: SosSnapshot) {
+  if (row.stage !== 'DISPATCHED' || row.demo || row.cleared || !row.contacts.length) return false;
+  const incident = db.getIncident(row.id);
+  return incident ? incident.outcome === 'pending' : row.mirrored === false;
+}
+
 export function observeEmergencies() {
+  let cold = true;
   const sync = (resume = false) => {
     try {
       const previous = resume ? snapshots().find(active) : undefined;
       const rows = snapshots(resume);
+      const missed = cold ? rows.findLast(unseen) : undefined;
+      cold = false;
       rows.forEach(mirror);
       if (!rows.some(active)) SahiNative?.cancel(SOS_NOTIFICATION_ID);
       // An expired incident can finish inside resume. Open its result as well.
@@ -144,13 +159,16 @@ export function observeEmergencies() {
       }
       if (resume && row && useSettings.getState().onboarded) {
         router.navigate({ pathname: '/sos', params: { incident: String(row.id) } });
+      } else if (missed && useSettings.getState().onboarded) {
+        router.navigate({ pathname: sentCount(missed) ? '/sos/recovered' : '/sos/delivery', params: { incident: String(missed.id) } });
       }
     } catch { Alert.alert(t('sos.error')); }
   };
   const stop = watchSos(() => sync());
   const sub = AppState.addEventListener('change', state => { if (state === 'active') sync(true); });
   sync(true);
-  return () => { stop(); sub.remove(); };
+  const stopCloud = startCloudSos();
+  return () => { stop(); stopCloud(); sub.remove(); };
 }
 
 export function control(uuid: string, cancel: boolean) {
@@ -161,10 +179,27 @@ export function control(uuid: string, cancel: boolean) {
   } catch { Alert.alert(t('sos.error')); }
 }
 
+/** FR-SOS-6. Also drops the optional call that might still be waiting. */
+export function sendAllClear(uuid: string) {
+  try {
+    const row = allClear(uuid);
+    if (row) {
+      cancelCall(row.id);
+      mirror(row);
+    }
+    return row;
+  } catch { Alert.alert(t('sos.error')); }
+}
+
+export function retryContact(uuid: string, contactId: string) {
+  try { return retry(uuid, contactId); }
+  catch { Alert.alert(t('sos.error')); }
+}
+
 export type CallProgressState = 'none' | 'waiting' | 'starting' | 'calling' | 'failed' | 'cancelled';
 
 export async function optionalCall(row: SosSnapshot, update: (state: CallProgressState, number: string) => void) {
-  if (!fresh.delete(row.uuid) || row.demo || useSettings.getState().demo) return;
+  if (!fresh.delete(row.uuid) || row.demo || row.cleared || useSettings.getState().demo) return;
   const number = callNumber(useSettings.getState().callTarget, row.contacts);
   if (!number || !/^\+?\d{9,15}$/.test(number) || number === useSettings.getState().emergencyNumber) return;
   update('waiting', number);

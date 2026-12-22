@@ -77,14 +77,14 @@ Edge: sunglasses/mask (face `UNAVAILABLE`, show "Can't see you", never alert on 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
 | FR-SOS-1 | SOS triggers: crash (phone IMU + GPS speed drop), manual hold-to-SOS, `unresponsive` (unit emergency monitor). All use one saved emergency state machine | Must | SAH-7 native journal in `SosEngine.kt`, device recovery pending |
-| FR-SOS-2 | A full-screen countdown with a large cancel target, alarm tone, TTS and haptics from t=0; crash countdown default **30 s**, configurable 30/45/60 s; manual SOS countdown 10 s | Must | SAH-7 native deadline and `sos.tsx`, manual 10 s, crash and unresponsive default 30 s |
-| FR-SOS-3 | Crash detector arms only at >20 km/h with fresh GPS + motion; visible arming state; ≥4 g spike (code accepts exactly 4 g, `detector.ts:137`) + speed drop + stillness; hard cases (drop, bump, braking) must not trigger | Must | exists (`crash/arm-state.ts`) |
-| FR-SOS-4 | On expiry, SMS to **every** contact (GSM-7, ≤160 chars, coordinates + time, no URL) via the **phone's own SMS (primary)**, with cloud-provider SMS second and push to contacts who have the app via the cloud, deduplicated per contact so no contact gets uncoordinated sends from both paths; jobs idempotent, delivery and acknowledgement tracked separately (opening an SMS composer is never "sent" or "delivered") | Must | SAH-7 phone path in `SosAndroid.kt`, coordinated cloud path pending |
-| FR-SOS-5 | The SOS screen shall show one live delivery row per contact (queued/sent/delivered/failed/acknowledged); undelivered shall retry with backoff and persist across restart | Must | SAH-7 carrier evidence and unknown state, acknowledgement pending |
-| FR-SOS-6 | Cancel after dispatch shall send a retraction message ("I'm OK") to all contacts | Should | new |
-| FR-SOS-7 | Emergency escalation to calling emergency services: stage 2 is a tap-to-call prompt; automatic dialling is (assumption — confirm) dropped/OPEN since flow-5 is stale | Should | extend |
+| FR-SOS-2 | A full-screen countdown with a large cancel target, alarm tone, TTS and haptics from t=0; crash countdown default **30 s**, configurable 30/45/60 s; manual SOS countdown 10 s | Must | SAH-7 native deadline, C1 screen, manual 10 s, crash and unresponsive 30 s (30/45/60); device check open |
+| FR-SOS-3 | Crash detector arms only at >20 km/h with fresh GPS + motion; visible arming state; ≥4 g spike (code accepts exactly 4 g, `detector.ts:137`) + speed drop + stillness; hard cases (drop, bump, braking) must not trigger | Must | exists (`crash/arm-state.ts`, `detector.ts`; replays in `detector.test.ts`) |
+| FR-SOS-4 | On expiry, SMS to **every** contact (GSM-7, ≤160 chars, coordinates + time, no URL) via the **phone's own SMS (primary)**, with cloud-provider SMS second and push to contacts who have the app via the cloud, deduplicated per contact so no contact gets uncoordinated sends from both paths; jobs idempotent, delivery and acknowledgement tracked separately (opening an SMS composer is never "sent" or "delivered") | Must | SAH-7 phone path in `SosAndroid.kt`; v2 cloud path in `sos-cloud.ts`, only while the app runs and when a service URL is built in; live service unverified |
+| FR-SOS-5 | The SOS screen shall show one live delivery row per contact (queued/sent/delivered/failed/acknowledged); undelivered shall retry with backoff and persist across restart | Must | C2 rows per channel, retry, acknowledgement from the cloud; carrier and live-service checks open |
+| FR-SOS-6 | Cancel after dispatch shall send a retraction message ("I'm OK") to all contacts | Should | phone all clear in `SosEngine.kt`, cloud `/retract`; device check open |
+| FR-SOS-7 | Emergency escalation to calling emergency services: stage 2 is a tap-to-call prompt; automatic dialling is (assumption — confirm) dropped/OPEN since flow-5 is stale | Should | tap-to-call 123 (C4), opens the dialler only |
 | FR-SOS-8 | Contacts: add/edit/remove (E.164, Egypt prefixes 010/011/012/015), test message, active/inactive, role (see 2.4) | Must | exists/extend (`screens/contacts.tsx`, `phone.ts`) |
-| FR-SOS-9 | Cloud SOS coordinates shall be deleted within a **24 h hard maximum**, including queues and logs (assumption — confirm); relay auth by install id, no shared key inside the APK | Must | new |
+| FR-SOS-9 | Cloud SOS coordinates shall be deleted within a **24 h hard maximum**, including queues and logs (assumption — confirm); relay auth by install id, no shared key inside the APK | Must | app side: per-install secret, shared key removed, job location dropped once posted; server retention in `relay/` |
 | FR-SOS-10 | SOS shall never depend on the unit: phone-only crash detection works with the unit absent or off | Must | exists |
 
 User story: *As a driver in a crash I want family told within a minute with my location, and I want to cancel a false alarm easily.*
@@ -103,9 +103,9 @@ Edge: no mobile signal (SMS queued); airplane mode; contact without Egypt prefix
 | FR-CON-1 | A person can install Sahi as **contact-only**: no driver onboarding, no unit, no camera permission | Must | new |
 | FR-CON-2 | Contact enrolment: invitation link/code from the driver, phone OTP verification, explicit consent; opt out any time (both sides) | Must | new |
 | FR-CON-3 | Emergency inbox: push on SOS carries the alert only; driver name, location and timestamp are fetched after the contact signs in (ADR-019); actions call driver, open Maps, acknowledge ("I'm on it") | Must | new |
-| FR-CON-4 | Acknowledgement (a person acting) is propagated to the driver's delivery row as a state separate from delivery (`openapi` `delivery_attempts` vs `acknowledgements`) | Should | new |
+| FR-CON-4 | Acknowledgement (a person acting) is propagated to the driver's delivery row as a state separate from delivery (`openapi` `delivery_attempts` vs `acknowledgements`) | Should | driver row in C2, live service unverified |
 | FR-CON-5 | A user may hold both roles (dual-role) without re-onboarding | Could | new |
-| FR-CON-6 | Contacts without the app still get SMS (no loss of coverage) | Must | extend |
+| FR-CON-6 | Contacts without the app still get SMS (no loss of coverage) | Must | phone SMS to every contact; cloud SMS when that fails or is unconfirmed |
 
 Edge: contact changes number; contact declines; push token expired; contact receives retraction after viewing; driver deletes account.
 - **AC-CON-1** Given a driver with an enrolled contact, When SOS dispatches, Then the contact's phone shows an alert-only push and, after sign-in, the location and an Acknowledge action, and the driver's row shows "acknowledged" (two-phone test, Build Plan phase 3).
@@ -167,7 +167,7 @@ Edge: Wi-Fi out of range; storage full; unit overwrote the clip; download interr
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| FR-ACC-1 | Anonymous install identity (random UUID in Keystore) plus a per-install secret authenticates cloud calls; revocable and rotatable; one install cannot read another's data; wiped on reset | Must | extend (UUID exists in `secure-install-id`; the relay still checks a shared bearer key and UUID syntax only, `relay/src/http/auth.ts:4–30`) |
+| FR-ACC-1 | Anonymous install identity (random UUID in Keystore) plus a per-install secret authenticates cloud calls; revocable and rotatable; one install cannot read another's data; wiped on reset | Must | extend (UUID exists in `secure-install-id`; app registers and authenticates per install, `services/relay/session.ts`; rotation pending) |
 | FR-ACC-2 | Optional phone-OTP verified identity, required to enrol as a contact | Should | new |
 | FR-ACC-3 | Device management: list/revoke paired unit and contact registrations | Should | new |
 | FR-ACC-4 | The cloud stores only SOS records (id, kind, coordinates, timestamps, delivery state); coordinates deleted within 24 h hard maximum including queues and logs; coordinate-free emergency metadata kept 30 days (assumption — confirm); no trips, biometrics or footage | Must | new (`relay/` rebuild, `contracts/sos-relay` v2) |
@@ -244,10 +244,10 @@ Evidence: **none** = no test or run; **unit** = automated test exists (container
 | FR-ALT-3 | `models/face`, `models/distraction` | TC-DET-* | model evals (see subsystem notes) |
 | FR-ALT-4..6 | `app/src/screens/settings/alerts.tsx`, `app/src/services/alert-policy.ts`, `alerts-sync.ts` | TC-ALT-FB | `alert-policy.test.ts`, `alerts-sync.test.ts` (FR-ALT-6 not here; fusion does not apply sensitivity yet) |
 | FR-ALT-7 | `pi/src/rtdms_pi/watch_alert.py`, `app/src/services/watch-ack-cancel.ts` | TC-ALT-WATCH | none; **defect C3** (`watch-ack-cancel.ts:15–29` cancels every pending incident on any ACK; Garmin writes bypass phone auth, `phone_service.py:63–67,98–103,131–134`, `garmin_source.py:69–70`) — watch cancel to be disabled per ADR-020 |
-| FR-SOS-1/3 | `app/src/crash/`, `app/src/services/emergency.ts` | `detector.test.ts`, `arm-state.test.ts`, M1–M3 | unit; M-tests none; **defect C4** (`detector.ts:50–61,152–160`: up to 5 s to stop + 3 s GPS confirmation + 500 ms polling, so a valid crash can exceed 8 s; the old "~6 s" claim is withdrawn) |
+| FR-SOS-1/3 | `app/src/crash/`, `app/src/services/emergency.ts` | `detector.test.ts`, `arm-state.test.ts`, M1–M3 | unit and streaming replays within 9 s of impact (assumes GPS fixes arrive within 1 s); M-tests none |
 | FR-SOS-2 | `SosEngine.kt`, `SosAndroid.kt`, `app/src/app/sos.tsx` | `SosEngineTest.fiveKills`, `race`, TC-SOS-RESUME, D10 | SAH-7 JVM tests passed, C1 device gate open |
-| FR-SOS-4/5 | `SosEngine.kt`, `SosResult`, `sos-controller.ts` | `multipartEvidenceAndRetry`, `interruptedSubmission`, `sos-controller.test.ts`, D10 | SAH-7 JVM and composer tests passed, C2 carrier and process-death checks open, cloud pending |
-| FR-SOS-6/9 | new (`relay/`, `contracts/sos-relay`) | TC-SOS-RETRACT, TC-ACC-PURGE | none |
+| FR-SOS-4/5 | `SosEngine.kt`, `SosResult`, `sos-controller.ts` | `multipartEvidenceAndRetry`, `interruptedSubmission`, `sos-controller.test.ts`, D10 | SAH-7 JVM and composer tests passed, C2 carrier and process-death checks open, cloud client `sos-cloud.test.ts`, live service open |
+| FR-SOS-6/9 | `SosEngine.kt`, `sos-cloud.ts`, `relay/` | `allClearOnlyToThoseReachedOrUnknown`, `sos-cloud.test.ts`, TC-SOS-RETRACT, TC-ACC-PURGE | unit; device and server checks open |
 | FR-SOS-8 | `app/src/screens/setup/` (first run, test message), `app/src/screens/settings/contacts.tsx`, `services/phone.ts`, `modules/sahi-native` `TestSms.kt` | `setup.test.tsx`, `phone.test.ts` | unit; test SMS not compiled or sent on a phone |
 | FR-CON-1..5 | new (app contact mode, `relay/`) | AC-CON-1..3, TC-CON-* | none |
 | FR-TRP-1/2 | `app/src/trips/score.ts`, `services/trips.ts`, `state/db.ts` | `score.test.ts`, `trips.test.ts`, `db.test.ts` | unit |

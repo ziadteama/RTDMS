@@ -1,9 +1,10 @@
 // SAH-7 / ADR-013. Only the non-Android fallback can open a composer.
 import { Linking, Platform } from 'react-native';
 import SahiNative, { type SosJson, type SosSnapshot, type SosStart } from '@modules/sahi-native';
-import { buildSosSms } from './sos-message';
+import { buildAllClearSms, buildSosSms } from './sos-message';
 
 let local: SosSnapshot | undefined;
+let localStart: SosStart | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((fn) => fn());
@@ -29,6 +30,10 @@ export function clearSos() {
   dispatch = undefined;
 }
 
+function compose(phones: string[], body: string) {
+  void Linking.openURL(`sms:${phones.join(',')}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(body)}`).catch(() => {});
+}
+
 let dispatch: (() => void) | undefined;
 export function startSos(input: SosStart, demo: boolean): SosSnapshot {
   const running = snapshots().find(active);
@@ -44,17 +49,18 @@ export function startSos(input: SosStart, demo: boolean): SosSnapshot {
   }
   const remaining = input.kind === 'manual' ? 10000 : input.seconds * 1000;
   const { kind, uuid, id, fix } = input;
-  local = { kind, uuid, id, demo, trigger, remaining, deadline: trigger + remaining, stage: 'COUNTDOWN',
+  localStart = input;
+  local = { kind, uuid, id, demo, trigger, remaining, deadline: trigger + remaining, stage: 'COUNTDOWN', location: fix,
     contacts: input.contacts.map(({ id, phone, name }) => ({ id, phone, name, state: 'QUEUED' })) };
   dispatch = () => {
     if (local?.uuid !== uuid || local.stage !== 'COUNTDOWN') return;
     clearTimeout(timer);
-    local = { ...local, stage: 'DISPATCHED', contacts: local.contacts.map(c => ({ ...c, state: 'UNKNOWN' })) };
+    local = { ...local, stage: 'DISPATCHED', dispatchedAt: Date.now(),
+      contacts: local.contacts.map(c => ({ ...c, state: 'UNKNOWN', tried: true })) };
     dispatch = undefined;
     if (!demo && local.contacts.length) {
-      const body = buildSosSms({ kind, date: new Date(trigger), ...fix, old: !!fix && (Date.now() - fix.at > 120000 || Date.now() < fix.at) });
-      const numbers = local.contacts.map(c => c.phone).join(',');
-      void Linking.openURL(`sms:${numbers}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(body)}`).catch(() => {});
+      compose(local.contacts.map(c => c.phone),
+        buildSosSms({ kind, name: input.driver, trigger, now: Date.now(), fix }));
     }
     emit();
   };
@@ -73,4 +79,22 @@ export function command(uuid: string, cancel: boolean) {
     emit();
   } else if (!cancel) dispatch?.();
   return local;
+}
+
+/** FR-SOS-6. Tell everyone the SOS reached, or may have reached, that the driver is OK. */
+export function allClear(uuid: string) {
+  if (local?.uuid !== uuid) return decode(SahiNative?.allClearSos(uuid)).find(s => s.uuid === uuid);
+  if (local.stage !== 'DISPATCHED' || local.cleared) return local;
+  local = { ...local, cleared: true, contacts: local.contacts.map(c => ({ ...c, clear: 'UNKNOWN' })) };
+  if (!local.demo && local.contacts.length) {
+    compose(local.contacts.map(c => c.phone), buildAllClearSms({ name: localStart?.driver, now: Date.now(),
+      trigger: local.trigger, fix: localStart?.fix }));
+  }
+  emit();
+  return local;
+}
+
+/** A composer's outcome is never known, so only the Android engine can retry a failure. */
+export function retry(uuid: string, contactId: string) {
+  return decode(SahiNative?.retrySos(uuid, contactId)).find(s => s.uuid === uuid);
 }

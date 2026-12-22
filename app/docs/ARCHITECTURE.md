@@ -15,7 +15,7 @@ app/
 │  │  ├─ diagnostics       hidden screen (tap version 7x, for the Sahi team: hardware health, thresholds, switches, raw metrics)
 │  │  ├─ trip/[id]         trip recap (replay, why, alert detail: trips/*)
 │  │  ├─ incident/[id]     clip player (incident number, or "pi:<id>" for a unit clip)
-│  │  ├─ sos               full-screen countdown (fullScreenModal, no back gesture)
+│  │  ├─ sos, sos/*        countdown, delivery, all clear, call, recovery (outside every route guard)
 │  │  └─ calibrate, contacts, pair, privacy
 │  ├─ screens/             screen bodies the routes render
 │  ├─ components/          design-system primitives (Text, Button, Section/Row, Banner, …)
@@ -123,8 +123,9 @@ starts an SOS, because that needs the unit's own `emergency` field.
 1. armed: phone-only readiness evaluated via pure `armState(inputs)` (`crash/arm-state.ts`):
    enabled, monitoring not paused, fresh GPS fix (≤ 10 s), fresh IMU motion (≤ 1 s), and GPS
    speed > 20 km/h in the 10 s before impact. Independent of Pi connectivity (`live.connection`).
-2. impact: |a| > 4 g (gravity included), strongest local peak first;
-3. confirm: GPS speed ≤ 5 km/h within 5 s, still ≤ 5 km/h 3 s later (it waits for that GPS data).
+2. impact: |a| ≥ 4 g (gravity included), strongest local peak first;
+3. confirm: GPS speed ≤ 5 km/h within 5 s, still ≤ 5 km/h 3 s later (it waits for that GPS data,
+   but a late stop is decided on GPS up to 6.5 s after the impact so the countdown starts within 9 s).
    Additionally requires IMU post-impact stillness (`crash/stillness.ts`): low motion (accel
    within 1 g ± 0.25 g and gyro ≤ 0.15 rad/s) for ≥ 3 s within the 6 s following impact.
 4. optional checks reported, never required: phone flipped (> 60° gravity rotation), Pi face lost
@@ -159,11 +160,17 @@ Pure-core queue with injected sender and clock:
 
 `emergency.ts` supplies one UUID, local id, contacts and latest timestamped fix to `SosEngine` before SQLite, navigation or unit delivery. Android atomically replaces a synced file outside backup. The service runs for the 10 s manual or configured 30/45/60 s crash or unresponsive countdown. The screen renders remaining elapsed time, handles phone cancellation and Send now, and retains the crash alarm and voice check (ADR-020). An optional cancellable first-contact call requires a live JS session. It is off by default and is never replayed after process death.
 
-`SosAndroid.kt` uses a bounded wake lock and Android [shortService](https://developer.android.com/develop/background-work/services/fgs/service-types) with no background location entitlement. A permitted single fix runs alongside the countdown for up to 5 s. Dispatch uses the available fix immediately, labels fixes older than two minutes and freezes one link-free body. Boot recovery after unlock runs in the receiver and schedules alarms or dispatches due work without starting a foreground service from boot.
+`SosAndroid.kt` uses a bounded wake lock and Android [shortService](https://developer.android.com/develop/background-work/services/fgs/service-types) with no background location entitlement. The incident is seeded with the best last known fix of all enabled providers (also on recovery when it has none), then GPS and network updates run until the deadline. `betterFix` keeps the newer one, or the more accurate of two within 30 s, and rejects future timestamps. Dispatch never waits for a fix, labels fixes older than two minutes and freezes one link-free GSM-7 body of at most 160 characters. Without `ACCESS_BACKGROUND_LOCATION` a process restarted in the background may get no fix; `locationOff()` reports the device Location switch. Boot recovery after unlock runs in the receiver and schedules alarms or dispatches due work without starting a foreground service from boot.
 
 An [idle-capable alarm](https://developer.android.com/develop/background-work/services/alarms/schedule) backs up the service. A separate inexact alarm remains armed even with exact access. Service denial and inexact scheduling warn the driver. Doze quotas, OEM restrictions and blocked notifications can delay or hide recovery. Force-stop requires launch. Original elapsed deadlines survive wall-clock changes within a boot. Reboot uses the original wall deadline. Beyond 30 minutes the driver must decide. Cleanup is due 24 h after cancellation or dispatch and runs on the next permitted wake if delayed. Delete all data clears the journal immediately.
 
-Explicit private result receivers correlate UUID, recipient, attempt and part. Recovery of SUBMITTING yields UNKNOWN. All sent results must succeed, then all delivery reports must confirm receipt. Missing or unsupported PDUs give no delivery evidence. One retry follows explicit failure after 30 s or missing delivery after SENT after 60 s. A carrier may still deliver both attempts. The app mirrors evidence on change and resume. Demo uses an isolated JS timer. Non-Android composer results remain unknown. Coordinated cloud SMS and push are future work (ADR-013). Device tests remain open.
+Explicit private result receivers correlate UUID, recipient, attempt and part. Recovery of SUBMITTING yields UNKNOWN. All sent results must succeed, then all delivery reports must confirm receipt. Missing or unsupported PDUs give no delivery evidence. One retry follows explicit failure after 30 s or missing delivery after SENT after 60 s. A carrier may still deliver both attempts. The app mirrors evidence on change and resume. Demo uses an isolated JS timer. Non-Android composer results remain unknown. Device tests remain open.
+
+With no radio service a text that never left is queued and retried after 30 s, then every 2 min, within the same 30 min window. The driver can retry one definitely failed contact. **All clear** (FR-SOS-6) sends an "OK" text, journalled like the SOS, only to contacts whose SOS text was sent, delivered or is unknown; a newer SOS drops a pending one.
+
+### Cloud second path (`services/sos-cloud.ts`, `services/relay/`)
+
+Set up only when the build has a service URL (`EXPO_PUBLIC_SOS_URL` or `expo.extra.sosUrl`); otherwise the screens say so and phone SMS works alone. The install registers once and keeps its secret in SecureStore (`relay/session.ts`, also the authenticated fetch for the contact role). One `POST /v2/emergencies` per incident (`client_id` = incident id): app alerts alone once every phone text is confirmed, SMS and app alerts as soon as one definitely failed or 60 s after dispatch. Then status and acknowledgements are polled for 30 min; an all clear calls `/retract`. Jobs persist across restart but **run only while the app process is alive**. Limits of v2: one channel choice for all contacts, so a contact whose phone text worked can also get the cloud SMS.
 
 ## Foreground service and background sensing
 
@@ -178,7 +185,8 @@ Explicit private result receivers correlate UUID, recipient, attempt and part. R
 
 | Function | Android API | Why native |
 |---|---|---|
-| `startSos / cancelSos / sendNow / currentSos / resumeSos` | `SmsManager.sendMultipartTextMessage` | send without a tap (needs `SEND_SMS`) |
+| `startSos / cancelSos / sendSosNow / allClearSos / retrySos / currentSos / resumeSos` | `SmsManager.sendMultipartTextMessage` | send without a tap (needs `SEND_SMS`) |
+| `locationOff()` / `openLocationSettings()` / `setShowOverLock(on)` | `LocationManager`, location settings, `setShowWhenLocked` | warn that an SOS cannot say where; keep a countdown usable on the lock screen |
 | `call(number, speaker)` | `TelecomManager.placeCall` (fallback `Intent.ACTION_CALL`) | call without a tap, on speaker (needs `CALL_PHONE`) |
 | `startCrashAlarm()` / `setSiren(on)` / `stopCrashAlarm()` | `AudioTrack` (`USAGE_ALARM`), `CameraManager.setTorchMode`, `setShowWhenLocked` | siren in silent mode, strobe, over the lock screen |
 | `sayAlarm(text)` / `listenForOk(ms)` | `TextToSpeech` on the alarm stream, `SpeechRecognizer` (on-device when available) | the "Are you OK?" voice check |
@@ -200,7 +208,7 @@ web the module is `null` and callers fall back (open the SMS composer / dialer, 
 | Unit without a proposed endpoint | that feature hides or shows a banner; nothing is guessed |
 | Bad JSON / missing fields | parser returns `null` (or a `null` field); UI shows "—", never 0 |
 | GPS lost (no fix 10 s) | banner "No GPS: crash detection is off"; the detector cannot arm or confirm; manual SOS still works |
-| Location permission denied | as GPS lost; SOS SMS says "location unknown" |
+| Location permission denied or Location off | as GPS lost; SOS SMS says "Location unknown"; emergency settings and the countdown say Location is off |
 | SMS / phone permission denied | Android reports failure for the blocked operation |
 | Notifications denied | voice + haptics still work while the app is open |
 | No emergency contacts | Countdown completes and reports nobody messaged. No call |

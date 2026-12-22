@@ -82,6 +82,19 @@ private class PhoneSms(val context: Context) : SmsSender {
     context.traceSos(row, "submit index=$index attempt=${r.attempt}")
     sms.sendMultipartTextMessage(r.phone, null, parts, callbacks("sent"), callbacks("delivery"))
   }
+
+  override fun submitClear(row: Emergency, index: Int) {
+    val sms = manager()
+    val r = row.contacts[index]
+    val parts = sms.divideMessage(checkNotNull(row.clearBody))
+    check(parts.size == r.clearParts)
+    val sent = parts.indices.mapTo(ArrayList<PendingIntent>()) { part ->
+      val intent = Intent(context, SosResult::class.java).setAction("sahi.${row.uuid}.$index.${r.clearAttempt}.$part.clear")
+      PendingIntent.getBroadcast(context, r.clearBase + part, intent, PendingIntent.FLAG_IMMUTABLE)
+    }
+    context.traceSos(row, "all clear index=$index attempt=${r.clearAttempt}")
+    sms.sendMultipartTextMessage(r.phone, null, parts, sent, null)
+  }
 }
 
 private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
@@ -110,20 +123,36 @@ internal class SosRuntime private constructor(val app: Context) {
   private var limited = false
   private var inexact = false
   private var requested: String? = null
+  private var listener: LocationListener? = null
+  private val stopListening = Runnable { stopFix() }
+  private val locations get() = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
   @Volatile var changed: (() -> Unit)? = null
   @Volatile var service: SosService? = null
 
   @Synchronized fun start(input: String): String {
     val o = JSONObject(input)
+    val given = o.optJSONObject("fix")?.let(::fix)
+    // A location lookup can only add a fix, never stop the countdown from being stored.
+    val best = runCatching { betterFix(given, lastKnown(), System.currentTimeMillis()) }.getOrDefault(given)
     val row = engine.start(o.getString("uuid"), o.getLong("id"), o.getString("kind"), o.optInt("seconds"),
       o.getJSONArray("contacts").objects().map { Recipient(it.getString("id"), it.getString("name"), it.getString("phone")) },
-      o.optJSONObject("fix")?.let(::fix), ::schedule)
+      best, ::schedule, o.optString("driver").takeIf { it.isNotEmpty() })
     app.traceSos(row, "stored")
     return runCycle()
   }
 
   @Synchronized fun command(uuid: String, cancel: Boolean): String {
     engine.command(uuid, cancel)
+    return runCycle()
+  }
+
+  @Synchronized fun allClear(uuid: String): String {
+    engine.allClear(uuid, ::schedule)
+    return runCycle()
+  }
+
+  @Synchronized fun retry(uuid: String, contact: String): String {
+    engine.retry(uuid, contact, ::schedule)
     return runCycle()
   }
 
@@ -137,6 +166,11 @@ internal class SosRuntime private constructor(val app: Context) {
   @Synchronized fun result(intent: Intent, code: Int) {
     val key = intent.action?.split('.') ?: return
     if (key.size != 6) return
+    val noSignal = code == SmsManager.RESULT_ERROR_NO_SERVICE || code == SmsManager.RESULT_ERROR_RADIO_OFF
+    if (key[5] == "clear") {
+      engine.clearReport(key[1], key[2].toInt(), key[3].toInt(), key[4].toInt(), code == Activity.RESULT_OK, noSignal)
+      return
+    }
     val delivery = key[5] == "delivery"
     val success = if (!delivery) code == Activity.RESULT_OK else runCatching {
       if (code != Activity.RESULT_OK) return@runCatching null
@@ -145,7 +179,7 @@ internal class SosRuntime private constructor(val app: Context) {
       val sms = SmsMessage.createFromPdu(pdu, format) ?: return@runCatching null
       deliveryEvidence(format, sms.isStatusReportMessage, sms.status)
     }.getOrNull()
-    engine.report(key[1], key[2].toInt(), key[3].toInt(), key[4].toInt(), delivery, success)
+    engine.report(key[1], key[2].toInt(), key[3].toInt(), key[4].toInt(), delivery, success, !delivery && noSignal)
   }
 
   private fun schedule(delay: Long?) {
@@ -172,6 +206,11 @@ internal class SosRuntime private constructor(val app: Context) {
     val before = store.read()
     before.lastOrNull()?.let { app.traceSos(it, it.stage.name) }
     if (engine.delay(before)?.let { it <= 0 } == true) schedule(10000)
+    // Recovery of a countdown without a location: take the last known one before it may expire.
+    runCatching {
+      before.lastOrNull()?.takeIf { it.active && it.stage == Stage.COUNTDOWN && it.fix == null }
+        ?.let { row -> lastKnown()?.let { engine.improve(row.uuid, it) } }
+    }
     engine.recover()
     val rows = store.read()
     schedule(engine.delay(rows))
@@ -189,11 +228,12 @@ internal class SosRuntime private constructor(val app: Context) {
         }.isFailure
       } else limited = fromBoot
       if (limited) notifyProblem("SOS alarm only. Open Sahi now.")
-      if (requested != active.uuid) {
+      if (requested != active.uuid && active.stage == Stage.COUNTDOWN) {
         requested = active.uuid
-        runCatching { requestFix(active.uuid) }
+        runCatching { requestFix(active.uuid, now().until(active.deadline)) }
       }
     }
+    if (active == null || active.decision || active.stage != Stage.COUNTDOWN) stopFix()
     handler.post { runCatching { changed?.invoke() } }
     return snapshot()
   }
@@ -228,23 +268,62 @@ internal class SosRuntime private constructor(val app: Context) {
       .setContentIntent(PendingIntent.getActivity(app, 702, launch, PendingIntent.FLAG_IMMUTABLE)).build()
   }
 
-  @Suppress("DEPRECATION")
-  private fun requestFix(uuid: String) {
-    val fine = app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    if (!fine && app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
-    val manager = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-    val listener = object : LocationListener {
+  fun locationOff(): Boolean = runCatching {
+    if (Build.VERSION.SDK_INT >= 28) !locations.isLocationEnabled
+    else !locations.isProviderEnabled(LocationManager.GPS_PROVIDER) &&
+      !locations.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+  }.getOrDefault(false)
+
+  private fun granted(permission: String) = app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+  // The age comes from the monotonic clock, so a skewed wall clock cannot make a fix
+  // look newer, older or from the future.
+  private fun fixOf(l: Location) = Fix(l.latitude, l.longitude,
+    System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000,
+    if (l.hasAccuracy()) l.accuracy.toDouble() else null)
+
+  @Suppress("MissingPermission")
+  private fun lastKnown(): Fix? {
+    if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) && !granted(Manifest.permission.ACCESS_COARSE_LOCATION)) return null
+    return locations.getProviders(true).fold(null as Fix?) { best, provider ->
+      val found = runCatching { locations.getLastKnownLocation(provider)?.let(::fixOf) }.getOrNull()
+      betterFix(best, found, System.currentTimeMillis())
+    }
+  }
+
+  // Listens until the deadline. Without background-location permission Android delivers
+  // these only while Sahi is visible or its location service is running.
+  @Suppress("DEPRECATION", "MissingPermission")
+  private fun requestFix(uuid: String, remaining: Long) {
+    stopFix()
+    val providers = when {
+      granted(Manifest.permission.ACCESS_FINE_LOCATION) -> listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+      granted(Manifest.permission.ACCESS_COARSE_LOCATION) -> listOf(LocationManager.NETWORK_PROVIDER)
+      else -> return
+    }
+    val added = object : LocationListener {
       override fun onLocationChanged(l: Location) {
-        synchronized(this@SosRuntime) {
-          runCatching { engine.improve(uuid, Fix(l.latitude, l.longitude, l.time, if (l.hasAccuracy()) l.accuracy.toDouble() else null)) }
+        val found = fixOf(l)
+        receiverWorker.execute {
+          synchronized(this@SosRuntime) { runCatching { engine.improve(uuid, found) } }
         }
       }
       override fun onProviderEnabled(provider: String) {}
       override fun onProviderDisabled(provider: String) {}
       override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     }
-    manager.requestSingleUpdate(if (fine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER, listener, Looper.getMainLooper())
-    handler.postDelayed({ runCatching { manager.removeUpdates(listener) } }, 5000)
+    listener = added
+    for (provider in providers) runCatching {
+      if (provider in locations.allProviders && locations.isProviderEnabled(provider))
+        locations.requestLocationUpdates(provider, 1000L, 0f, added, Looper.getMainLooper())
+    }
+    handler.postDelayed(stopListening, remaining.coerceAtLeast(1))
+  }
+
+  private fun stopFix() {
+    handler.removeCallbacks(stopListening)
+    listener?.let { runCatching { locations.removeUpdates(it) } }
+    listener = null
   }
 
   @Synchronized fun snapshot(): String {
@@ -256,9 +335,17 @@ internal class SosRuntime private constructor(val app: Context) {
         .put("mirrored", row.mirrored)
         .put("archivedSent", row.archivedSent).put("archivedUnknown", row.archivedUnknown)
         .put("decision", row.decision).put("limited", limited || inexact)
+        .put("locationOff", locationOff())
+        .put("location", row.fix?.let { f ->
+          JSONObject().put("lat", f.lat).put("lon", f.lon).put("at", f.at).put("accuracy", f.accuracy ?: JSONObject.NULL)
+        } ?: JSONObject.NULL)
+        .put("dispatchedAt", row.end?.wall ?: JSONObject.NULL)
+        .put("cleared", row.cleared != null)
         .put("contacts", JSONArray(row.contacts.map { r ->
           JSONObject().put("id", r.id).put("name", r.name).put("phone", r.phone)
             .put("state", r.state.name).put("confirmed", r.confirmed)
+            .put("tried", r.attempt > 0).put("noSignal", r.state == SmsState.QUEUED && r.attempt > 0)
+            .put("clear", r.clear?.name ?: JSONObject.NULL)
         }))
     }).toString()
   }

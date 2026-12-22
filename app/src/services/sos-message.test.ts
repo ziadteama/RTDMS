@@ -1,104 +1,59 @@
-import { buildSosSms, formatTimeAmPm } from './sos-message';
+import { buildAllClearSms, buildSosSms } from './sos-message';
 
-// Standard GSM 7-bit default alphabet characters
-const GSM7_BASIC =
-  '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\x1bÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà';
+// C6, AC-SOS-6. SosEngineTest.kt checks the same strings.
+const at = Date.UTC(2026, 11, 22, 15, 34);
+const fix = { lat: 30.4659, lon: 31.1848, at };
+let zone: jest.SpyInstance[] = [];
 
-function isGsm7(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    if (!GSM7_BASIC.includes(text[i]!)) {
-      return false;
-    }
-  }
-  return true;
-}
+beforeEach(() => {
+  // Cairo, whatever machine runs the test.
+  zone = [
+    jest.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-120),
+    jest.spyOn(Date.prototype, 'getHours').mockImplementation(function (this: Date) { return (this.getUTCHours() + 2) % 24; }),
+    jest.spyOn(Date.prototype, 'getMinutes').mockImplementation(function (this: Date) { return this.getUTCMinutes(); }),
+    jest.spyOn(Date.prototype, 'getDate').mockImplementation(function (this: Date) { return this.getUTCDate(); }),
+    jest.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: 'Africa/Cairo' } as Intl.ResolvedDateTimeFormatOptions),
+  ];
+});
+afterEach(() => zone.forEach((spy) => spy.mockRestore()));
 
-describe('buildSosSms', () => {
-  const dateAm = new Date(2026, 10, 21, 9, 5); // 09:05 AM
-  const datePm = new Date(2026, 10, 21, 23, 59); // 11:59 PM
-
-  it('formats crash variant with location with exactly 5 decimals', () => {
-    const text = buildSosSms({
-      kind: 'crash',
-      date: dateAm,
-      lat: 30.044421,
-      lon: 31.235712,
-    });
-    expect(text).toBe('SAHI crash alert 09:05 AM. The driver may need help. Location (paste in Maps): 30.04442,31.23571');
-    expect(isGsm7(text)).toBe(true);
-    expect(text.length).toBeLessThanOrEqual(160);
-  });
-
-  it('formats crash variant without location', () => {
-    const text = buildSosSms({
-      kind: 'crash',
-      date: datePm,
-      lat: null,
-      lon: null,
-    });
-    expect(text).toBe('SAHI crash alert 11:59 PM. The driver may need help. Location unknown.');
-    expect(isGsm7(text)).toBe(true);
-    expect(text.length).toBeLessThanOrEqual(160);
-  });
-
-  it('formats manual variant with location (no "crash")', () => {
-    const text = buildSosSms({
-      kind: 'manual',
-      date: dateAm,
-      lat: 30.04440,
-      lon: 31.23570,
-    });
-    expect(text).toBe('SAHI alert 09:05 AM. The driver may need help. Location (paste in Maps): 30.04440,31.23570');
-    expect(isGsm7(text)).toBe(true);
-    expect(text.length).toBeLessThanOrEqual(160);
-  });
-
-  it('formats manual variant without location (no "crash")', () => {
-    const text = buildSosSms({
-      kind: 'manual',
-      date: datePm,
-    });
-    expect(text).toBe('SAHI alert 11:59 PM. The driver may need help. Location unknown.');
-    expect(isGsm7(text)).toBe(true);
-    expect(text.length).toBeLessThanOrEqual(160);
-  });
-
-  it('asserts GSM-7 charset and length <= 160 for worst-case values (negative coordinates, 12-hour midnight)', () => {
-    const worstCaseDate = new Date(2026, 10, 21, 12, 59); // 12:59 PM
-    const text = buildSosSms({
-      kind: 'crash',
-      date: worstCaseDate,
-      lat: -89.99999,
-      lon: -179.99999,
-    });
-    expect(text).toBe('SAHI crash alert 12:59 PM. The driver may need help. Location (paste in Maps): -89.99999,-179.99999');
-    expect(isGsm7(text)).toBe(true);
-    expect(text.length).toBeLessThanOrEqual(160);
-    // Ensure no URL in text
-    expect(text).not.toContain('http://');
-    expect(text).not.toContain('https://');
-    // Ensure no "Automatic message"
-    expect(text).not.toContain('Automatic message');
-  });
-
-  it.each([null, -179.99999])('unresponsive SMS is one GSM-7 part with longitude %s', (lon) => {
-    const text = buildSosSms({ kind: 'unresponsive', date: datePm, lat: -89.99999, lon });
-    expect(text).toContain('The driver is not responding.');
-    expect(isGsm7(text)).toBe(true);
-    expect(text.length).toBeLessThanOrEqual(160);
-  });
-
-  it('formatTimeAmPm formats hours with leading zeros for single digits', () => {
-    expect(formatTimeAmPm(new Date(2026, 10, 21, 0, 0))).toBe('12:00 AM');
-    expect(formatTimeAmPm(new Date(2026, 10, 21, 12, 0))).toBe('12:00 PM');
-    expect(formatTimeAmPm(new Date(2026, 10, 21, 7, 9))).toBe('07:09 AM');
-  });
+test('the SOS texts are the approved ones', () => {
+  expect(buildSosSms({ kind: 'crash', name: 'Ahmed', trigger: at, now: at + 30_000, fix })).toBe(
+    'Sahi SOS: Ahmed may have crashed. Location 30.46590,31.18480 at 17:34 EET, 22 Dec 2026. Please call now.');
+  expect(buildSosSms({ kind: 'crash', name: 'Ahmed', trigger: at, now: at + 30_000, fix: { ...fix, at: at - 300_000 } })).toBe(
+    'Sahi SOS: Ahmed may have crashed at 17:34 EET, 22 Dec 2026. Last location 30.46590,31.18480 at 17:29 EET (5 min old). Please call now.');
+  expect(buildSosSms({ kind: 'manual', name: 'Ahmed', trigger: at, now: at })).toBe(
+    'Sahi SOS: Ahmed asked for help at 17:34 EET, 22 Dec 2026. Location unknown. Please call now.');
+  expect(buildSosSms({ kind: 'unresponsive', trigger: at, now: at })).toContain('The driver is not responding');
 });
 
-test('old fix is labelled in one GSM-7 part and invalid fixes are unavailable', () => {
-  const text = buildSosSms({ kind: 'unresponsive', old: true, lat: -90, lon: -180 });
-  expect(text).toContain('Location (old, paste in Maps): -90.00000,-180.00000');
-  expect(isGsm7(text)).toBe(true);
-  expect(text.length).toBeLessThanOrEqual(160);
-  expect(buildSosSms({ kind: 'manual', lat: 91, lon: 0 })).toContain('Location unknown.');
+test('a fix is stale after two minutes, or when its time is in the future', () => {
+  const text = (offset: number) => buildSosSms({ kind: 'crash', trigger: at, now: at, fix: { ...fix, at: at + offset } });
+  expect(text(-120_000)).not.toContain('Last location');
+  expect(text(-120_001)).toContain('(2 min old)');
+  expect(text(1)).toContain('(age unknown)');
+  expect(buildSosSms({ kind: 'crash', trigger: at, now: at, fix: { lat: 91, lon: 0, at } })).toContain('Location unknown.');
+});
+
+test('the all clear repeats the time and the SOS location', () => {
+  expect(buildAllClearSms({ name: 'Ahmed', now: at + 240_000, trigger: at, fix })).toBe(
+    'Sahi: Ahmed is OK, sent at 17:38 EET, 22 Dec 2026. SOS location was 30.46590,31.18480 at 17:34 EET.');
+  expect(buildAllClearSms({ name: 'Ahmed', now: at + 240_000, trigger: at })).toBe(
+    'Sahi: Ahmed is OK, sent at 17:38 EET, 22 Dec 2026. SOS at 17:34 EET, location unknown.');
+});
+
+test('every text is one GSM-7 message with the longest or oddest names', () => {
+  const worst = { lat: -89.999999, lon: -179.999999, at: at - 1e11 };
+  for (const name of ['A'.repeat(60), '[{|}]~^'.repeat(9), 'أحمد'.repeat(15), 'José '.repeat(12)]) {
+    for (const text of [
+      buildSosSms({ kind: 'unresponsive', name, trigger: at, now: at, fix: worst }),
+      buildSosSms({ kind: 'crash', name, trigger: at, now: at }),
+      buildAllClearSms({ name, now: at, trigger: at, fix: worst }),
+      buildAllClearSms({ name, now: at, trigger: at }),
+    ]) {
+      expect(text.length).toBeLessThanOrEqual(160);
+      expect(text).toMatch(/^[ -Z_a-z]+$/);
+    }
+  }
 });
