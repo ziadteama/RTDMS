@@ -1,6 +1,6 @@
 """Single-service bless 0.2.x adapter.
 
-Any BlueZ peer disconnect resets auth, including a Garmin watch using this service:
+Any BlueZ peer connection change resets auth, including a Garmin watch using this service:
 bless does not expose the phone's Device1 path. The phone re-authenticates on its
 next rejected write.
 """
@@ -104,7 +104,7 @@ class BlessGatt:
                     and message.interface == "org.freedesktop.DBus.Properties"
                     and message.member == "PropertiesChanged"
                     and (message.path or "").startswith("/org/bluez/")
-                    and connected_flag(message.body) is False
+                    and connected_flag(message.body) is not None
                 ):
                     self.on_disconnect()
 

@@ -6,10 +6,11 @@ from pathlib import Path
 
 import jsonschema  # type: ignore[import-untyped]
 
+from rtdms_pi.ble.contract import contract_dir
 from rtdms_pi.incidents.ring import Entry
 from rtdms_pi.incidents.store import IncidentStore
 
-CONTRACT = Path(__file__).resolve().parents[3] / "contracts/pi-link"
+CONTRACT = contract_dir()
 DiskUsage = namedtuple("DiskUsage", ["total", "used", "free"])
 
 

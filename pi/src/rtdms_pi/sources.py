@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from .config import RuntimeConfig
 from .garmin_source import GarminPhysioSource as GarminPhysioSource
+from .http_auth import protected
+from .ownership import Ownership
 from .state import FaceReport, PhoneReport, PhysioReport
 
 
@@ -142,6 +144,8 @@ class StreamPipelineSource:
 
     def __init__(self, config: RuntimeConfig, clock: Callable[[], float] = time.monotonic) -> None:
         self.config, self.clock = config, clock
+        self.owner: Ownership | None = None
+        self._server: Any = None
         self.shared: Any = None  # boundary to the untyped upstream script
         self._thread: threading.Thread | None = None
         self._last: float | None = None
@@ -191,10 +195,15 @@ class StreamPipelineSource:
         if self.config.stream_port:
             # Same page, MJPEG, /status and /calibrate as the standalone camera service; frames are
             # only encoded while a viewer is connected.
-            server = stream.DualStackServer(
-                (self.config.host, self.config.stream_port), stream.make_handler(self.shared)
+            if self.owner is None:
+                raise RuntimeError("stream requires ownership provider")
+            handler = protected(stream.make_handler(self.shared), self.owner)
+            self._server = stream.DualStackServer(
+                (self.config.host, self.config.stream_port), handler
             )
-            threading.Thread(target=server.serve_forever, daemon=True, name="stream-http").start()
+            threading.Thread(
+                target=self._server.serve_forever, daemon=True, name="stream-http"
+            ).start()
 
         def run() -> None:
             try:
@@ -216,6 +225,9 @@ class StreamPipelineSource:
         self.shared.submit_phone_calibration(profile)
 
     def stop(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
         if self.shared is not None:
             with self.shared.cond:
                 self.shared.running = False

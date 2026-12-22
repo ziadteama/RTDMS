@@ -9,21 +9,20 @@ from typing import Any
 import jsonschema
 import pytest
 
+from rtdms_pi.ble.contract import contract_dir
 from rtdms_pi.pairing import (
     build_pairing,
-    load_or_create_token,
+    derive_psk,
     main,
+    provision,
     render_qr_ascii,
-    rotate_token,
     wifi_qr_string,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-
 
 def test_token_persistence_mode_and_length(tmp_path: Path) -> None:
-    token_path = tmp_path / "sub" / "token"
-    token1 = load_or_create_token(token_path)
+    token_path = tmp_path / "sub" / "setup_code"
+    token1 = provision(token_path.parent)
 
     # Token must have length >= 16
     assert len(token1) >= 16
@@ -34,13 +33,13 @@ def test_token_persistence_mode_and_length(tmp_path: Path) -> None:
     assert mode == 0o600
 
     # Persistence: subsequent load returns identical token
-    token2 = load_or_create_token(token_path)
+    token2 = provision(token_path.parent)
     assert token2 == token1
 
 
 def test_build_pairing_schema_and_fixture() -> None:
-    schema_path = REPO_ROOT / "contracts" / "pi-link" / "schemas" / "qr.schema.json"
-    fixture_path = REPO_ROOT / "contracts" / "pi-link" / "fixtures" / "qr.json"
+    schema_path = contract_dir() / "schemas" / "qr.schema.json"
+    fixture_path = contract_dir() / "fixtures" / "qr.json"
 
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
@@ -62,12 +61,12 @@ def test_build_pairing_schema_and_fixture() -> None:
 
 
 def test_wifi_qr_string_fixture() -> None:
-    fixture_path = REPO_ROOT / "contracts" / "pi-link" / "fixtures" / "qr.json"
+    fixture_path = contract_dir() / "fixtures" / "qr.json"
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
 
     expected = (
-        "WIFI:T:WPA;S:RTDMS-Pi;P:example-passphrase;"
-        "U:http://10.42.0.1:8080;B:RTDMS-Pi;K:k3Jx9mQ2pL7vN4wR8tY1;V:1;;"
+        "WIFI:T:WPA;S:RTDMS-Pi;P:FhAbxExSR_QXXeDGwwFyyx4a;"
+        "U:http://10.42.0.1:8080;B:RTDMS-Pi;K:ABCD2345EFGH6789;V:1;;"
     )
     assert wifi_qr_string(fixture) == expected
 
@@ -79,7 +78,7 @@ def test_wifi_qr_string_escaping() -> None:
         "psk": 'pass"with;chars,and:colons\\and\\slashes',
         "url": "http://10.42.0.1:8080",
         "ble": "RTDMS-Pi",
-        "token": "k3Jx9mQ2pL7vN4wR8tY1",
+        "token": "ABCD2345EFGH6789",
         "contract": 1,
     }
     s = wifi_qr_string(p)
@@ -88,16 +87,16 @@ def test_wifi_qr_string_escaping() -> None:
 
 
 def test_rotate_changes_token(tmp_path: Path) -> None:
-    token_path = tmp_path / "token"
-    token1 = load_or_create_token(token_path)
-    token2 = rotate_token(token_path)
+    token_path = tmp_path / "setup_code"
+    token1 = provision(token_path.parent)
+    token2 = provision(token_path.parent, rotate=True)
 
     assert token1 != token2
     assert len(token2) >= 16
     mode = stat.S_IMODE(token_path.stat().st_mode)
     assert mode == 0o600
 
-    token3 = load_or_create_token(token_path)
+    token3 = provision(token_path.parent)
     assert token3 == token2
 
 
@@ -141,7 +140,7 @@ def test_main_cli_tty_protection(
     exit_code = main(["--state-dir", str(tmp_path), "--psk-file", str(psk_file), "--force"])
     assert exit_code == 0
     captured = capsys.readouterr()
-    assert "WIFI:T:WPA;S:RTDMS-Pi;P:testpassphrase123;" in captured.out
+    assert f"WIFI:T:WPA;S:RTDMS-Pi;P:{derive_psk(provision(tmp_path))};" in captured.out
 
 
 def test_main_cli_rotate_token(
@@ -149,7 +148,7 @@ def test_main_cli_rotate_token(
 ) -> None:
     psk_file = tmp_path / "wifi_psk"
     psk_file.write_text("testpassphrase123\n", encoding="utf-8")
-    token_file = tmp_path / "token"
+    token_file = tmp_path / "setup_code"
     token_file.write_text("initial_token_123456\n", encoding="utf-8")
 
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
@@ -177,5 +176,5 @@ def test_main_cli_enforces_psk_mode_0600(
     # load_or_create_psk must have enforced mode 0o600
     assert stat.S_IMODE(psk_file.stat().st_mode) == 0o600
     captured = capsys.readouterr()
-    assert "P:preexisting_psk_secret;" in captured.out
+    assert f"P:{derive_psk(provision(tmp_path))};" in captured.out
 

@@ -258,14 +258,17 @@ session; incident retry queue; onboarding that checks the dashcam pitfalls above
 
 ## Pairing
 
-**Today (token mode, the default).** The Pi creates a random token at first start (`~/.local/state/rtdms/token`, mode 0600). The phone gets it through the pairing QR (`K`) or by typing the code, and writes it to the `auth` characteristic before anything else. Until then every other write is rejected (ATT 0x08).
+**Built 2026-12-23 (contract 1.8; FR-UNT-1, FR-UNT-6, THR-1, THR-3). Docker-free venv tests only: not deployed, never run on the unit, and the app does not implement it yet.** The wire rules are in `contracts/pi-link/CONTRACT.md` §Pairing; this records the reasons and limits.
 
-**DEV open mode (22 Nov, user decision: "for now make it with no codes").** `rtdms-pi --ble-open` or `RTDMS_BLE_OPEN=1` (default off; `install-user-service.sh --open` adds a systemd drop-in). The Pi then treats every connection as authenticated and an `auth` write with any or empty token is a no-op; it logs one WARNING at startup ("BLE open mode: no token required (dev only)"). The app's "Find my Sahi unit" scans for `RTDMS-Pi`, lists the units with signal strength and connects on tap with no token; if the unit is in token mode the app says "This unit needs a pairing code" and opens code entry. The Diagnostics link row reads "Open link (no code)". No contract or schema change (`health` has no `pairing` field: its schema is closed).
+- **Two secrets.** A 16-character setup code on the label (claims an unowned unit, derives the Wi-Fi password) and a phone-made owner secret, of which the unit keeps only the SHA-256 (`owner.sha256`, 0600, atomic). Knowing the label is therefore not enough to read an owned unit's data.
+- **Window:** 60 s, opened only by the button (GPIO 17, BCM, `--pairing-pin` / `RTDMS_PAIRING_PIN`; wiring not chosen or tested) or `rtdms-pair --open-window`. 5 wrong codes close it. Holding the button 10 s resets ownership, deletes the clips and opens a window. This replaces the earlier plan (2-minute window, token issued by the Pi).
+- **Old clips:** a new owner never sees them. Forget hides them; a button reset also deletes the video. Incident metadata and data rows stay on the unit under `incidents/.private-*`, subject to the 20-incident retention.
+- **Upgrade:** the old `token` file is deleted and the Wi-Fi password changes, so every paired phone pairs again once. Deploying this to a unit used with the current app **breaks that app's pairing and its HTTP calls** until the app implements 1.8.
+- **Wi-Fi password:** base64url(HMAC-SHA256(setup code, `Sahi-WiFi-v1`))[:24]; vector in `fixtures/wifi_psk.json`.
 
-> [!danger] Never ship open mode
-> Anyone within Bluetooth range can read the driver's data (alert, status, heart rate) and send commands (test alert, incident requests, settings). It exists only so development is not blocked by QR scanning. The release unit must run in token mode or the pairing mode below.
+**What BLE cannot enforce.** `bless` does not report which central reads, writes or receives a notification. The session is per unit: any BlueZ connect or disconnect ends it, but a central already connected during the owner's session can read and receive the same data. There is no BLE bonding or link encryption, so secrets are exposed to a radio sniffer. HTTP is plain HTTP: the bearer secret is protected only by the Wi-Fi it travels over. THR-3's "bind to the hotspot interface only" and "disable the debug port" are not done.
 
-**Planned: pairing mode (replaces open mode).** The Pi accepts the first phone for 2 minutes after a physical button press or `rtdms-pair --open`; in that window the app's "Find my Sahi unit" connects, the Pi issues a server-side token for that phone and the app stores it in secure storage. Outside the window an unknown phone is rejected as in token mode. Acceptance criteria: (1) with no window open, a phone without a token cannot write or read private characteristics; (2) the window closes after 2 minutes or after the first successful pairing; (3) the app stores the issued token and reconnects silently afterwards; (4) unpairing a phone invalidates its token on the Pi; (5) no QR or typed code needed; (6) no extra per-notify work on the Pi. Tracked in [[Open Items and Next Steps]].
+**DEV open mode** (`rtdms-pi --ble-open` / `RTDMS_BLE_OPEN=1`, default off) stays for development only. The service units start with `--production`, which refuses to start with it or with `--simulator`; `health.ble_open` shows it; the `--open` installer flags are gone and the installers remove `open.conf`. HTTP still needs an owner secret in open mode.
 
 ## Bench spike
 
@@ -338,7 +341,7 @@ before auth (unit-tested only). The go / no-go for run D stays open.
 ### Pi-side implementation status
 
 The phone service, auth gate, send-on-change notifier (v1.2 rates) and incident store run on the
-Pi as a systemd user service ([[Pi Runtime]]). Tests still use a simulated GATT layer in Docker;
+Pi as a systemd user service ([[Pi Runtime]]; the deployed build predates contract 1.8). Tests still use a simulated GATT layer in Docker;
 the real adapter was exercised from the laptop over the air. One service holding 11 characteristics
 with the watch connected is unmeasured.
 

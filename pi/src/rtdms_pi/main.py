@@ -90,9 +90,11 @@ def main() -> None:
     from .incidents.sink import RingIncidentSink
     from .incidents.store import IncidentStore
     from .incidents_api import ClockedIncidentSink
-    from .pairing import load_or_create_token
+    from .ownership import Ownership
+    from .pair_controls import PairControls
     from .payloads import alert_payload, status_payload
     from .settings import SettingsStore
+    from .sources import StreamPipelineSource
 
     config = RuntimeConfig.from_args()
     ble = (
@@ -104,10 +106,14 @@ def main() -> None:
     settings_store = SettingsStore(config.state_dir / "settings.json")
     runtime = build_runtime(config, ble, settings_provider=settings_store.read)
 
-    token = load_or_create_token(config.state_dir / "token")
     store = IncidentStore(config.state_dir / "incidents")
     ring = FrameRing(seconds=25.0, fps=10.0)
     sink = RingIncidentSink(ring=ring, store=store)
+
+    owner = Ownership(config.state_dir, retire=sink.retire)
+    if isinstance(runtime.frame_source, StreamPipelineSource):
+        runtime.frame_source.owner = owner
+    controls = None
 
     orig_start = runtime.frame_source.start
     last_ring_push = 0.0
@@ -146,10 +152,12 @@ def main() -> None:
             state_dir=config.state_dir,
             extra_diag=runtime.diagnostics,
         )
+        controls = PairControls(owner, config.pairing_pin, health_probe)
         debug_server = DebugServer(
             runtime.state,
             runtime.player,
             config,
+            owner,
             settings_provider=settings_store.read,
             health_probe=health_probe,
         )
@@ -159,15 +167,21 @@ def main() -> None:
             config.incident_port,
             store,
             ClockedIncidentSink(sink, runtime.state.phone_clock),
-            token,
+            owner,
         )
         if ble:
             from .ble.server import run_runtime_ble
 
-            asyncio.run(run_runtime_ble(config, runtime, incidents=sink, settings=settings_store))
+            asyncio.run(
+                run_runtime_ble(
+                    config, runtime, incidents=sink, settings=settings_store, owner=owner
+                )
+            )
         else:
             runtime.run_forever()
     finally:
+        if controls:
+            controls.close()
         if incident_server:
             incident_server.stop()
         if debug_server:

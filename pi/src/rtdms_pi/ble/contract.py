@@ -54,6 +54,12 @@ def validate(name: str, obj: object) -> dict[str, Any] | None:
         return None
     validator = _validators()[name]
     clean = _strip(obj, cast(dict[str, Any], validator.schema))
+    if (
+        name == "settings"
+        and isinstance(obj, dict)
+        and obj.get("category_sensitivity") != clean.get("category_sensitivity")
+    ):
+        return None
     if not isinstance(clean, dict) or not validator.is_valid(clean):
         return None
     return clean

@@ -45,14 +45,23 @@ run_checks() {
     row FAIL service "$UNIT is '${state:-unknown}'"
   fi
   if [ -e "$HOME/.config/systemd/user/$UNIT.service.d/open.conf" ]; then
-    row WARN ble-auth "OPEN MODE: no BLE token (dev only; install.sh --secure removes it)"
+    row FAIL ble-auth "remove legacy open.conf with install.sh --secure"
   else
-    row OK ble-auth "token mode"
+    row OK ble-auth "no open.conf"
   fi
 
-  local h; h="$(curl -s -m 3 http://127.0.0.1:8090/health || true)"
+  local h
+  h="$(python3 - "$STATE_DIR/pair.sock" 2>/dev/null <<'PYTHON'
+import socket, sys
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(3)
+    client.connect(sys.argv[1])
+    client.sendall(b"stat")
+    print(client.makefile().read())
+PYTHON
+)"
   if [ -z "$h" ]; then
-    row FAIL health ":8090 /health not answering"
+    row FAIL health "local runtime health unavailable"
   else
     local cam fps
     cam="$(json_get "$h" 'd.get("camera")')"; fps="$(json_get "$h" 'd.get("fps")')"
@@ -73,10 +82,12 @@ run_checks() {
     row OK load "cpu ${cpu:-?} %, mem ${mem:-?}/${memt:-?} MB"
   fi
 
-  local s; s="$(curl -s -m 3 http://127.0.0.1:8080/status || true)"
-  if [ -n "$s" ] && [ "$(json_get "$s" 'd.get("fps") is not None')" = True ]; then
-    row OK stream ":8080 /status fps $(json_get "$s" 'd.get("fps")'), calibrated $(json_get "$s" 'd.get("drowsiness",{}).get("calibrated")')"
-  else row FAIL stream ":8080 /status not answering"; fi
+  local endpoint code
+  for endpoint in 8080/status 8090/health 8081/incidents; do
+    code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$endpoint")"
+    if [ "$code" = 401 ]; then row OK http "$endpoint requires authentication"
+    else row FAIL http "$endpoint expected 401, got $code"; fi
+  done
 
   local bt; bt="$(bluetoothctl show 2>/dev/null || true)"
   if ! grep -q 'Powered: yes' <<<"$bt"; then row FAIL ble "adapter missing or not powered"

@@ -12,6 +12,7 @@ from typing import Any
 
 from .ble.contract import CONTRACT_VERSION
 from .config import RuntimeConfig
+from .payloads import finish_health
 from .sources import GarminPhysioSource, NullPhysioSource, PhysioSource
 from .state import RuntimeState, Snapshot
 
@@ -243,6 +244,7 @@ class HealthProbe:
                 **self.physio_source.diagnostics(),
                 **(self.extra_diag() if self.extra_diag else {}),
             }
+        finish_health(d, bool(self.config and self.config.ble_open))
         return d
 
     def __call__(self) -> dict[str, Any]:

@@ -70,7 +70,7 @@ class IncidentStore:
                 return
             for inc_dir in self.root.iterdir():
                 meta_file = inc_dir / "meta.json"
-                if inc_dir.is_dir() and meta_file.is_file():
+                if not inc_dir.name.startswith(".") and inc_dir.is_dir() and meta_file.is_file():
                     try:
                         meta = json.loads(meta_file.read_text(encoding="utf-8"))
                         client_id = meta.get("client_id")
@@ -157,13 +157,28 @@ class IncidentStore:
                 self._client_index[client_id] = inc_id
         return target_dir
 
+    def retire(self, button: bool) -> None:
+        """Preserve incident records under retention, unreachable by any future phone."""
+        from uuid import uuid4
+
+        with self._lock:
+            for directory in self.root.iterdir():
+                if not directory.is_dir() or directory.is_symlink():
+                    continue
+                if not directory.name.startswith("."):
+                    directory = directory.rename(self.root / f".private-{uuid4().hex}")
+                if button:
+                    for clip in directory.glob("clip.*"):
+                        clip.unlink(missing_ok=True)
+            self._client_index.clear()
+
     def list_items(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         if not self.root.is_dir():
             return items
         for inc_dir in self.root.iterdir():
             meta_path = inc_dir / "meta.json"
-            if not inc_dir.is_dir() or not meta_path.is_file():
+            if inc_dir.name.startswith(".") or not inc_dir.is_dir() or not meta_path.is_file():
                 continue
             try:
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -178,6 +193,10 @@ class IncidentStore:
                 "g_peak": float(meta["g_peak"]),
                 "clip_ready": is_ready,
             }
+            if is_ready:
+                item["size_bytes"] = (inc_dir / "clip.mp4").stat().st_size
+            if type(meta.get("expires_at_ms")) is int and meta["expires_at_ms"] >= 0:
+                item["expires_at_ms"] = meta["expires_at_ms"]
             if meta.get("lat") is not None:
                 item["lat"] = float(meta["lat"])
             elif "lat" in meta:

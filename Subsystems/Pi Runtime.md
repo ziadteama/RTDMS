@@ -10,7 +10,7 @@ aliases:
   - Pi Runtime
   - rtdms-pi
 status: ble-running-on-pi-camera-and-gpio-unverified
-updated: 2026-11-22
+updated: 2026-12-23
 ---
 
 # Pi Runtime — the `rtdms-pi` process
@@ -47,7 +47,8 @@ GarminPhysioSource <- BLE write 1375193a-...a8 (watch)          \
 | Payloads | `payloads.py` | pure builders, validated against `contracts/pi-link/schemas`, notify <= 240 B |
 | BLE | `ble/` | `GattPort` strategy (`BlessGatt`, `FakeGatt`), one UUID module, one validation point |
 | Incidents | `incidents/` | ring buffer, store, MJPEG-AVI muxer, ffmpeg transcoder, HTTP routes |
-| Pairing | `pairing.py`, `tools/factory_label.py` | pure QR-string builder; the same function serves the factory label and the CLI |
+| Pairing | `pairing.py`, `ownership.py`, `pair_controls.py`, `ble/auth.py`, `tools/factory_label.py` | one ownership state shared by BLE and HTTP; button and local CLI socket; label and CLI share one QR builder |
+| HTTP auth | `http_auth.py` | wraps every HTTP handler, including the imported MJPEG one |
 | Hotspot | `deploy/hotspot/` | `nmcli` AP scripts |
 | Service | `deploy/systemd/rtdms-pi.service` | `Nice=-5`, `MemoryMax=3G` |
 
@@ -55,21 +56,20 @@ Invariants kept: models report and `fusion/` decides (the runtime only gates inp
 
 ## BLE service
 
-Exactly as the contract: one service `0xFFF0` holding the Garmin write characteristic plus the ten phone characteristics (`alert`, `status`, `physio`, `settings`, `command`, `result`, `incident`, `clock`, `auth`, `health`). Garmin writes are handled first and synchronously.
+Exactly as the contract: one service `0xFFF0` holding the Garmin write characteristic plus the twelve phone characteristics (`alert`, `status`, `physio`, `settings`, `command`, `result`, `incident`, `clock`, `auth`, `health`, `watch_alert`, `pairing`). Garmin writes are handled first and synchronously.
 
 **Notify schedule (contract v1.2, send on change).** The notifier sleeps on an `asyncio` event: a decision change (from a model thread, through `call_soon_threadsafe`) wakes it and the alert goes out at once. One coalesced 1 s tick covers the rest: alert keep-alive 1 Hz, status and physio only when their quantised payload changed plus a 5 s keep-alive each (the keep-alive gives a late subscriber a state). Outgoing notifies are built from the typed payload builders, encoded compactly and compared with the last sent bytes; they are not schema-validated unless `--debug-validate` (or `RTDMS_DEBUG_VALIDATE=1`). Command results and everything the phone writes stay validated. If the Garmin loss fraction over the last 60 packets exceeds 5 %, status and physio checks drop to half rate (recovers under 2 %).
 
-**Auth and disconnects.** bless 0.2.6 has no disconnect callback, so `bless_gatt.py` watches BlueZ on D-Bus (`PropertiesChanged` of `org.bluez.Device1`, `Connected` false) and resets auth; the 300 s TTL stays as a fallback. The Device1 path is not passed by bless, so any peer disconnect (a Garmin watch too) resets auth. A write before auth raises `org.bluez.Error.NotAuthorized`.
+**Auth and disconnects.** bless 0.2.6 has no disconnect callback, so `bless_gatt.py` watches BlueZ on D-Bus (`PropertiesChanged` of `org.bluez.Device1`, `Connected` true or false) and resets auth; the 300 s TTL stays as a fallback. The Device1 path is not passed by bless, so any peer connect or disconnect (a Garmin watch too) resets auth. A write before auth raises `org.bluez.Error.NotAuthorized`; without a session, private reads are empty and only `watch_alert` is notified.
 
 Hardware facts and numbers: [[Phone-Pi Link]] and `pi/tools/link_spike/results/README.md`. Still unverified: one service with the watch and the phone connected, GPIO, the camera hook.
 
 ## User-service deployment (2026-11-22)
 
-The runtime runs on the Pi as the systemd **user** service `rtdms-pi-user` (`pi/deploy/systemd/rtdms-pi-user.service`, installer `install-user-service.sh`, linger already on): `rtdms-pi --no-camera --ble --buzzer none --port 8090` (8080 belongs to `stream.py`), state in `~/.local/state/rtdms`, `Restart=on-failure`, `Nice=10`, `CPUWeight=20`, `IOSchedulingClass=idle` so it yields to the models. The system unit `rtdms-pi.service` carries the same priorities.
+The runtime runs on the Pi as the systemd **user** service `rtdms-pi-user` (`pi/deploy/systemd/rtdms-pi-user.service`, installer `install-user-service.sh`, linger already on): `rtdms-pi --no-camera --ble --buzzer none --port 8090` at that date (8080 belongs to `stream.py`), state in `~/.local/state/rtdms`, `Restart=on-failure`, `Nice=10`, `CPUWeight=20`, `IOSchedulingClass=idle` so it yields to the models. The system unit `rtdms-pi.service` carries the same priorities.
 
 - Code and venv: `~/rtdms-pi/` (`pi/`, `fusion/`, `models/physiology/`, `contracts/`; venv with `--system-site-packages`, `pip install -e './pi[ble]'`: use the path, `pi` alone resolves to an unrelated PyPI package). Update with a tar-over-ssh of `pi/src`, then `systemctl --user restart rtdms-pi-user`.
-- **DEV open mode:** `rtdms-pi --ble-open` / `RTDMS_BLE_OPEN=1` (default off) skips the BLE token, logs a WARNING at startup; `install-user-service.sh --open` writes the drop-in `rtdms-pi-user.service.d/open.conf`, running the installer without `--open` removes it. Insecure, dev only; replaced by a pairing mode ([[Phone-Pi Link]], Pairing).
-- Pairing token: stays in `~/.local/state/rtdms/token` on the Pi (mode 0600); `rtdms-pair --force` prints the QR string (it contains the token and the Wi-Fi PSK: never commit it).
+- **Pairing and network protection (contract 1.8, 2026-12-23):** see below and [[Phone-Pi Link]], Pairing. The `--open` installer flag and the `token` file are gone.
 - `rtdms-camera` stays stopped while the camera is detached. The camera is not part of this unit; `--camera` comes with the camera bring-up.
 - Wireplumber BLE-MIDI is disabled for the desktop image (see [[Phone-Pi Link]]).
 - Uninstall: `install-user-service.sh --uninstall`.
@@ -99,20 +99,31 @@ Goal: whenever the Pi has power, everything for the product or a presentation is
 
 - **Unit:** `rtdms-pi-user` is the product unit: `--camera --rotate $RTDMS_ROTATE --stream-port 8080 --ble --buzzer none --port 8090`, `Restart=always` with backoff and no start limit, `Nice=0`, `MemoryMax=3G` (a leak fence). The hand-made `camera.conf` drop-in is retired (backup in `~/.config/rtdms/backup`). Site settings (rotation, extra flags) live in `~/.config/rtdms/deploy.env`, never overwritten.
 - **Order:** `wait-bluetooth.sh` runs before start (adapter powered, discoverable for the watch; never blocks the camera). `rtdms-ready.service` runs `check.sh --wait 240 --boot` and logs "RTDMS READY" when camera, BLE and HTTP are up.
-- **Scripts** (`pi/deploy/`): `install.sh` (idempotent, `--dry-run`, `--uninstall`, `--open|--secure`), `deploy.sh` (backup `.bak-<stamp>`, sync, restart), `check.sh` (fps, BLE, HTTP, throttled; reads interfaces only). Never touches eth0, tailscale0 or Wi-Fi.
+- **Scripts** (`pi/deploy/`): `install.sh` (idempotent, `--dry-run`, `--uninstall`, `--secure`), `deploy.sh` (backup `.bak-<stamp>`, sync, restart), `check.sh` (fps, BLE, HTTP answers 401, throttled; health over the local `pair.sock`). Never touches eth0, tailscale0 or Wi-Fi.
 - **System bits:** linger on, persistent journal, BLE controller LE-only with 100–150 ms advertising (backup `main.conf.rtdms-backup`).
 - **Wi-Fi:** the phone-hotspot profile autoconnects (system-wide, password stored, priority 100, unlimited retries). A hotspot on `wlan0` is still a separate, untested item.
-- **Still dev:** BLE open mode stays on (no token) until pairing mode exists.
+- **Deployed unit:** still runs the earlier build with BLE open mode on. Installing this build removes `open.conf` and requires an app that implements contract 1.8.
 - **Evidence:** one controlled reboot: camera 30 fps, BLE up, throttled 0x0, Wi-Fi back by itself.
 
 
 ## Incidents
 
-20 s of status and alert history at 10 fps is held in memory (JPEG frames feed in later from the stream `Shared`; wiring is a TODO). A phone `incident` write is mapped onto the ring with the clock offset from the last `clock` write; the same `client_id` returns the same incident id. The clip is written as `clip.avi` at once and transcoded by a `nice 19` ffmpeg job to `clip.mp4`; `clip_ready` flips when it exists. Retention is 20 incidents and a 500 MB free-disk floor. HTTP (list, files, Range, `POST /incident`, bearer token) currently runs on a temporary port 8081 until merged into the single :8080 server.
+20 s of status and alert history at 10 fps is held in memory (JPEG frames feed in later from the stream `Shared`; wiring is a TODO). A phone `incident` write is mapped onto the ring with the clock offset from the last `clock` write; the same `client_id` returns the same incident id. The clip is written as `clip.avi` at once and transcoded by a `nice 19` ffmpeg job to `clip.mp4`; `clip_ready` flips when it exists. Retention is 20 incidents and a 500 MB free-disk floor. HTTP (list, files, `POST /incident`) currently runs on a temporary port 8081 until merged into the single :8080 server. `clip.mp4` supports one Range per request with a strong ETag (SHA-256 of the file, computed per request) and `If-Range`, so a download resumes (FR-CLP-3). List items carry `size_bytes`, and `expires_at_ms` only if the metadata has it (nothing sets it: retention is by count). Because camera frames are not yet fed to the ring (FR-CLP-1), real incidents have no `clip.mp4` yet.
 
 ## Settings and health
 
-`health` comes from a probe that reads `/sys`, `/proc` and `vcgencmd`; any failed read omits the field, nothing is guessed. Settings are persisted in `state_dir/settings.json`; detector switches gate the inputs before `decide()`. **Thresholds (`eye_closure_s`, `offroad_gaze_s`, `phone_s`, `sensitivity`) are stored but not applied** because fusion and the face model own fixed thresholds (see the Need on the coordination board).
+`health` comes from a probe that reads `/sys`, `/proc` and `vcgencmd`; any failed read omits the field, nothing is guessed. Settings are persisted in `state_dir/settings.json`; detector switches gate the inputs before `decide()`. **Thresholds (`eye_closure_s`, `offroad_gaze_s`, `phone_s`, `sensitivity`, `category_sensitivity`) are stored but not applied** because fusion and the face model own fixed thresholds (see the Need on the coordination board). `category_sensitivity` (drowsiness, distraction, phone, drinking) is validated, persisted and returned; per-category sound / vibration toggles (FR-ALT-4) are not on the unit. `health` adds `software_version`, `capabilities` and, only in open mode, `ble_open`; over 512 B it drops memory, disk and voltage readings first, then `physio_diag` fields.
+
+## Pairing and network protection (contract 1.8)
+
+FR-UNT-1/5/6, THR-1/3. Not run on the unit.
+
+- **Ownership** (`ownership.py`): states unowned / owned, survives restart. `forget_owner` or a 10 s button hold clears it; the old secret fails at once on BLE and HTTP and running streams end. An interrupted reset finishes at the next boot and leaves no window open. Unreadable pairing files lock pairing but the runtime and buzzer still start (FR-ALT-4 safety: alerts need no owner or phone).
+- **Off the frame loop:** claim and forget write to disk in a worker thread; button and CLI run on their own threads. A test covers a slow claim with the watch stream and buzzer still working.
+- **HTTP:** every route needs `Authorization: Bearer <owner secret>` (constant-time compare), else 401; no query tokens; unowned = 401. `POST /vehicle` needs `--simulator`, refused with `--production`.
+- **No auth yet, outside `pi/`:** the standalone `models/distraction/scripts/stream.py`, `models/face/stream.py` and `demo/dashboard/server.py`. The camera server inside `rtdms-pi` is protected; do not run the standalone ones on a product unit.
+- **Clients to update:** the app (claim flow, owner secret for HTTP and BLE) and `sim/` (no bearer header on `/alert` and `/vehicle`).
+- **Hotspot:** `rtdms-ap-up.sh` no longer invents a password; with the user service set `RTDMS_PSK_FILE` to the state directory's `wifi_psk`.
 
 ## Verify
 
@@ -130,7 +141,7 @@ Last run 2026-11-21: py3.11 and py3.13 both green (see the PR bodies for the cou
 |---|---|---|
 | H1 | Run `pi/tools/link_spike/` matrix A to D | Go / no-go in [[Phone-Pi Link]] |
 | H2 | `pi/tools/verify_on_pi.sh` on Python 3.13 | Docker is not the target |
-| H3 | GPIO buzzer pin 18 and vibration pin | `gpiozero` path never ran |
+| H3 | GPIO buzzer pin 18, vibration pin and pairing button pin 17 (press, 10 s hold) | `gpiozero` path never ran |
 | H4 | `StreamPipelineSource` with the IR camera, per-frame hook cost | Hook is untested against the real pipeline |
 | H5 | One bless service with watch + phone connected, 11 characteristics | Contract open question 1 (laptop-only run done 2026-11-22; watch and phone not yet) |
 | H6 | Hotspot on 5 GHz channel 36, country EG, phone joins, Garmin loss unchanged | Contract open question 3 |

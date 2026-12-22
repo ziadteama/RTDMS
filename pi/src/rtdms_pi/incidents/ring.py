@@ -71,6 +71,11 @@ class FrameRing:
 
             return True
 
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._current_bytes = 0
+
     def window(self, t_start_mono: float, t_end_mono: float) -> list[Entry]:
         """Entries between two Pi monotonic times (the clock the phone offset maps onto)."""
         with self._lock:

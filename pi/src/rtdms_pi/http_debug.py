@@ -1,4 +1,4 @@
-"""Minimal HTTP debug surface; deployment authentication belongs to the link layer."""
+"""Owner-only runtime diagnostics and optional simulator input."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from dms_fusion import AlertPattern
 from .buzzer import PatternPlayer
 from .config import RuntimeConfig
 from .health import HealthProbe
+from .http_auth import protected
+from .ownership import Ownership
 from .payloads import (
     alert_payload,
     physio_payload,
@@ -23,7 +25,6 @@ from .payloads import (
 )
 from .sources import PhysioSource
 from .state import RuntimeState
-
 
 VEHICLE_QUALITIES = ("good", "calibrating", "insufficient", "assisted")
 VEHICLE_NUMBERS = (
@@ -59,6 +60,7 @@ class DebugServer:
         state: RuntimeState,
         player: PatternPlayer,
         config: RuntimeConfig,
+        owner: Ownership,
         settings_provider: Callable[[], Mapping[str, Any]] | None = None,
         health_probe: Callable[[], dict[str, Any]] | None = None,
         physio_source: PhysioSource | None = None,
@@ -100,7 +102,7 @@ class DebugServer:
                 self.reply(200, payload)
 
             def do_POST(self) -> None:
-                if self.path == "/vehicle":
+                if self.path == "/vehicle" and config.simulator:
                     self.post_vehicle()
                     return
                 if self.path != "/test_alert":
@@ -143,7 +145,7 @@ class DebugServer:
             address_family = socket.AF_INET6 if ":" in config.host else socket.AF_INET
             daemon_threads = True
 
-        self.server = Server((config.host, config.http_port), Handler)
+        self.server = Server((config.host, config.http_port), protected(Handler, owner))
         self._thread = threading.Thread(
             target=self.server.serve_forever, daemon=True, name="http-debug"
         )

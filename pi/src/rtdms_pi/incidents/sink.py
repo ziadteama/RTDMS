@@ -41,6 +41,16 @@ class RingIncidentSink:
         self.scheduler = scheduler or self._default_schedule
         self._pending: dict[str, str] = {}
         self._lock = threading.Lock()
+        self._save_lock = threading.Lock()
+        self._generation = 0
+
+    def retire(self, button: bool) -> None:
+        with self._save_lock:
+            with self._lock:
+                self._generation += 1
+                self._pending.clear()
+            self.ring.clear()
+            self.store.retire(button)
 
     @staticmethod
     def _default_schedule(delay_s: float, callback: Callable[[], None]) -> threading.Timer:
@@ -79,8 +89,14 @@ class RingIncidentSink:
         t_start: float,
         t_end: float,
         delay: float,
+        generation: int,
     ) -> None:
         def _finish_snapshot() -> None:
+            with self._save_lock:
+                if self._generation == generation:
+                    save()
+
+        def save() -> None:
             try:
                 entries = self.ring.window(t_start, t_end)
                 inc_dir = self.store.save_incident(inc_id, meta, entries)
@@ -101,6 +117,7 @@ class RingIncidentSink:
         clock_offset_ms: int | None = None,
         **kwargs: Any,
     ) -> str:
+        generation = self._generation
         actual_offset = clock_offset if clock_offset is not None else clock_offset_ms
         offset = self._resolve_offset(actual_offset, kwargs)
         client_id = req.get("client_id")
@@ -110,6 +127,8 @@ class RingIncidentSink:
 
         if isinstance(client_id, str) and client_id:
             with self._lock:
+                if generation != self._generation:
+                    raise RuntimeError("ownership changed")
                 if client_id in self._pending:
                     return self._pending[client_id]
                 persisted_id = self.store.find_by_client_id(client_id)
@@ -131,5 +150,5 @@ class RingIncidentSink:
             "created": self.wall(),
             "duration_s": 25.0,
         }
-        self._schedule_snapshot(inc_id, meta, t_start, t_end, delay)
+        self._schedule_snapshot(inc_id, meta, t_start, t_end, delay, generation)
         return inc_id

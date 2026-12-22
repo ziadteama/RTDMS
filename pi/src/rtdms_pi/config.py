@@ -28,17 +28,25 @@ class RuntimeConfig:
     fake_ble: bool = False
     ble_name: str = "RTDMS-Pi"
     ble_open: bool = False
+    production: bool = False
+    simulator: bool = False
+    pairing_pin: int | None = None
     sync_system_clock: bool = False
     debug_validate: bool = False
     repo_root: Path = Path(__file__).resolve().parents[3]
 
     def __post_init__(self) -> None:
+        if self.production and (self.ble_open or self.simulator):
+            raise ValueError("production forbids --ble-open and --simulator")
         if min(self.stale_s, self.physio_stale_s, self.tick_rate) <= 0:
             raise ValueError("stale seconds and tick rate must be positive")
 
     @classmethod
     def from_args(cls, argv: list[str] | None = None) -> RuntimeConfig:
         p = argparse.ArgumentParser(description=__doc__)
+        p.add_argument("--production", action="store_true")
+        p.add_argument("--simulator", action="store_true", help="DEV ONLY: enable POST /vehicle")
+        p.add_argument("--pairing-pin", type=int, default=os.getenv("RTDMS_PAIRING_PIN"))
         camera = p.add_mutually_exclusive_group()
         camera.add_argument("--no-camera", dest="no_camera", action="store_true")
         camera.add_argument("--camera", dest="no_camera", action="store_false")
