@@ -76,6 +76,14 @@
         "phone",
         "pi"
       ]
+    },
+    "ack_age_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Seconds since the watch last sent an \"I'm OK\" acknowledgement; null if none this session. Informational only: watch cancel is disabled (ADR-020)."
     }
   }
 }
