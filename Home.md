@@ -24,6 +24,7 @@ Project 2 (the build phase this repo is for).
 - [[Handoff 2026-11-23 Demo]] — 23 Nov history / soft spots (superseded by Presentation note)
 - [[Open Items and Next Steps]] — **what is not done yet** (hardware, app, SOS, product questions)
 - [[MVP Readiness]] — is what we have enough for an MVP? (22 Nov: phone-side yes, full chain no; the gaps and the order to close them)
+- [[Project Log 2026-12]] — 21 Dec 2026: app restart, competitor + review research, SOS pivot (SMS + push, no WhatsApp), 1.0 plan
 - [[Project Log 2026-11]] — decisions, evidence and lessons of 21–22 Nov 2026
 - [[Demo Prep 2026-11-23]] — live demo dashboard, distraction/calibration fixes from recorded Pi sessions, report audit (23 Nov evening)
 - [[Orchestration Playbook]] · [[Dev Environment and Test Devices]] · [[Coordination Board 2026-11]] — how the agents work, how to run and test everything, the raw trail
@@ -38,6 +39,7 @@ Project 2 (the build phase this repo is for).
     - [[HR Forecast Experiment 2026-11-29]] — **can Garmin HR forecast fatigue 5–15 min ahead?** Pass rules fixed in advance; forecasting, detrended and sequence models
   - [[Face Subsystem]] — EAR/PERCLOS/gaze/head-pose · `models/face/` · **implemented (core)** · live on the Pi via LiteRT, 2026-10-10 ([[Face Subsystem#Running on the Pi|status]])
   - [[Phone Subsystem]] — phone/eating distraction · `models/phone/` · **ONNX wired**
+- [[Sahi 1.0 Build Plan]] — **proposed (21 Dec)**: polished full product app, 5 phases · from [[Sahi 1.0 Astra Consult 2026-12-21]] + `reports/Driver safety companion apps.md`
 - [[Mobile App End-User Scope]] — Sahi is an end-user product (not admin): audience, needs, audit, target tabs, open product questions · **decided**
 - [[Mobile App]] — **Sahi**, the React Native driver app (live view, alerts, crash detection, incident clip) · `app/` · **MVP built** (mock Pi + demo mode; not yet on a phone, Pi endpoints pending)
 - [[Raspberry Pi 5 Target]] — the deployment device, surveyed live over SSH
