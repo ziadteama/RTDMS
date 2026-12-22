@@ -125,6 +125,41 @@ Goal: whenever the Pi has power, everything for the product or a presentation is
 - **Dead camera thread:** the pipeline restarts in place, so Bluetooth, the watch and a running emergency survive. The process exits for systemd after 5 failed starts in a row or 60 s without a frame.
 - **Evidence for reboots:** `~/.local/state/rtdms/health.csv` gets temperature, supply voltage, throttle flags, CPU, memory and fps every 10 s.
 
+## All models together (22 Dec)
+
+> [!warning] Not run on the Pi yet
+> Built and tested on the laptop, uncommitted. The steps to measure it on the Pi are at the end of this section.
+
+Everything on: face, drowsiness, calls, drinking, held phone, eating. `rtdms-pi` now accepts `--eating` beside `--held-phone`. Three changes in `models/distraction`:
+
+1. **The camera loop no longer waits.** Calls, drinking, held phone and eating run on one background thread (`Checks` in `scripts/stream.py`). A frame that arrives while a round is running is not checked, which these checks allow for. An error, or a round longer than 10 s, stops the pipeline so that it is started again.
+2. **4:3 models.** The view is 640x480, so a quarter of the square YOLO inputs was grey padding. `scripts/ncnn_wide.py` rewrites the grid sizes of the shipped exports (same weights) into `<model>/wide/`: detector 512x384, pose 320x256. They are picked only for a 4:3 view. The held-phone detector also uses 1 thread instead of 2.
+3. **Held phone rests** while no phone is in sight: every 0.8 s instead of 0.4 s.
+
+| Laptop, same clip, run side by side | Before | After |
+|---|---|---|
+| CPU of the whole process, including decoding the test video | 76 % of a core | **55 %** |
+| Longest time without a look at the eyes, models slowed 2.5x to imitate the Pi | 258 ms | **83 ms** |
+| Frames per second in that slowed run (limit 20) | 18.9 | 19.9 |
+
+| Accuracy, square input / 4:3 input | |
+|---|---|
+| Held phones found, 167 reviewed frames | FP32 132 / 133, INT8 136 / 136 |
+| False phones, 321 reviewed frames | 3 / 3 for both |
+| Drinking caught, 46 development moments | 42 / 43 |
+| Eating flagged, 45 development moments | 38 / 37 |
+| Drinking alerts in 133 other moments | 2 / 1 |
+
+These are development drivers, some of them used in training: read them as "nothing changed", not as accuracy.
+
+**To measure on the Pi** (only when it is available and cool):
+
+1. Commit, then deploy that commit with `pi/deploy/deploy.sh --ref <commit>`. It sends committed files only, and now includes `models/eating_v1`.
+2. In `~/.config/rtdms/deploy.env` set `RTDMS_EXTRA_ARGS=--held-phone --eating` and restart `rtdms-pi-user`.
+3. Run 15 minutes with the phone app connected. Read `/status` (`fps`, `ms`, `load`) and `~/.local/state/rtdms/health.csv` (temperature, voltage, throttle flags, CPU, fps).
+4. Pass: 15 fps or more all the time, no throttle flag, temperature steady below 78 °C, all alerts still fire.
+5. The Pi's own `pipeline.yaml` picks the INT8 detector. FP32 was faster there before (52 against 61 ms), so repeat once with `detector.weights: models/det_v2d_ir_512_ncnn_model` in that file and keep the quicker one.
+
 ## Held phone (`--held-phone`, 22 Dec)
 
 Off by default. Turn it on with `RTDMS_EXTRA_ARGS=--held-phone` in `~/.config/rtdms/deploy.env`; several

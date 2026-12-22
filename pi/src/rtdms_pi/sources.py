@@ -224,7 +224,10 @@ class StreamPipelineSource:
 
         self.shared = _HookedShared()
         self.shared._ready = True
-        extra = ("--held-phone",) if self.config.held_phone else ()
+        extra = [
+            *(["--held-phone"] if self.config.held_phone else []),
+            *(["--eating"] if self.config.eating else []),
+        ]
         args = stream.parse_args([*CAMERA_ARGS, *extra, "--rotate", str(self.config.rotate)])
         if self.config.stream_port:
             # Same page, MJPEG, /status and /calibrate as the standalone camera service; frames are

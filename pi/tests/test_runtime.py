@@ -175,6 +175,15 @@ def test_held_phone_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "--held-phone" not in CAMERA_ARGS
 
 
+def test_eating_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rtdms_pi.config import RuntimeConfig
+
+    monkeypatch.delenv("RTDMS_EATING", raising=False)
+    assert not RuntimeConfig.from_args([]).eating
+    assert RuntimeConfig.from_args(["--eating"]).eating
+    assert "--eating" not in CAMERA_ARGS
+
+
 def test_map_status_calibration() -> None:
     # calibrated True -> "ok"
     f1 = map_status(
@@ -272,7 +281,7 @@ def test_stream_hook_and_shutdown(monkeypatch: pytest.MonkeyPatch, clock: Clock)
 
     module = SimpleNamespace(Shared=Shared, pipeline_loop=pipeline, parse_args=parse_args)
     with patch("rtdms_pi.sources.importlib.import_module", return_value=module):
-        source = StreamPipelineSource(RuntimeConfig(rotate=90, held_phone=True), clock)
+        source = StreamPipelineSource(RuntimeConfig(rotate=90, held_phone=True, eating=True), clock)
         source.start(on_frame)
     try:
         assert got_frame.wait(1)
@@ -281,7 +290,7 @@ def test_stream_hook_and_shutdown(monkeypatch: pytest.MonkeyPatch, clock: Clock)
         assert seen[0].face.state == "drowsy"
         assert source.camera_ok
         # production flags (+ --no-panel)
-        assert arguments == [*CAMERA_ARGS, "--held-phone", "--rotate", "90"]
+        assert arguments == [*CAMERA_ARGS, "--held-phone", "--eating", "--rotate", "90"]
         clock.advance(3)
         assert not source.camera_ok
     finally:

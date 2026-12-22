@@ -32,6 +32,7 @@ class RuntimeConfig:
     debug_validate: bool = False
     parked_quiet: bool = False
     held_phone: bool = False
+    eating: bool = False
     repo_root: Path = Path(__file__).resolve().parents[3]
 
     def __post_init__(self) -> None:
@@ -103,5 +104,12 @@ class RuntimeConfig:
             default=os.getenv("RTDMS_HELD_PHONE") == "1",
             help="also alert when a phone is held in the hand for about 3 s "
             "(runs the box detector; not yet checked on the Pi)",
+        )
+        p.add_argument(
+            "--eating",
+            action="store_true",
+            default=os.getenv("RTDMS_EATING") == "1",
+            help="also run the eating model: information only, never an alert "
+            "(not yet checked on the Pi)",
         )
         return cls(**vars(p.parse_args(argv)))
