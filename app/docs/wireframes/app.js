@@ -14,7 +14,7 @@ const app = {
   trail: [], holdFrame: 0, liveFrame: 0, playbackFrame: 0, sosReturn: 'B1/ready',
   signedInContact: false, fromPush: false, dispute: '', score: 91, incident: 'drowsy', category: 'Looking away',
 };
-document.querySelector('#brand-icon').innerHTML = icon('eye');
+document.querySelector('#brand-icon').innerHTML = signature;
 
 function setTheme(theme) {
   document.documentElement.dataset.phones = theme;
@@ -36,13 +36,38 @@ function findRoute(hash) {
 }
 function phone(entry, preview = false) {
   const markup = screenHtml(entry);
+  const launch = !preview && entry === registry[0].states[0] ?
+    '<div class="launch" aria-hidden="true"><img src="night-road.svg" alt=""></div>' : '';
+  const time = markup.includes('17:59') || markup.includes('D2/scored') ? '17:59' : '17:34';
   const tabBar = markup.match(/<nav class="tabs"[\s\S]*?<\/nav>$/)?.[0] || '';
-  const contents = tabBar ? markup.slice(0, -tabBar.length) : markup;
+  let contents = tabBar ? markup.slice(0, -tabBar.length) : markup;
+  const under = contents.match(/data-under="([^"]+)"/);
+  if (under) {
+    const previous = app.trail.at(-1);
+    const contextRoute = !preview && under[1] === 'C2/mixed' && previous?.startsWith('C2/') ? previous : under[1];
+    const [id, state] = contextRoute.split('/');
+    const context = screenHtml(screenById.get(id).states.find(item => item.id === state));
+    // Snapshot only. Background controls must not receive taps or bind to prototype handlers.
+    const backdrop = context.replace(/ data-[a-z-]+(="[^"]*")?/g, '');
+    contents = `<div class="backdrop" inert aria-hidden="true">${backdrop}</div>${contents}`;
+  }
+  // A car can appear in multiple previews, including behind confirmation sheets.
+  const prefix = 'frame-' + ++svgId + '-';
+  contents = contents.replace(/(id="|url\(#)(eye-\d+)/g, '$1' + prefix + '$2');
   return `<div class="phone" ${preview ? 'aria-hidden="true"' : 'aria-label="Android phone"'}>
-    <div class="status-bar" aria-hidden="true"><span>17:34</span><svg viewBox="0 0 47 14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 12l9-9v9Zm14-6q6-5 12 0m-10 2q4-3 8 0m-6 2q2-1 4 0"/><rect x="31" y="3" width="12" height="8" rx="2"/><path d="M45 6v2m-12-3h8v4h-8z" fill="currentColor"/></svg></div>
+    <div class="status-bar" aria-hidden="true"><span>${time}</span><svg viewBox="0 0 47 14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 12l9-9v9Zm14-6q6-5 12 0m-10 2q4-3 8 0m-6 2q2-1 4 0"/><rect x="31" y="3" width="12" height="8" rx="2"/><path d="M45 6v2m-12-3h8v4h-8z" fill="currentColor"/></svg></div>
     <div class="phone-viewport" ${preview ? '' : 'tabindex="0" aria-label="Screen contents"'}>${preview ? `<div class="preview-content" inert>${contents}</div>` : contents}</div>${preview && tabBar ? `<div class="preview-content" inert>${tabBar}</div>` : tabBar}
-    <div class="gesture" aria-hidden="true"></div>
+    <div class="gesture" aria-hidden="true"></div>${launch}
   </div>`;
+}
+function highlights() {
+  const picks = ['A1/role', 'B1/ready', 'B3/drowsy', 'C1/crash', 'D2/scored', 'F6/active'];
+  return '<div class="highlights">' + picks.map(target => {
+    const [id, slug] = target.split('/');
+    const screen = screenById.get(id);
+    const entry = screen.states.find(e => e.id === slug);
+    return `<a class="variant-link" href="${hashFor(screen, entry)}">${phone(entry,true)}<span>${id} &nbsp; ${screen.title}</span></a>`;
+  }).join('') + '</div>';
 }
 function board(section) {
   app.boardHash = section ? '#board-' + section : '#board';
@@ -52,10 +77,11 @@ function board(section) {
   const visible = registry.filter(screen => !section || screen.section === section);
   const stateCount = visible.reduce((count, screen) => count + screen.states.length, 0);
   const filters = [['', 'All'], ...Object.keys(sections).map(key => [key, key])];
-  view.innerHTML = `<div class="review-head"><div><h1>Sahi 1.0 wireframes</h1><p>${visible.length} screens · ${stateCount} states</p></div></div>
+  view.innerHTML = `<div class="review-head"><div><h1>${section ? sections[section] : 'Driver safety on Android'}</h1><p>${visible.length} screens · ${stateCount} states</p></div></div>
+    ${section ? '' : highlights()}
     <div class="tools"><nav class="filters" aria-label="Filter by section">${filters.map(([key, label]) =>
-      `<a class="filter-link" href="#board${key ? '-' + key : ''}" ${key === section ? 'aria-current="page"' : ''}>${key ? key + ' · ' + sections[key] : label}</a>`).join('')}</nav>
-      <label>Jump to screen<select id="jump"><option value="">Choose a screen</option>${registry.map(screen =>
+      `<a class="filter-link" data-letter="${key || label}" href="#board${key ? '-' + key : ''}" ${key === section ? 'aria-current="page"' : ''}>${key ? key + ' · ' + sections[key] : label}</a>`).join('')}</nav>
+      <label><select aria-label="Jump to screen" id="jump"><option value="">Jump to screen</option>${registry.map(screen =>
         `<option value="${screen.id}">${screen.id} · ${escapeHtml(screen.title)}</option>`).join('')}</select></label>
     </div>` +
     Object.entries(sections).filter(([key]) => !section || key === section).map(([key, title]) => {
@@ -68,6 +94,7 @@ function board(section) {
           </figcaption><a class="variant-link" href="${hashFor(screen, entry)}" aria-label="Open ${screen.id} ${escapeHtml(entry.name)} in prototype">
             ${phone(entry, true)}</a></figure>`)).join('')}</div></section>`;
     }).join('');
+  setTheme(document.documentElement.dataset.phones);
   document.querySelector('#jump').addEventListener('change', event => {
     const id = event.target.value;
     if (!id) return;
@@ -80,10 +107,12 @@ function board(section) {
 }
 function simulations(screen) {
   const controls = {
+    E6: [['Open invitation as contact', 'F1/code']],
     A3: [['Permission blocked', 'A3/blocked']],
     A5: [['Code accepted', 'A5/paired'], ['Wrong code', 'A5/wrong-code'], ['Belongs to another phone', 'A5/owned']],
     C2: [['Results arrive', 'C2/mixed'], ['See the contact’s SMS', 'C6/sos']],
     C3: [['Messages sent', 'C3/sent'], ['See the contact’s SMS', 'C6/all-clear']],
+    D8: [['Download finished', 'D8/downloaded']],
     E3: [['Download finished', 'E3/restarting'], ['Update succeeded', 'E3/done'], ['Update failed to start', 'E3/rollback']],
     B1: [['Start driving', 'B2/default'], ['End trip', 'D2/scored'], ['Lock phone', 'B4/monitoring']],
     B2: [['Simulate looking away', 'B3/away'], ['Simulate possible crash', 'C1/crash'], ['Park', 'B1/ready'], ['End trip', 'D2/scored']],
@@ -133,7 +162,11 @@ function go(target) {
     if (target === path) return;
     app.trail.push(path);
     if (target.startsWith('C1/') && previous.screen.section === 'B') app.sosReturn = path;
-    if (target === 'A6/intro' && previous.screen.section !== 'A') app.origin = path;
+    if (target === 'D8/unit' || target === 'D8/downloading') app.clip = 'eyes';
+    if (previous.screen.id === 'D7' && target.startsWith('D8/') && target !== 'D8/unit') {
+      app.clip = app.clipSelection || 'morning';
+    }
+    if (target.startsWith('A6/') && previous.screen.section !== 'A') app.origin = path;
     if (target === 'A6/intro' && previous.screen.section === 'A' && previous.screen.id !== 'A6') app.origin = null;
     if (path === 'D5/passenger' && target === 'D5/updated') app.dispute = 'passenger';
     if (['D5/wrong', 'D5/failed'].includes(path) && target === 'D5/updated') {
@@ -147,10 +180,16 @@ function back() {
   const previous = app.trail.pop();
   location.hash = previous ? '#p-' + previous.replace('/', '-') : app.boardHash;
 }
-window.addEventListener('hashchange', () => {
+function openView() {
   render();
-  window.scrollTo(0, 0);
-});
+  const phone = view.querySelector('.prototype .phone');
+  if (phone && phone.getBoundingClientRect().bottom + window.scrollY > window.innerHeight) {
+    phone.scrollIntoView({ block: 'start' });
+  } else {
+    window.scrollTo(0, 0);
+  }
+}
+window.addEventListener('hashchange', openView);
 function controlKey(control) {
   const key = control.dataset.setting;
   return ['sensitivity', 'alertSound', 'alertVibration'].includes(key) ? app.category + '/' + key : key;
@@ -167,10 +206,13 @@ function restoreControls(screen, entry) {
     if (headerBack) headerBack.dataset.go = app.origin;
     const continueButton = view.querySelector('[data-go="A7/empty"]');
     if (continueButton) continueButton.dataset.go = app.origin;
-    const redundantBack = view.querySelector('.center [data-go="B1/ready"]');
-    if (redundantBack && entry.id === 'good') redundantBack.remove();
+    view.querySelector('.steps')?.remove();
+    view.querySelector('.phone-head small')?.remove();
   }
-  if (screen.id === 'D5' && entry.id === 'reason' && app.incident === 'away') {
+  if (screen.id === 'D5' && view.querySelector('.alert-evidence') && app.incident === 'away') {
+    const evidence = view.querySelector('.alert-evidence');
+    evidence.classList.replace('repeated', 'short_beep');
+    evidence.querySelector('.car').outerHTML = car('away');
     view.querySelector('.alert-evidence h1').textContent = 'Looked away at 17:17';
     view.querySelector('.alert-evidence p').textContent = 'You looked away for 3 seconds. The short alarm sounded.';
   }
@@ -186,8 +228,49 @@ function restoreControls(screen, entry) {
   } else if (screen.id === 'D2' && entry.id === 'scored' && app.score !== 91) {
     view.querySelector('.score-ring').outerHTML = scoreRing(app.score);
   }
+  if (app.dispute === 'wrong' && app.score !== 91) {
+    const reviewed = app.score === 94 ? 'away' : 'drowsy';
+    const previousScore = view.querySelector('.trip-score, .history b');
+    if (previousScore) previousScore.firstChild.textContent = app.score;
+    if (screen.id === 'D4') {
+      view.querySelector('.summary h1').textContent = 'One alert affected your score';
+      view.querySelector('.score-ring').outerHTML = scoreRing(app.score);
+      view.querySelector(`[data-incident="${reviewed}"] b`).textContent = '0';
+      const total = view.querySelector('.calm h2');
+      if (total) total.textContent = app.score + ' out of 100';
+    }
+    if (screen.id === 'D2' && entry.id === 'scored') {
+      view.querySelector('[data-go="D4/list"] small').textContent = 'One alert left out after your review.';
+    }
+  }
+  if (screen.id === 'D8' || screen.id === 'D9') {
+    const range = view.querySelector('[data-clip-range], .backdrop input[type=range]');
+    if (range && app.clip) {
+      const title = view.querySelector('.card h1');
+      if (app.clip === 'eyes') {
+        title.textContent = 'Heavy eyes';
+        title.nextElementSibling.textContent = 'Tue 22 Dec · 17:34 · On this phone';
+        view.querySelector('.clip-labels span:nth-child(2)').textContent = 'Alert · 0 s';
+      } else if (app.clip === 'earlier') {
+        title.nextElementSibling.textContent = 'Mon 21 Dec · 14:12 · On this phone';
+      }
+    }
+  }
+  if (screen.id === 'E4' && entry.id === 'default') {
+    for (const item of view.querySelectorAll('[data-go="E4/category"]')) {
+      const name = item.querySelector('span').firstChild.textContent;
+      item.querySelector('small').textContent = settings.get(name + '/sensitivity') || 'Normal';
+    }
+    if (settings.get('gentle') === false) view.querySelector('[data-go="E4/gentle"] small').textContent = 'Off';
+  }
   if (screen.id === 'E4' && entry.id === 'category') {
+    const face = { Drowsiness:'drowsy', 'Phone use':'phone' }[app.category] || 'away';
+    view.querySelector('.car').outerHTML = car(face);
     view.querySelector('.card h1').textContent = app.category;
+  }
+  if (screen.id === 'B1' && entry.id === 'ready' && settings.get('crash') === false) {
+    const status = view.querySelector('[data-go="B5/good"]');
+    status.outerHTML = row('Crash detection is off', 'Review emergency settings.', 'E5/default', 'shield');
   }
   if (screen.id === 'E5' && entry.id === 'default' && settings.get('crash') === false) {
     const control = view.querySelector('[data-go="E5/crash-off"]');
@@ -278,12 +361,18 @@ view.addEventListener('keyup', event => {
 });
 view.addEventListener('input', event => {
   if (event.target.matches('[data-scrub]')) {
-    const x = 16 + 320 * Number(event.target.value) / 46;
+    const minute = Number(event.target.value);
+    const x = pathX(minute);
+    view.querySelector('.moment').innerHTML = replayMoment(minute);
     view.querySelector('.cursor')?.setAttribute('d', `M${x} 8v100`);
     const minutes = 13 + Number(event.target.value);
     event.target.setAttribute('aria-valuetext', '17:' + String(minutes).padStart(2, '0'));
   }
-  if (event.target.matches('[data-clip-range]')) event.target.setAttribute('aria-valuetext', event.target.value + ' seconds from impact');
+  if (event.target.matches('[data-clip-range]')) {
+    const value = event.target.value;
+    event.target.setAttribute('aria-valuetext', value + (app.clip === 'eyes' ? ' seconds from alert' : ' seconds from impact'));
+    view.querySelector('[data-position]').textContent = value + ' s';
+  }
   if (event.target.matches('input[data-setting]:checked, input[data-setting]:not(:checked)') && event.target.dataset.setting) {
     settings.set(controlKey(event.target), event.target.checked);
   }
@@ -348,6 +437,7 @@ view.addEventListener('click', event => {
     return render();
   }
   if (!target) return;
+  if (control.matches('.clip-row')) app.clipSelection = control.dataset.recording;
   if (control.dataset.incident) app.incident = control.dataset.incident;
   if (target === 'E4/category') app.category = control.querySelector('span').firstChild.textContent;
   if (control.matches('[data-contact-save]')) {
@@ -380,4 +470,4 @@ view.addEventListener('click', event => {
   }
   go(target);
 });
-render();
+openView();

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 108 108">
+  <title>Sahi — Night Road icon</title>
+  <rect width="108" height="108" fill="#080C0B"/>
+  <g transform="translate(54 54) scale(1.38) translate(-55 -54)" fill="#63D2C8">
+    <path fill="none" stroke="#63D2C8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M57 39 A10.25 10.25 0 0 0 57 59.5 A10.25 10.25 0 0 1 57 80 H43"/>
+    <circle cx="62" cy="28" r="5"/>
+  </g>
+</svg>
