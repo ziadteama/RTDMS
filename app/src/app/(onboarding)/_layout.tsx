@@ -1,20 +1,14 @@
 import { Stack } from 'expo-router';
 
 import { useT } from '@/i18n';
-import { type, useTheme } from '@/theme';
+import { stackOptions, useTheme } from '@/theme';
 
 export default function OnboardingLayout() {
   const t = useT();
   const { colors } = useTheme();
   return (
     <Stack
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.background },
-        headerTintColor: colors.text,
-        headerTitleStyle: { ...type.headline },
-        headerShadowVisible: false,
-        contentStyle: { backgroundColor: colors.background },
-      }}
+      screenOptions={stackOptions(colors)}
     >
       <Stack.Screen name="consent" options={{ title: t('onb.consent.title') }} />
       <Stack.Screen name="permissions" options={{ title: t('onb.perm.title') }} />

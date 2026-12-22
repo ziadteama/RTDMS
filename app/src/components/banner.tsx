@@ -26,15 +26,13 @@ export function Banner({
         flexDirection: 'row',
         gap: spacing.md,
         alignItems: 'center',
-        padding: spacing.md,
+        padding: spacing.lg,
         backgroundColor: colors.surfaceRaised,
         borderRadius: radius.md,
         borderCurve: 'continuous',
         overflow: 'hidden',
       }}
     >
-      {/* Leading accent bar */}
-      <View style={{ alignSelf: 'stretch', width: 4, marginVertical: -spacing.md, marginLeft: -spacing.md, backgroundColor: accent }} />
       <Icon name={icon} size={22} color={accent} />
       <View style={{ flex: 1, gap: spacing.xxs }}>
         <Text variant="label">{title}</Text>

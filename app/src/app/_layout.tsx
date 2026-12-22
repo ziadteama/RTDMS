@@ -8,7 +8,8 @@ import { useT } from '@/i18n';
 import { dx } from '@/i18n/diagnostics';
 import { useRuntime } from '@/services/runtime';
 import { useSettings } from '@/state/settings';
-import { ThemeProvider, type, useTheme } from '@/theme';
+import { stackOptions, ThemeProvider, useTheme } from '@/theme';
+import { useAppFonts } from '@/theme/fonts';
 
 function Navigator() {
   const t = useT();
@@ -20,27 +21,22 @@ function Navigator() {
     <NavigationTheme
       value={{
         ...base,
-        colors: { ...base.colors, background: colors.background, card: colors.background, text: colors.text, border: colors.separator, primary: colors.text },
+        colors: { ...base.colors, background: colors.background, card: colors.background, text: colors.onInk, border: colors.separator, primary: colors.onInk },
       }}
     >
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      {/* headers sit on the ink in both themes; screens with a light panel override this */}
+      <StatusBar style="light" />
       <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: colors.background },
-          headerTintColor: colors.text,
-          headerTitleStyle: { ...type.headline },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.background },
-        }}
+        screenOptions={stackOptions(colors)}
       >
         <Stack.Protected guard={!onboarded}>
           <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
         </Stack.Protected>
         <Stack.Protected guard={onboarded}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="trip/[id]" options={{ title: t('trip.title') }} />
+          <Stack.Screen name="trip/[id]" options={{ title: t('trip.title'), headerShown: false, animation: 'fade' }} />
           <Stack.Screen name="incident/[id]" options={{ title: t('incident.title') }} />
-          <Stack.Screen name="calibrate" options={{ title: t('cal.title'), presentation: 'modal' }} />
+          <Stack.Screen name="calibrate" options={{ title: t('cal.title'), presentation: 'modal', headerShown: false }} />
           <Stack.Screen name="phone-calibration" options={{ title: t('cal.eye.title'), presentation: 'modal' }} />
           <Stack.Screen name="contacts" options={{ title: t('contacts.title') }} />
           <Stack.Screen name="pair" options={{ title: t('onb.pair.title'), presentation: 'modal' }} />
@@ -51,8 +47,10 @@ function Navigator() {
               title: dx('diag.title'),
               headerTitle: () => (
                 <View>
-                  <Text variant="headline">{dx('diag.title')}</Text>
-                  <Text variant="caption" tone="secondary">
+                  <Text variant="headline" color={colors.onInk}>
+                    {dx('diag.title')}
+                  </Text>
+                  <Text variant="caption" color={colors.onInkMuted}>
                     {dx('diag.subtitle')}
                   </Text>
                 </View>
@@ -70,6 +68,7 @@ function Navigator() {
 }
 
 export default function RootLayout() {
+  useAppFonts();
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider>

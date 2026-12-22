@@ -2,6 +2,7 @@
  * How the app talks to "a Pi": over HTTP (real Pi or mock-pi/server.ts), or in-process for demo
  * mode (the same scenario the mock serves, no network at all).
  */
+import { heldMoment } from '@/demo/hold';
 import {
   SCENARIO_LENGTH_S,
   alertAt,
@@ -112,9 +113,9 @@ export class DemoTransport implements PiTransport {
     detectors: { drowsiness: true, distraction: true, phone: true, physiology: true },
   };
 
-  /** Seconds into the scenario (loops). Also drives demo GPS speed. */
+  /** Seconds into the scenario (loops, unless one moment is held). Also drives demo GPS speed. */
   now(): number {
-    return ((Date.now() - this.started) / 1000) % SCENARIO_LENGTH_S;
+    return heldMoment()?.at ?? ((Date.now() - this.started) / 1000) % SCENARIO_LENGTH_S;
   }
 
   async get(path: string): Promise<unknown> {
@@ -127,10 +128,12 @@ export class DemoTransport implements PiTransport {
             : undefined;
         return statusAt(t, cal);
       }
-      case '/alert':
+      case '/alert': {
+        const held = heldMoment();
         return this.test && Date.now() < this.test.until
           ? { pattern: this.test.pattern, reasons: ['test alert'], t }
-          : alertAt(t);
+          : { ...alertAt(t), episode: held?.episode ?? null };
+      }
       case '/physio':
         return physioAt(t);
       case '/health':

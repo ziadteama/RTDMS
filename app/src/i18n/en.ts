@@ -1,12 +1,14 @@
 /** English strings and their keys. */
+import { headlights } from './headlights';
 import { setup } from './setup';
 
 export const en = {
   ...setup,
+  ...headlights,
   'settings.calibrate': 'Calibrate',
   'settings.calibrateDetail': "Your eyes and head position, measured by your Sahi unit's camera",
   'cal.title': 'Calibrate',
-  'cal.intro': 'Park, sit in your usual driving position and put the phone down. Look ahead where you would watch the road and follow the voice.',
+  'cal.intro': 'Put the phone down and look where you would watch the road. A voice tells you what to do.',
   'cal.starting': 'Waiting for your Sahi unit…',
   'cal.waitingFace': "We can't see your face. Look toward the camera.",
   'cal.closed': 'Keep your eyes closed',

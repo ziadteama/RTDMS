@@ -2,11 +2,12 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { palettes, type Palette, type Scheme } from './colors';
+import { type } from './tokens';
 import { useSettings } from '@/state/settings';
 
 export * from './tokens';
-export type { Palette, Scheme } from './colors';
-export { palettes } from './colors';
+export type { Fill, Palette, Scheme } from './colors';
+export { CAR_INK, CAR_OFF, palettes } from './colors';
 
 const ThemeContext = createContext<{ scheme: Scheme; colors: Palette }>({
   scheme: 'dark',
@@ -23,3 +24,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 }
 
 export const useTheme = () => useContext(ThemeContext);
+
+/** Header of every pushed screen: light text straight on the ink, cards below it. */
+export const stackOptions = (colors: Palette) =>
+  ({
+    headerStyle: { backgroundColor: colors.background },
+    headerTintColor: colors.onInk,
+    headerTitleStyle: { ...type.headline },
+    headerShadowVisible: false,
+    contentStyle: { backgroundColor: colors.background },
+  }) as const;

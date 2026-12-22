@@ -7,31 +7,27 @@ import { Icon, type IconName } from './icon';
 import { Text } from './text';
 
 /**
- * Grouped list: one surface per group, hairline separators, no card per row and no borders.
+ * Grouped list: one card per group with its title inside, hairline separators, no card per row.
  * Rows highlight their background on press (they never scale).
  */
 export function Section({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
   const { colors } = useTheme();
   const rows = Children.toArray(children).filter(Boolean);
   return (
-    <View style={{ gap: spacing.sm }}>
+    <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', overflow: 'hidden', paddingVertical: spacing.sm }}>
       {title ? (
-        <Text variant="label" tone="secondary" style={{ paddingHorizontal: spacing.lg }} accessibilityRole="header">
+        <Text variant="headline" style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing.md, paddingBottom: spacing.xs }} accessibilityRole="header">
           {title}
         </Text>
       ) : null}
-      <View style={{ backgroundColor: colors.surface, borderRadius: radius.md, borderCurve: 'continuous', overflow: 'hidden' }}>
-        {rows.map((row, i) => (
-          <Fragment key={i}>
-            {i > 0 ? (
-              <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginStart: spacing.lg }} />
-            ) : null}
-            {row}
-          </Fragment>
-        ))}
-      </View>
+      {rows.map((row, i) => (
+        <Fragment key={i}>
+          {i > 0 ? <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginHorizontal: spacing.gutter }} /> : null}
+          {row}
+        </Fragment>
+      ))}
       {footer ? (
-        <Text variant="caption" tone="tertiary" style={{ paddingHorizontal: spacing.lg }}>
+        <Text variant="caption" tone="secondary" style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing.xs, paddingBottom: spacing.md }}>
           {footer}
         </Text>
       ) : null}
@@ -74,7 +70,7 @@ export function Row({
     <View
       style={{
         minHeight: touch.min + spacing.sm,
-        paddingHorizontal: spacing.lg,
+        paddingHorizontal: spacing.gutter,
         paddingVertical: spacing.md,
         flexDirection: 'row',
         alignItems: 'center',

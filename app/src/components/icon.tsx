@@ -5,13 +5,18 @@ import { useTheme } from '@/theme';
 
 /** One icon set: SF Symbols on iOS, Material Symbols on Android and web (bundled font, offline). */
 const ICONS = {
-  live: { ios: 'video', android: 'videocam' },
+  live: { ios: 'steeringwheel', android: 'search_hands_free' },
   trips: { ios: 'road.lanes', android: 'route' },
   health: { ios: 'cpu', android: 'memory' },
-  settings: { ios: 'gearshape', android: 'settings' },
+  settings: { ios: 'slider.horizontal.3', android: 'tune' },
   wifiOff: { ios: 'wifi.slash', android: 'wifi_off' },
   wifi: { ios: 'wifi', android: 'wifi' },
   play: { ios: 'play.rectangle', android: 'smart_display' },
+  pauseBars: { ios: 'pause', android: 'pause' },
+  resume: { ios: 'play', android: 'play_arrow' },
+  calibrate: { ios: 'viewfinder', android: 'center_focus_weak' },
+  back: { ios: 'chevron.left', android: 'arrow_back' },
+  dismiss: { ios: 'xmark', android: 'close' },
   pause: { ios: 'pause.circle', android: 'pause_circle' },
   gps: { ios: 'location.slash', android: 'location_off' },
   info: { ios: 'info.circle', android: 'info' },

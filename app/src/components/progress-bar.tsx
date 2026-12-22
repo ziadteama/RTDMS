@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { View } from 'react-native';
-import Animated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, ReduceMotion, cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { radius, useTheme } from '@/theme';
 
@@ -14,7 +14,7 @@ export function ProgressBar({ durationMs, running, color, height = 8 }: { durati
   useEffect(() => {
     if (running) {
       p.set(0);
-      p.set(withTiming(1, { duration: durationMs, easing: Easing.linear }));
+      p.set(withTiming(1, { duration: durationMs, easing: Easing.linear, reduceMotion: ReduceMotion.Never }));
     } else cancelAnimation(p);
     return () => cancelAnimation(p);
   }, [running, durationMs, p]);

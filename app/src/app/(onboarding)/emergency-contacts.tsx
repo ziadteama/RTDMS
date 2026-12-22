@@ -1,4 +1,5 @@
 import { Button } from '@/components/button';
+import { Card } from '@/components/panel';
 import { Screen } from '@/components/screen';
 import { useT } from '@/i18n';
 import { ContactsEditor } from '@/screens/contacts';
@@ -10,7 +11,9 @@ export default function EmergencyContacts() {
     <Screen contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between' }}>
       <ContactsEditor />
       {/* Finishing flips the Stack.Protected guard: the tabs replace onboarding. */}
-      <Button title={t('onb.finish')} size="lg" onPress={() => useSettings.getState().set({ onboarded: true })} />
+      <Card>
+        <Button title={t('onb.finish')} size="lg" onPress={() => useSettings.getState().set({ onboarded: true })} />
+      </Card>
     </Screen>
   );
 }

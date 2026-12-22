@@ -3,8 +3,9 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 
 import { Button } from '@/components/button';
-import { Choice, SliderControl, Toggle } from '@/components/controls';
+import { SliderControl, Toggle } from '@/components/controls';
 import { Row, Section } from '@/components/list';
+import { Segmented } from '@/components/segmented';
 import { Text } from '@/components/text';
 import { useT } from '@/i18n';
 import { ALERT_PRESENTATION } from '@/pi/alert';
@@ -44,38 +45,25 @@ export function AlertsSection() {
     <Section title={t('settings.alerts')}>
       <Row label={t('settings.sound')} right={<Toggle label={t('settings.sound')} value={s.sound} onChange={(v) => set({ sound: v })} />} />
       {s.sound ? (
-        <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.xs }}>
-          <Text variant="caption" tone="secondary">{t('settings.volume')}</Text>
+        <View style={{ paddingHorizontal: spacing.gutter, paddingVertical: spacing.sm, gap: spacing.xs }}>
+          <Text>{t('settings.volume')}</Text>
           <SliderControl value={s.volume} min={0.1} max={1} step={0.1} onChange={(v) => set({ volume: v })} />
         </View>
       ) : null}
-      <Row
+      <Segmented<Vibration>
         label={t('settings.vibration')}
-        right={
-          <Choice<Vibration>
-            label={t('settings.vibration')}
-            value={s.vibration}
-            options={(['off', 'light', 'strong'] as const).map((v) => ({ value: v, label: t(`settings.vib.${v}`) }))}
-            onChange={(v) => set({ vibration: v })}
-          />
-        }
+        value={s.vibration}
+        options={(['off', 'light', 'strong'] as const).map((v) => ({ value: v, label: t(`settings.vib.${v}`) }))}
+        onChange={(v) => set({ vibration: v })}
       />
-      <Row
+      <Segmented<Sensitivity>
         label={t('settings.sensitivity')}
+        value={v?.sensitivity ?? null}
+        options={(['low', 'normal', 'high'] as const).map((s) => ({ value: s, label: t(`settings.sens.${s}`) }))}
+        onChange={(s) => updatePi({ sensitivity: s })}
         disabled={!ready}
-        right={
-          v ? (
-            <Choice<Sensitivity>
-              label={t('settings.sensitivity')}
-              value={v.sensitivity}
-              options={(['low', 'normal', 'high'] as const).map((s) => ({ value: s, label: t(`settings.sens.${s}`) }))}
-              onChange={(s) => updatePi({ sensitivity: s })}
-              disabled={!ready}
-            />
-          ) : undefined
-        }
       />
-      <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.xs }}>
+      <View style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing.md, paddingBottom: spacing.md }}>
         <Button
           title={sent ? t('settings.testSent') : t('settings.testAlert')}
           icon="notifications"

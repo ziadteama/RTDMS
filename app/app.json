@@ -7,11 +7,11 @@
     "icon": "./assets/images/icon.png",
     "scheme": "sahi",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#0B0D0F",
+    "backgroundColor": "#080C0B",
     "android": {
       "package": "edu.aast.rtdms.sahi",
       "adaptiveIcon": {
-        "backgroundColor": "#0B0D0F",
+        "backgroundColor": "#080C0B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
@@ -51,9 +51,15 @@
     "plugins": [
       "expo-router",
       [
+        "expo-font",
+        {
+          "fonts": ["./assets/fonts/Outfit-Regular.ttf", "./assets/fonts/Outfit-Bold.ttf"]
+        }
+      ],
+      [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0B0D0F",
+          "backgroundColor": "#080C0B",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 120
         }

@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { Row, Section } from '@/components/list';
+import { Card } from '@/components/panel';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { useT } from '@/i18n';
@@ -63,7 +64,7 @@ function CapturingStage({
                   width: '100%',
                   borderRadius: radius.lg,
                   borderCurve: 'continuous',
-                  backgroundColor: colors.surface,
+                  backgroundColor: colors.surfaceRaised,
                   overflow: 'hidden',
                   justifyContent: 'center',
                   alignItems: 'center',
@@ -163,7 +164,8 @@ export function EyeCalibrationScreen({
     machine.step === 'closed';
 
   return (
-    <Screen contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between' }}>
+    <Screen contentContainerStyle={{ flexGrow: 1 }}>
+      <Card style={{ flexGrow: 1, justifyContent: 'space-between' }}>
       {machine.step === 'intro' ? (
         <IntroStep
           isOnboarding={isOnboarding}
@@ -199,6 +201,7 @@ export function EyeCalibrationScreen({
           onCancel={machine.cancel}
         />
       ) : null}
+      </Card>
     </Screen>
   );
 }

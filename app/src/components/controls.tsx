@@ -1,6 +1,6 @@
 /**
  * Switch and slider from @expo/ui. Each native control needs its own
- * Host; the Host gets the app theme (not the OS one), and a neutral seed color
+ * Host; the Host gets the app theme (not the OS one), and the car's teal as seed color
  * so Material You does not tint them purple.
  */
 import { Host, Slider, Switch } from '@expo/ui';
@@ -15,7 +15,7 @@ import { Text } from './text';
 
 function useHost() {
   const { scheme, colors } = useTheme();
-  return { colorScheme: scheme, seedColor: colors.textSecondary, layoutDirection: 'leftToRight' as const };
+  return { colorScheme: scheme, seedColor: colors.brand, layoutDirection: 'leftToRight' as const };
 }
 
 export function Toggle({ value, onChange, label, disabled }: { value: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {

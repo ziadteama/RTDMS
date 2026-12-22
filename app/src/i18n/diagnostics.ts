@@ -69,7 +69,7 @@ export const diagnostics = {
   'diag.conn.address': 'Unit address',
   'diag.conn.pair': 'Pair via QR code',
   'diag.conn.demo': 'Demo replay mode',
-  'diag.conn.demoFooter': 'Replays a recorded drive inside the app. No unit needed.',
+  'diag.conn.demoFooter': 'Replays a recorded drive inside the app. No unit needed. On Drive, tap "Demo drive" to pick one alert.',
   'diag.conn.fakeCrash': 'Simulate crash',
   'diag.conn.relayUrl': 'Relay service URL',
   'diag.conn.relayKey': 'Relay auth key',

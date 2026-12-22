@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/button';
 import { Row, Section } from '@/components/list';
+import { Card } from '@/components/panel';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import type { IconName } from '@/components/icon';
@@ -64,7 +65,9 @@ export default function Permissions() {
           );
         })}
       </Section>
-      <Button title={t('onb.continue')} size="lg" onPress={() => router.push('/connect')} />
+      <Card>
+        <Button title={t('onb.continue')} size="lg" onPress={() => router.push('/connect')} />
+      </Card>
     </Screen>
   );
 }

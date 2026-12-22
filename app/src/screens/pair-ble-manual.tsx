@@ -40,11 +40,11 @@ export function PairBleManual({
   };
   const input = [
     type.body,
-    { minHeight: touch.min, paddingHorizontal: spacing.lg, borderRadius: radius.md, backgroundColor: colors.surface, color: colors.text, writingDirection: 'ltr' as const, textAlign: 'left' as const },
+    { minHeight: touch.min, paddingHorizontal: spacing.lg, borderRadius: radius.md, backgroundColor: colors.surfaceRaised, color: colors.text, writingDirection: 'ltr' as const, textAlign: 'left' as const },
   ];
   return (
     <View style={{ gap: spacing.md }}>
-      <Text variant="label" tone="secondary">
+      <Text variant="label">
         {t('onb.pair.bleTitle')}
       </Text>
       <TextInput

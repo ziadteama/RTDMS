@@ -79,12 +79,15 @@ flowchart LR
 
 ## Alerts (`services/alerts.ts`, `pi/alert.ts`)
 
-Input: `/alert` `pattern` only. On a rise in severity: haptics (per the vibration setting), a voice
-line in English (`expo-speech`, `en-US`), and a notification if the app is not
-on screen. `repeated` / `continuous` / `max` repeat the voice every 8 / 5 / 4 s while active.
-The state-indicator label comes from the models' categorical states in `/status`
+Input: `/alert` `pattern` only. On a rise in severity: haptics (per the vibration setting), a spoken
+English line (`expo-speech`), and a notification if the app is not on screen. `repeated` / `continuous` / `max` repeat the voice every 8 / 5 / 4 s while active.
+The driver state behind the car's face on Drive comes from the models' categorical states in `/status`
 (`drowsiness.state`, `hybrid.call` / `texting`); its color from the pattern. No model score is
 compared with a threshold anywhere in the app (`grep` for the scores: they are only displayed).
+
+**Demo mode** replays a two-minute drive. Tapping the "Demo drive" chip on Drive holds one state instead
+(`demo/hold.ts`): each pick is sent as a new alert episode, so it always sounds. A held alarm never
+starts an SOS, because that needs the unit's own `emergency` field.
 
 ## Crash detector (`crash/detector.ts`)
 

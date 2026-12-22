@@ -4,6 +4,7 @@ import { TextInput, View } from 'react-native';
 
 import SahiNative from '@modules/sahi-native';
 import { Button } from '@/components/button';
+import { Card } from '@/components/panel';
 import { Text } from '@/components/text';
 import { useT } from '@/i18n';
 import { getBleLink } from '@/pi/ble';
@@ -106,9 +107,9 @@ export function Pair({ onDone }: { onDone: () => void }) {
 
   const camera = process.env.EXPO_OS !== 'web' && permission?.granted;
   return (
-    <View style={{ gap: spacing.lg }}>
+    <Card>
       {camera ? (
-        <View style={{ aspectRatio: 1, borderRadius: radius.lg, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.surface }}>
+        <View style={{ aspectRatio: 1, borderRadius: radius.md, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.surfaceRaised }}>
           <CameraView
             style={{ position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 }}
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
@@ -118,7 +119,7 @@ export function Pair({ onDone }: { onDone: () => void }) {
       ) : null}
       <View style={{ gap: spacing.md }}>
         <PairFind busy={phase.kind === 'busy'} onPick={(u) => void onPickUnit(u)} onError={(label) => setPhase({ kind: 'error', label })} />
-        <Text variant="label" tone="secondary">
+        <Text variant="label">
           {t('onb.pair.manual')}
         </Text>
         <TextInput
@@ -128,14 +129,14 @@ export function Pair({ onDone }: { onDone: () => void }) {
           autoCorrect={false}
           keyboardType="url"
           accessibilityLabel={t('settings.address')}
-          style={[type.body, { minHeight: touch.min, paddingHorizontal: spacing.lg, borderRadius: radius.md, backgroundColor: colors.surface, color: colors.text, writingDirection: 'ltr', textAlign: 'left' }]}
+          style={[type.body, { minHeight: touch.min, paddingHorizontal: spacing.lg, borderRadius: radius.md, backgroundColor: colors.surfaceRaised, color: colors.text, writingDirection: 'ltr', textAlign: 'left' }]}
         />
         {phase.kind === 'busy' || phase.kind === 'error' ? (
           <Text tone="secondary" accessibilityLiveRegion="polite" selectable>
             {phase.label}
           </Text>
         ) : null}
-        <Button title={t('onb.pair.connect')} icon="wifi" size="lg" onPress={onManual} loading={phase.kind === 'busy'} />
+        <Button title={t('onb.pair.connect')} icon="wifi" variant="secondary" size="lg" onPress={onManual} loading={phase.kind === 'busy'} />
         {!camera && process.env.EXPO_OS !== 'web' ? (
           <Button title={t('onb.perm.camera')} icon="camera" variant="secondary" onPress={() => void requestPermission()} />
         ) : null}
@@ -156,6 +157,6 @@ export function Pair({ onDone }: { onDone: () => void }) {
           }}
         />
       </View>
-    </View>
+    </Card>
   );
 }

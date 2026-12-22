@@ -20,7 +20,7 @@ export function Metric({
 }) {
   const { colors } = useTheme();
   return (
-    <View style={{ flex: 1, minWidth: 140, gap: spacing.xxs }} accessible accessibilityLabel={`${label} ${value ?? '—'} ${unit ?? ''} ${note ?? ''}`}>
+    <View style={{ flex: 1, minWidth: 120, gap: spacing.xxs }} accessible accessibilityLabel={`${label} ${value ?? '—'} ${unit ?? ''} ${note ?? ''}`}>
       <Text variant="caption" tone="secondary" numberOfLines={1}>
         {label}
       </Text>

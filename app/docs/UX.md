@@ -20,10 +20,9 @@ Sahi is an Android driver-monitoring companion app for your Sahi unit mounted in
 - **Language Scope**: English only. No Arabic text, no RTL mirroring, no multi-language switcher.
 
 ### Core Visual & Interaction Tenets (DESIGN.md Alignment)
-- **Instrument-Panel Aesthetic**: High contrast, dark-theme first (`#0B0D0F`), designed for arm's length reading on a dashboard mount under direct sunlight or night driving.
-- **Zero Decorative Slop**: No decorative gradients, no ambient glows, no generic card grids, no emoji, no stock icons, no over-rounded pills everywhere, and no centered hero blocks.
-- **Strict Hierarchy**: Layouts use grouped lists (`Section` and `Row` on `surface` with hairline `separator`), structured data metrics (`Metric` with tabular numbers), and high-visibility status indicators.
-- **Token Strictness**: Every wireframe and component uses existing tokens defined in `app/docs/DESIGN.md` and `src/theme/`. Zero new hex codes or arbitrary sizes.
+The look is defined in [DESIGN.md](DESIGN.md) (Headlights, 2026-12-22) and replaces the "instrument
+panel" look. The flow notes below still describe behavior and safety rules; where their wireframes
+or token names (state indicator, status pill, feedback chip) differ from DESIGN.md, DESIGN.md wins.
 
 ---
 
