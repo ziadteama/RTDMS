@@ -18,7 +18,7 @@ anything malformed into `null`, never a guess.
 | POST | `/incident` | 🆕 proposed | ✅ | ✅ | Crash / SOS: keep the ring buffer |
 | GET | `/incidents` | 🆕 proposed | ✅ | ✅ | Trips → Incident clips |
 | GET | `/incidents/<id>/clip.mp4` | 🆕 proposed | ✅ sample clip | bundled clip | Incident player + download |
-| GET | `/incidents/<id>/data.jsonl` | 🆕 **added by the app** | ✅ | ✅ | Incident sensor timeline |
+| GET | `/incidents/<id>/data.jsonl` | 🆕 **added by the app** | ✅ | ✅ | not read since the clip player redesign |
 | GET | `/incidents/<id>/meta.json` | 🆕 proposed | ✅ | — | (not read by the app yet) |
 | POST | `/system/restart`, `/system/shutdown` | 🆕 proposed | ✅ (logged, ignored) | ✅ | Diagnostics → Controls |
 
@@ -175,6 +175,10 @@ The Pi writes `incidents/<id>/clip.avi` at once, then `clip.mp4` (ffmpeg, low pr
 `clip_ready` stays `false` until `clip.mp4` exists.
 
 ## `GET /incidents/<id>/clip.mp4` (proposed)
+
+The app sends `Authorization: Bearer <owner secret>` on the list and the clip, resumes with
+`Range: bytes=<have>-` and `If-Range: <etag>` (pi-link 1.8), and asks port 8081 first.
+`size_bytes` and `expires_at_ms` in the list are read when present.
 
 H.264 MP4 (phones cannot play MJPEG AVI), 25 s: 15 s before + 10 s after `t_crash`. The app
 streams it in `expo-video` and can save it under the app's documents folder.

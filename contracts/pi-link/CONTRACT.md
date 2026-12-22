@@ -15,7 +15,7 @@ Field names match `app/src/pi/types.ts` where a field already existed.
 | Link | Carries | Used |
 |---|---|---|
 | **BLE** (Pi = GATT peripheral, phone = central) | everything in the table below | whole trip |
-| **Wi-Fi** (Pi = access point, no internet, HTTP on port 8080) | `/stream.mjpg`, `/incidents*` clip and data | only while Live / Calibrate is open or a clip downloads |
+| **Wi-Fi** (Pi = access point, no internet, HTTP on port 8080, incidents on 8081) | `/stream.mjpg` (8080), `/incidents*` clip and data (8081) | only while Live / Calibrate is open or a clip downloads |
 
 BLE is the control and safety path. The phone must be able to arm crash detection, receive alerts
 and send `incident` without Wi-Fi ever being up. For a video session the phone simply joins the

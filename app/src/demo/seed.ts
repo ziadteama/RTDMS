@@ -5,7 +5,7 @@
  */
 import { db } from '@/state/db';
 import { EMPTY_SUMMARY, type TripSummary } from '@/trips/model';
-import { safetyScore } from '@/trips/score';
+import { deductionFor, SCORE_VERSION, scoreOf } from '@/trips/score';
 import { rngFor } from './rng';
 
 export function seedDemoHistory(now = Date.now()): void {
@@ -29,6 +29,7 @@ export function seedDemoHistory(now = Date.now()): void {
       longestClosureMs: tired ? 1200 + Math.floor(r() * 1800) : 300 + Math.floor(r() * 500),
       phoneMs: alerts.continuous ? 8000 + Math.floor(r() * 20000) : 0,
       onlineS: minutes * 60,
+      watchedS: minutes * 60,
     };
     const id = db.startTrip(start.getTime(), true);
     const t0 = start.getTime();
@@ -48,6 +49,8 @@ export function seedDemoHistory(now = Date.now()): void {
     add('state', 'phone', alerts.continuous, null);
     add('alert', 'continuous', alerts.continuous, 'phone sustained');
     add('alert', 'max', alerts.max, 'face drowsy');
-    db.saveTrip(id, { summary, score: safetyScore(summary), endedAt: t0 + minutes * 60_000 });
+    const events = db.events(id);
+    const deductions = events.flatMap((e) => deductionFor(e) ?? []);
+    db.saveTrip(id, { summary, scoreVersion: SCORE_VERSION, deductions, score: scoreOf(deductions, events), endedAt: t0 + minutes * 60_000 });
   }
 }

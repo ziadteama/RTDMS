@@ -24,7 +24,8 @@ export type Clip = {
   size: number | null;
   downloaded: number;
   path: string | null;
-  state: 'unit' | 'downloading' | 'paused' | 'downloaded' | 'expired' | 'failed' | 'unknown';
+  /** `pending` = the unit is still preparing the video; `unavailable` = there will never be one. */
+  state: 'unit' | 'pending' | 'unavailable' | 'downloading' | 'paused' | 'downloaded' | 'expired' | 'failed' | 'unknown';
   expiresAt: number | null;
 };
 // Only the opaque contact ID crosses over from SecureStore.

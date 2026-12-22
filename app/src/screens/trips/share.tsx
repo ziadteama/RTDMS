@@ -1,6 +1,6 @@
-import { UnavailablePage } from '@/components/unavailable-page';
-import { t } from '@/i18n';
+/** D9. The consent sheet over the saved clip; `?id=pi:<unit id>`. */
+import Player from './player';
 
 export default function Share() {
-  return <UnavailablePage title={t('trips.page.share')} />;
+  return <Player share />;
 }

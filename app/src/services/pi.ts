@@ -1,6 +1,7 @@
 import { getBleLink } from '@/pi/ble';
 import { LinkedTransport } from '@/pi/linked-transport';
 import { DemoTransport, HttpTransport, type PiTransport } from '@/pi/transport';
+import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 
 let current: PiTransport | null = null;
@@ -15,7 +16,7 @@ export function pi(): PiTransport {
   const k = demo ? 'demo' : `${bleName ? 'ble' : 'http'}:${baseUrl}`;
   if (!current || k !== key) {
     if (current instanceof LinkedTransport) current.dispose();
-    current = demo ? new DemoTransport() : bleName ? new LinkedTransport(baseUrl, getBleLink()) : new HttpTransport(baseUrl);
+    current = demo ? new DemoTransport() : bleName ? new LinkedTransport(baseUrl, getBleLink()) : new HttpTransport(baseUrl, () => useSecure.getState().piToken);
     key = k;
   }
   return current;

@@ -39,6 +39,15 @@ export interface PiTransport {
   frames(incidentId: string): Promise<IncidentFrame[]>;
 }
 
+/**
+ * The unit serves incidents on port 8081 (the camera is on 8080). The mock unit and older runtimes
+ * answer both on the configured address, so that stays the second choice.
+ */
+export function incidentBases(baseUrl: string): string[] {
+  const own = baseUrl.replace(/:8080$/, ':8081');
+  return own === baseUrl ? [baseUrl] : [own, baseUrl];
+}
+
 export class HttpTransport implements PiTransport {
   readonly kind = 'http';
   constructor(readonly baseUrl: string, private readonly getToken: () => string | null = () => null) {}
@@ -51,14 +60,24 @@ export class HttpTransport implements PiTransport {
   }
 
   private async request(method: string, path: string, body: unknown, timeoutMs: number): Promise<unknown> {
-    const res = await fetch(this.baseUrl + path, {
-      method,
-      headers: this.headers(body),
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) throw new PiHttpError(res.status, path);
-    return res.json();
+    // Repeating a crash report is safe: the unit recognises its client_id.
+    const bases = path.startsWith('/incident') ? incidentBases(this.baseUrl) : [this.baseUrl];
+    for (const [i, base] of bases.entries()) {
+      try {
+        const res = await fetch(base + path, {
+          method,
+          headers: this.headers(body),
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!res.ok) throw new PiHttpError(res.status, path);
+        return await res.json();
+      } catch (error) {
+        const elsewhere = !(error instanceof PiHttpError) || error.status === 404;
+        if (i === bases.length - 1 || !elsewhere) throw error;
+      }
+    }
+    throw new Error('no address');
   }
 
   get(path: string, timeoutMs = 1500) {

@@ -1,89 +1,120 @@
+/** D1. Trips list: rolling score, weekly trend, the drives. */
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { FlatList, View } from 'react-native';
+import { memo, useCallback, useMemo } from 'react';
+import { FlatList, Pressable, View } from 'react-native';
 
 import { WeekChart } from '@/components/charts';
-import { Row, Section } from '@/components/list';
-import { Card, HeaderPanel, useInsets } from '@/components/panel';
+import { TitleCard } from '@/components/flow';
+import { Icon } from '@/components/icon';
+import { RoadScene } from '@/components/illustrations';
+import { Card, useInsets } from '@/components/panel';
 import { Text } from '@/components/text';
-import { TripCard } from '@/components/trip-card';
 import { useNow } from '@/hooks/use-now';
-import { useT } from '@/i18n';
-import { parseIncidents } from '@/pi/parse';
-import type { PiIncident } from '@/pi/types';
-import { pi } from '@/services/pi';
+import { t } from '@/i18n';
+import { applyRetention } from '@/services/trips-data';
 import { db, useDbQuery } from '@/state/db';
-import { useLive } from '@/state/live';
-import { spacing, TAB_BAR, useTheme } from '@/theme';
-import type { Trip } from '@/trips/model';
-import { weekSay } from '@/trips/moments';
-import { weeklyTrend } from '@/trips/score';
+import type { StoredTrip } from '@/state/db-api';
+import { radius, spacing, TAB_BAR, touch, useTheme } from '@/theme';
+import { gapsOf, moments, tripSay, weekSay } from '@/trips/moments';
+import { rollingScore, weeklyTrend } from '@/trips/score';
 import { formatDateTime } from '@/utils/format';
 
-import { IncidentRows } from './incident-rows';
+import { alertCount, duration, isAlert, LinkRow, ListCard, ListPage, Summary } from './parts';
 
-function Header({ trips }: { trips: Trip[] }) {
-  const t = useT();
-  const online = useLive((s) => s.connection === 'online');
-  const incidents = useDbQuery(() => db.incidents());
-  const [piClips, setPiClips] = useState<PiIncident[] | null>(null);
-  useFocusEffect(
-    useCallback(() => {
-      if (!online) return;
-      pi()
-        .get('/incidents', 3000)
-        .then((v) => setPiClips(parseIncidents(v)))
-        .catch(() => setPiClips(null));
-    }, [online]),
+export const TripRow = memo(function TripRow({ trip }: { trip: StoredTrip }) {
+  const { colors } = useTheme();
+  const events = useDbQuery(() => db.events(trip.id));
+  const monitoring = useDbQuery(() => db.monitoring(trip.id));
+  const end = trip.endedAt ?? trip.startedAt + trip.summary.onlineS * 1000;
+  const ms = moments(events.filter((e) => !e.disputed), trip.startedAt, end);
+  const say = tripSay(trip, ms, gapsOf(events, monitoring).length > 0);
+  const title = t(say.key, { n: say.n ?? 0 });
+  const meta = [
+    formatDateTime(trip.startedAt),
+    duration(end - trip.startedAt),
+    alertCount(ms.filter(isAlert).length),
+    ...(trip.role === 'passenger' ? [t('trips.passenger')] : []),
+    ...(trip.demo ? [t('trips.demo')] : []),
+  ].join(' · ');
+  const score = trip.role === 'passenger' ? null : trip.score;
+  return (
+    <Pressable
+      onPress={(e) => router.push({ pathname: '/trip/[id]', params: { id: String(trip.id), from: String(Math.round(e?.nativeEvent?.pageY ?? 0)) } })}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${meta}. ${t('trips.score')} ${score ?? t('score.unavailable')}`}
+      style={({ pressed }) => ({
+        flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: touch.large, paddingHorizontal: spacing.gutter, paddingVertical: spacing.md,
+        borderRadius: radius.lg, backgroundColor: pressed ? colors.surfaceRaised : colors.surface,
+      })}
+    >
+      <View style={{ flex: 1, gap: spacing.xs }}>
+        <Text variant="label">{title}</Text>
+        <Text variant="caption" tone="secondary">{meta}</Text>
+      </View>
+      <Text variant="metricSmall">{score ?? t('common.unknown')}</Text>
+      <Icon name="chevron" size={16} color={colors.textTertiary} />
+    </Pressable>
   );
+});
+
+function Header({ trips }: { trips: StoredTrip[] }) {
   const now = useNow(60_000);
-  const trend = weeklyTrend(trips, now);
-  const linked = new Set(incidents.map((i) => i.piId));
-  const piOnly = (piClips ?? []).filter((c) => !linked.has(c.id));
+  const trend = useMemo(() => weeklyTrend(trips, now), [trips, now]);
+  const rolling = rollingScore(trips, now);
+  if (!trips.length) return null;
   return (
     <View style={{ gap: spacing.xs, paddingBottom: spacing.xs }}>
-      <HeaderPanel title={t('tab.trips')} sub={t(weekSay(trend))} face={online ? 'ok' : 'offline'}>
-        <WeekChart weeks={trend} />
-      </HeaderPanel>
-      <IncidentRows incidents={incidents.slice(0, 5)} dated />
-      {piOnly.length ? (
-        <Section title={t('incident.piList')}>
-          {piOnly.map((c) => (
-            <Row
-              key={c.id}
-              icon="play"
-              label={formatDateTime(c.t_crash)}
-              detail={`${c.g_peak.toFixed(1)} g · ${c.duration_s} s`}
-              chevron
-              onPress={() => router.push({ pathname: '/incident/[id]', params: { id: `pi:${c.id}` } })}
-            />
-          ))}
-        </Section>
-      ) : null}
+      <Summary
+        title={t(rolling === null ? 'trips.learning' : weekSay(trend))}
+        detail={t(rolling === null ? 'trips.rollingFew' : 'trips.rolling')}
+        score={rolling}
+      >
+        {trend.some((w) => w.score !== null) ? (
+          <View style={{ gap: spacing.sm }}>
+            <Text variant="label" accessibilityRole="header" style={{ paddingHorizontal: spacing.gutter }}>{t('trips.trend')}</Text>
+            <WeekChart weeks={trend} />
+          </View>
+        ) : null}
+      </Summary>
+      <Text variant="headline" accessibilityRole="header" style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing.sm }}>{t('trips.recent')}</Text>
     </View>
   );
 }
 
 export function Trips() {
-  const t = useT();
-  const { colors } = useTheme();
   const insets = useInsets();
   const trips = useDbQuery(() => db.listTrips());
+  useFocusEffect(useCallback(() => applyRetention(), []));
   return (
-    <FlatList
-      style={{ flex: 1, backgroundColor: colors.background }}
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={{ padding: spacing.xs, paddingBottom: insets.bottom + TAB_BAR.space }}
-      data={trips}
-      keyExtractor={(trip) => String(trip.id)}
-      ListHeaderComponent={<Header trips={trips} />}
-      ItemSeparatorComponent={() => <View style={{ height: spacing.xs }} />}
-      renderItem={({ item }) => <TripCard trip={item} />}
-      ListEmptyComponent={
-        <Card>
-          <Text tone="secondary">{t('trips.empty')}</Text>
-        </Card>
-      }
-    />
+    <ListPage title={t('tab.trips')}>
+      <FlatList
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ flexGrow: 1, padding: spacing.xs, paddingBottom: insets.bottom + TAB_BAR.space }}
+        data={trips}
+        keyExtractor={(trip) => String(trip.id)}
+        ListHeaderComponent={<Header trips={trips} />}
+        ItemSeparatorComponent={() => <View style={{ height: spacing.xs }} />}
+        renderItem={({ item }) => <TripRow trip={item} />}
+        ListEmptyComponent={
+          <TitleCard title={t('trips.emptyTitle')} copy={t('trips.emptyCopy')}>
+            <RoadScene />
+          </TitleCard>
+        }
+        ListFooterComponent={
+          trips.length ? (
+            <View style={{ paddingTop: spacing.xs }}>
+              <ListCard>
+                <LinkRow icon="trips" label={t('trips.coaching')} detail={t('trips.coachingSub')} onPress={() => router.push('/trips/coaching')} />
+                <LinkRow icon="play" label={t('trips.clips')} onPress={() => router.push('/trips/clips')} />
+              </ListCard>
+            </View>
+          ) : (
+            <Card style={{ marginTop: spacing.xs, paddingHorizontal: spacing.md }}>
+              <LinkRow icon="play" label={t('trips.clips')} onPress={() => router.push('/trips/clips')} />
+            </Card>
+          )
+        }
+      />
+    </ListPage>
   );
 }
