@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# sahi-task SAH-<n> [profile]  — make the worktree + branch for a Linear issue, then start Codex in it.
+# Runs outside Codex's sandbox, because the sandbox keeps .git read-only.
+set -euo pipefail
+REPO=/home/teama/projects/RTDMS
+ID=${1:?usage: sahi-task SAH-<n> [cheap|dev|safety]}
+ID=${ID^^}
+ISSUE="$REPO/.codex/issues/$ID.md"
+[ -f "$ISSUE" ] || { echo "No $ISSUE. For a new issue, copy any file in .codex/issues/, edit id/branch/profile and the text, then rerun."; exit 1; }
+field() { sed -n "s/^$1: *//p" "$ISSUE" | head -1; }
+BRANCH=$(field branch); PROFILE=${2:-$(field profile)}
+if [ "$BRANCH" = "-" ] || [ -z "$BRANCH" ]; then echo "$ID is a manual/device task (no branch)."; cat "$ISSUE"; exit 0; fi
+WT="/home/teama/projects/RTDMS-${BRANCH//\//-}"
+git -C "$REPO" fetch -q origin
+if [ ! -d "$WT" ]; then
+  if git -C "$REPO" show-ref -q --verify "refs/heads/$BRANCH"; then git -C "$REPO" worktree add -q "$WT" "$BRANCH"
+  else git -C "$REPO" worktree add -q --no-track -b "$BRANCH" "$WT" origin/main; fi
+fi
+# Until meta/codex-handoff is merged, give the worktree the rules (untracked; never committed from here).
+[ -f "$WT/AGENTS.md" ] || cp "$REPO/AGENTS.md" "$WT/"
+[ -d "$WT/.codex" ] || cp -r "$REPO/.codex" "$WT/"
+echo "$ID" > "$WT/.codex/CURRENT_ISSUE"
+echo "▶ $ID  branch=$BRANCH  worktree=$WT  profile=$PROFILE"
+exec codex -p "$PROFILE" -C "$WT" "Use the \$sahi-task skill for $ID. The issue is in .codex/issues/$ID.md."

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# sahi-land "<summary>"  — run inside a task worktree after you reviewed Codex's work.
+# Shows the diff, commits only the zone's files, pushes, opens a PR. Never touches main.
+set -euo pipefail
+SUMMARY=${1:?usage: sahi-land "<one-line summary>"}
+BRANCH=$(git branch --show-current); ZONE=${BRANCH%%/*}
+[ "$BRANCH" != main ] || { echo "refusing to land on main"; exit 1; }
+ID=$(cat .codex/CURRENT_ISSUE 2>/dev/null || echo "SAH-?")
+case $ZONE in
+  app) PATHS=(app);; pi) PATHS=(pi);; relay) PATHS=(relay);; contracts) PATHS=(contracts);;
+  fusion) PATHS=(fusion);; face) PATHS=(models/face);; physio) PATHS=(models/physiology);;
+  distraction) PATHS=(models/distraction);; docs) PATHS=("Product Docs" Subsystems Home.md README.md CLAUDE.md);;
+  meta) PATHS=(.cursor .github .claude .codex AGENTS.md);; *) echo "unknown zone $ZONE"; exit 1;;
+esac
+git status --short; echo; git diff --stat
+read -rp "Commit these (${PATHS[*]}) as '$ZONE: $SUMMARY' [$ID]? [y/N] " ok; [ "$ok" = y ] || exit 1
+for p in "${PATHS[@]}"; do if [ -e "$p" ]; then git add -- "$p"; fi; done
+git reset -q -- .codex/CURRENT_ISSUE 2>/dev/null || true
+git commit -m "$ZONE: $SUMMARY
+
+Linear: $ID"
+git push -u origin "$BRANCH"
+gh pr create --base main --title "$ZONE: $SUMMARY ($ID)" --body "Linear: $ID
+
+See the Codex report for AC evidence and gate output (paste it below).
+
+🤖 Generated with Codex, reviewed by the owner"
