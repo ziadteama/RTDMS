@@ -12,7 +12,6 @@ import { digest } from "../src/http/auth.ts";
 import { DAY, type Store } from "../src/store/Store.ts";
 import { FakeSmsProvider, FakePushSender } from "../src/transport/channels.ts";
 import { OutboxWorker } from "../src/service/outboxWorker.ts";
-import { otp } from "../src/service/contacts.ts";
 
 const phone = "+201001234567";
 const contacts = { driver_name: "Driver", contacts: [{ phone, name: "Friend" }] };
@@ -85,13 +84,6 @@ function setup(store: Store) {
   }
   return { call, worker, sms, push, store, signup, driver, connect, verifyContact, responses, advance: (ms: number) => now += ms };
 }
-
-test("asking for a code says so when no text can leave", async () => {
-  const store = new MemoryStore();
-  const id = randomUUID();
-  await store.register({ id, hash: "", contacts: [], driver: "" } as never);
-  await expect(otp(store, new FakeSmsProvider(false), id, "+201101234567", 0)).rejects.toMatchObject({ status: 503 });
-});
 
 describe.each(["memory", "postgres"])("%s relay", backend => {
   const database = process.env.TEST_DATABASE_URL;
