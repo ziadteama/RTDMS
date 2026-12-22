@@ -1,5 +1,1 @@
-import { Trips } from '@/screens/trips';
-
-export default function TripsRoute() {
-  return <Trips />;
-}
+export { Trips as default } from '@/screens/trips';

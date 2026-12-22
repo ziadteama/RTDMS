@@ -141,7 +141,7 @@ test.each([[45, 30], [60, 60], [30, 30]])('migrates a v1 countdown of %i to %i o
   mockStore.set('sahi.settings', JSON.stringify({ version: 1, state: { sosCountdownSeconds: old } }));
   await useSettings.persist.rehydrate();
   expect(useSettings.getState().sosCountdownSeconds).toBe(expected);
-  expect(JSON.parse(mockStore.get('sahi.settings')!).version).toBe(3);
+  expect(JSON.parse(mockStore.get('sahi.settings')!).version).toBe(4);
 
   useSettings.getState().set({ sosCountdownSeconds: 45 });
   await useSettings.persist.rehydrate();
@@ -152,9 +152,39 @@ test.each([1, 2])('turns off an automatic call saved by a v%i store', async (ver
   mockStore.set('sahi.settings', JSON.stringify({ version, state: { callTarget: 'ambulance' } }));
   await useSettings.persist.rehydrate();
   expect(useSettings.getState().callTarget).toBe('off');
-  expect(JSON.parse(mockStore.get('sahi.settings')!).version).toBe(3);
+  expect(JSON.parse(mockStore.get('sahi.settings')!).version).toBe(4);
 
   useSettings.getState().set({ sosCountdownSeconds: 45 });
   await useSettings.persist.rehydrate();
   expect(useSettings.getState().sosCountdownSeconds).toBe(45);
+});
+
+test('v3 keeps a completed driver, explicit SOS and privacy choices and seeds all four categories', async () => {
+  const state = { onboarded: true, consentedAt: 123, crashDetection: false, sound: false,
+    vibration: 'off', sosCountdownSeconds: 45, saveTripHeartRate: false, callTarget: 'contact' };
+  mockStore.set('sahi.settings', JSON.stringify({ version: 3, state }));
+  await useSettings.persist.rehydrate();
+  const settings = useSettings.getState();
+  expect(settings).toMatchObject({ ...state, role: 'driver', gentleStartedAt: 123, gentleStart: true,
+    tripRetention: 'untilDeleted', clipRetention: 30, clipLimitMB: 100 });
+  expect(Object.keys(settings.alerts).sort()).toEqual(['distraction', 'drinking', 'drowsiness', 'phone']);
+  for (const category of Object.values(settings.alerts)) {
+    expect(category).toEqual({ enabled: true, sound: false, vibration: false, sensitivity: 'normal' });
+  }
+  const alerts = { ...settings.alerts, drinking: { ...settings.alerts.drinking, enabled: false } };
+  settings.set({ alerts });
+  await useSettings.persist.rehydrate();
+  expect(useSettings.getState().alerts).toEqual(alerts);
+});
+
+test('gentle start begins only when driver setup finishes, and survives rehydration', async () => {
+  const settings = useSettings.getState();
+  settings.reset();
+  settings.set({ role: 'contact', onboarded: true });
+  expect(useSettings.getState().gentleStartedAt).toBeNull();
+  settings.set({ role: 'both' });
+  const started = useSettings.getState().gentleStartedAt;
+  expect(started).toEqual(expect.any(Number));
+  await useSettings.persist.rehydrate();
+  expect(useSettings.getState()).toMatchObject({ role: 'both', gentleStartedAt: started });
 });

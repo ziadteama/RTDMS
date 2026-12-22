@@ -1,5 +1,1 @@
-import { Diagnostics } from '@/screens/diagnostics';
-
-export default function DiagnosticsRoute() {
-  return <Diagnostics />;
-}
+export { Diagnostics as default } from '@/screens/settings/diagnostics';

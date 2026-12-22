@@ -1,5 +1,1 @@
-import { Live } from '@/screens/live';
-
-export default function LiveRoute() {
-  return <Live />;
-}
+export { Live as default } from '@/screens/drive';

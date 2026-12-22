@@ -11,6 +11,7 @@ import { Platform } from 'react-native';
 import SahiNative from '@modules/sahi-native';
 import { armState, gpsLost } from '@/crash/arm-state';
 import { CrashMonitor, synthesizeCrash, unpackMotion, type CrashExtras } from '@/crash/detector';
+import { heldMoment } from '@/demo/hold';
 import { speedAt } from '@/demo/scenario';
 import { t } from '@/i18n';
 import { DemoTransport } from '@/pi/transport';
@@ -151,7 +152,7 @@ export function startMonitor(): () => void {
     timers.push(
       setInterval(() => {
         const transport = pi();
-        const kmh = transport instanceof DemoTransport ? speedAt(transport.now()) : 0;
+        const kmh = transport instanceof DemoTransport && !heldMoment() ? speedAt(transport.now()) : 0;
         motionAt = Date.now();
         recordSpeed(Date.now(), kmh);
         setLive({ speedKmh: kmh, gpsAt: Date.now() });

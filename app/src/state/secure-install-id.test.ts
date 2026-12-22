@@ -51,3 +51,16 @@ describe('Pi token', () => {
     expect(mockStore.has('sahi.pi_token')).toBe(false);
   });
 });
+
+jest.mock('expo-crypto', () => ({ randomUUID: jest.fn(() => jest.requireActual('node:crypto').randomUUID()) }));
+
+test('SAH-21 retains an old identity and calls Expo Crypto only for a new install', () => {
+  const { randomUUID } = jest.requireMock('expo-crypto');
+  randomUUID.mockClear();
+  mockStore.set('sahi.install_id', 'existing-id');
+  expect(getInstallId()).toBe('existing-id');
+  expect(randomUUID).not.toHaveBeenCalled();
+  mockStore.clear();
+  expect(getInstallId()).toBe(getInstallId());
+  expect(randomUUID).toHaveBeenCalledTimes(1);
+});

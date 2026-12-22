@@ -1,12 +1,1 @@
-import { router } from 'expo-router';
-
-import { Screen } from '@/components/screen';
-import { Pair } from '@/screens/pair';
-
-export default function PairRoute() {
-  return (
-    <Screen>
-      <Pair onDone={() => router.back()} />
-    </Screen>
-  );
-}
+export { default } from '@/screens/setup/reconnect';

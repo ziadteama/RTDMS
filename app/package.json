@@ -73,6 +73,10 @@
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/.data/"
-    ]
+    ],
+    "moduleNameMapper": {
+      "^react-native-worklets$": "<rootDir>/node_modules/react-native-worklets/lib/module/mock.js",
+      "^react-native-reanimated$": "<rootDir>/jest/reanimated.js"
+    }
   }
 }

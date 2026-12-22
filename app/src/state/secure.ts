@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
@@ -71,18 +72,11 @@ export const useSecure = create<SecureState>((set) => ({
   },
 }));
 
-function randomUuid(random = Math.random): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const value = Math.floor(random() * 16);
-    return (c === 'x' ? value : (value & 3) | 8).toString(16);
-  });
-}
-
 /** Per-install random UUID v4, created on first run and stored in secure store. */
-export function getInstallId(random = Math.random): string {
+export function getInstallId(): string {
   const existing = read(INSTALL_ID);
   if (existing) return existing;
-  const created = randomUuid(random);
+  const created = randomUUID();
   write(INSTALL_ID, created);
   return created;
 }

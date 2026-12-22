@@ -12,6 +12,7 @@ export type RelayConfig = {
  */
 export function getRelayConfig(): RelayConfig | null {
   const settings = useSettings.getState();
+  if (settings.demo) return null;
   const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, unknown>;
 
   const rawUrl =

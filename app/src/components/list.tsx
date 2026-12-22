@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { Children, Fragment, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type AccessibilityProps } from 'react-native';
 
@@ -16,7 +17,7 @@ export function Section({ title, footer, children }: { title?: string; footer?: 
   return (
     <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', overflow: 'hidden', paddingVertical: spacing.sm }}>
       {title ? (
-        <Text variant="headline" style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing.md, paddingBottom: spacing.xs }} accessibilityRole="header">
+        <Text variant="caption" tone="secondary" style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing.md, paddingBottom: spacing.xs }} accessibilityRole="header">
           {title}
         </Text>
       ) : null}
@@ -69,9 +70,9 @@ export function Row({
   const body = (pressed: boolean) => (
     <View
       style={{
-        minHeight: touch.min + spacing.sm,
+        minHeight: touch.min,
         paddingHorizontal: spacing.gutter,
-        paddingVertical: spacing.md,
+        paddingVertical: spacing.sm,
         flexDirection: 'row',
         alignItems: 'center',
         gap: spacing.md,
@@ -79,9 +80,9 @@ export function Row({
         opacity: disabled ? 0.45 : 1,
       }}
     >
-      {icon ? <Icon name={icon} size={22} color={iconColor ?? (destructive ? colors.alert.continuous : colors.textSecondary)} /> : null}
+      {icon ? <Icon name={icon} size={21} color={iconColor ?? (destructive ? colors.alert.continuous : colors.textSecondary)} /> : null}
       <View style={{ flex: 1, minWidth: '40%', gap: spacing.xxs }}>
-        <Text variant="body" color={labelColor}>
+        <Text variant={detail ? 'label' : 'body'} color={labelColor}>
           {label}
         </Text>
         {detail ? (
@@ -91,12 +92,12 @@ export function Row({
         ) : null}
       </View>
       {value !== undefined ? (
-        <Text variant="body" tone="secondary" color={valueColor} selectable style={{ fontVariant: ['tabular-nums'] }}>
+        <Text variant="body" tone="secondary" color={valueColor} selectable style={{ maxWidth: '48%', fontVariant: ['tabular-nums'] }}>
           {value}
         </Text>
       ) : null}
       {right != null ? <View style={{ flexShrink: 0, maxWidth: '55%' }}>{right}</View> : null}
-      {chevron ? <Icon name="chevron" size={20} color={colors.textTertiary} /> : null}
+      {chevron ? <Icon name="chevron" size={16} color={colors.textTertiary} /> : null}
     </View>
   );
   if (!onPress) return body(false);
@@ -106,9 +107,15 @@ export function Row({
       disabled={disabled}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={label}
+      accessibilityHint={detail}
+      accessibilityValue={value ? { text: value } : undefined}
       accessibilityState={disabled !== undefined ? { disabled, ...accessibilityState } : accessibilityState}
     >
       {({ pressed }) => body(pressed)}
     </Pressable>
   );
+}
+
+export function KeyValue({ label, value }: { label: string; value: string | null }) {
+  return <Row label={label} value={value ?? t('common.unavailable')} />;
 }

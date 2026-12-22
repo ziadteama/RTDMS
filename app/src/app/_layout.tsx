@@ -1,24 +1,52 @@
-import { useEffect } from 'react';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationTheme } from 'expo-router';
+import { useEffect, useSyncExternalStore } from 'react';
+import { DarkTheme, DefaultTheme, usePathname, Stack, ThemeProvider as NavigationTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Text } from '@/components/text';
 import { useT } from '@/i18n';
 import { dx } from '@/i18n/diagnostics';
+import { useDrivingLock } from '@/screens/drive/use-driving-lock';
+import { active, snapshots, watchSos } from '@/services/sos-controller';
+import { destination } from '@/state/navigation';
 import { observeEmergencies } from '@/services/emergency';
 import { useRuntime } from '@/services/runtime';
 import { useSettings } from '@/state/settings';
 import { stackOptions, ThemeProvider, useTheme } from '@/theme';
 import { useAppFonts } from '@/theme/fonts';
 
+function DriverRuntime() {
+  useRuntime();
+  return null;
+}
+
+function subscribeSos(refresh: () => void) {
+  const stop = watchSos(refresh);
+  const sub = AppState.addEventListener('change', refresh);
+  return () => { stop(); sub.remove(); };
+}
+
+function hasEmergency() {
+  try { return snapshots().some(active); }
+  catch { return false; } // observeEmergencies reports unavailable protection.
+}
+
+const hidden = { headerShown: false };
+
 function Navigator() {
   const t = useT();
   const { scheme, colors } = useTheme();
   const onboarded = useSettings((s) => s.onboarded);
+  const role = useSettings(s => s.role);
+  const moving = useDrivingLock();
+  // Local demo countdowns start with a route push. Recheck on navigation as well as native events.
+  usePathname();
+  const emergency = useSyncExternalStore(subscribeSos, hasEmergency, () => false);
+  const home = destination(onboarded, role, emergency, moving);
+  const parked = home === '/live';
+  const setup = home === '/role';
   useEffect(observeEmergencies, []);
-  useRuntime();
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
   return (
     <NavigationTheme
@@ -29,13 +57,45 @@ function Navigator() {
     >
       {/* headers sit on the ink in both themes; screens with a light panel override this */}
       <StatusBar style="light" />
+      {role !== 'contact' && <DriverRuntime />}
       <Stack
         screenOptions={stackOptions(colors)}
       >
-        <Stack.Protected guard={!onboarded}>
+        <Stack.Protected guard={!emergency && home !== '/driving'}>
+          <Stack.Screen name="index" options={hidden} />
+          <Stack.Screen name="contact/invite" options={hidden} />
+          <Stack.Screen name="contact/verify" options={hidden} />
+          <Stack.Screen name="contact/consent" options={hidden} />
+        </Stack.Protected>
+        <Stack.Protected guard={setup || parked}>
+          <Stack.Screen name="keep-running" options={hidden} />
+        </Stack.Protected>
+        <Stack.Protected guard={home === '/contact/inbox' || (parked && role === 'both')}>
+          <Stack.Screen name="contact/inbox" options={hidden} />
+          <Stack.Screen name="contact/request/[id]" options={hidden} />
+          <Stack.Screen name="contact/preferences" options={hidden} />
+        </Stack.Protected>
+        <Stack.Protected guard={setup}>
           <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
         </Stack.Protected>
-        <Stack.Protected guard={onboarded}>
+        <Stack.Protected guard={home === '/driving'}>
+          <Stack.Screen name="driving" options={hidden} />
+        </Stack.Protected>
+        <Stack.Protected guard={parked}>
+          <Stack.Screen name="driving-alert" options={hidden} />
+          <Stack.Screen name="health" options={hidden} />
+          <Stack.Screen name="trips/replay" options={hidden} />
+          <Stack.Screen name="trips/score" options={hidden} />
+          <Stack.Screen name="trips/alert" options={hidden} />
+          <Stack.Screen name="trips/coaching" options={hidden} />
+          <Stack.Screen name="trips/clips" options={hidden} />
+          <Stack.Screen name="trips/share" options={hidden} />
+          <Stack.Screen name="settings/unit" options={{ title: t('settings.unit') }} />
+          <Stack.Screen name="settings/alerts" options={{ title: t('settings.alerts') }} />
+          <Stack.Screen name="settings/emergency" options={{ title: t('settings.emergency') }} />
+          <Stack.Screen name="settings/about" options={{ title: t('settings.about') }} />
+          <Stack.Screen name="settings/update" options={hidden} />
+          <Stack.Screen name="settings/devices" options={hidden} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="trip/[id]" options={{ title: t('trip.title'), headerShown: false, animation: 'fade' }} />
           <Stack.Screen name="incident/[id]" options={{ title: t('incident.title') }} />
@@ -60,11 +120,16 @@ function Navigator() {
               ),
             }}
           />
-          <Stack.Screen
-            name="sos"
-            options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false, headerShown: false }}
-          />
         </Stack.Protected>
+        {/* Never guarded: an active SOS must reach delivery and call for help. */}
+        <Stack.Screen
+          name="sos"
+          options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false, headerShown: false }}
+        />
+        <Stack.Screen name="sos/delivery" options={hidden} />
+        <Stack.Screen name="sos/recovered" options={hidden} />
+        <Stack.Screen name="sos/call" options={hidden} />
+        <Stack.Screen name="sos/all-clear" options={hidden} />
       </Stack>
     </NavigationTheme>
   );

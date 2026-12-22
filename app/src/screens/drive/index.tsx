@@ -2,7 +2,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
-import Animated, { cubicBezier } from 'react-native-reanimated';
+import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useTabBar } from '@/components/app-tabs';
@@ -31,14 +31,14 @@ import { instruction } from './instruction';
 import { useDrivingLock } from './use-driving-lock';
 
 const EMPTY: string[] = [];
-const KMH_TO_MPH = 0.621371;
+
 
 function useDriverState() {
   return useLive((s) => driverState(s.status, s.connection === 'online'));
 }
 
 /** Things the driver must know that are not the state itself. */
-function Notices({ bg, fg }: { bg?: string; fg?: string }) {
+function Notices({ bg, fg, driving }: { bg?: string; fg?: string; driving?: boolean }) {
   const t = useT();
   const [picking, setPicking] = useState(false);
   const pick = useDemoHold((s) => s.pick);
@@ -49,7 +49,7 @@ function Notices({ bg, fg }: { bg?: string; fg?: string }) {
   if (!demo && !unitOnly && !noGps) return null;
   return (
     <View accessibilityRole="alert" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm }}>
-      {demo ? <Chip icon="play" label={pick === 'drive' ? t('live.demo') : t('live.demoHeld', { state: t(`demo.${pick}`) })} bg={bg} fg={fg} onPress={() => setPicking(true)} /> : null}
+      {demo ? <Chip icon="play" label={pick === 'drive' ? t('live.demo') : t('live.demoHeld', { state: t(`demo.${pick}`) })} bg={bg} fg={fg} onPress={driving ? undefined : () => setPicking(true)} /> : null}
       {unitOnly ? <Chip icon="info" label={t('live.unitOnly')} bg={bg} fg={fg} /> : null}
       {noGps ? <Chip icon="gps" label={t('live.noGps')} bg={bg} fg={fg} /> : null}
       {picking ? <DemoPicker onClose={() => setPicking(false)} /> : null}
@@ -59,45 +59,15 @@ function Notices({ bg, fg }: { bg?: string; fg?: string }) {
 
 /* ---------- driving ---------- */
 
-function Tile({ value, unit }: { value: string; unit: string }) {
-  const { colors } = useTheme();
-  return (
-    <View
-      accessible
-      accessibilityLabel={`${value} ${unit}`}
-      style={{ flex: 1, minHeight: 100, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', alignContent: 'center', justifyContent: 'center', columnGap: spacing.sm, backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous' }}
-    >
-      <Text variant="figure">{value}</Text>
-      <Text tone="secondary">{unit}</Text>
-    </View>
-  );
-}
-
-function DriveTiles() {
-  const t = useT();
-  const units = useSettings((s) => s.units);
-  const kmh = useLive((s) => (s.speedKmh === null ? null : Math.round(s.speedKmh)));
-  const startedAt = useDbQuery(() => db.openTrip()?.startedAt ?? null);
-  const now = useNow(5000);
-  if (kmh === null && startedAt === null) return null;
-  return (
-    <View style={{ flexDirection: 'row', gap: spacing.xs }}>
-      {kmh !== null ? <Tile value={String(units === 'mph' ? Math.round(kmh * KMH_TO_MPH) : kmh)} unit={t(units === 'mph' ? 'common.mph' : 'common.kmh')} /> : null}
-      {startedAt !== null ? <Tile value={String(Math.max(0, Math.floor((now - startedAt) / 60_000)))} unit={t('live.minutes')} /> : null}
-    </View>
-  );
-}
-
 /**
  * The one thing a driver reads at a glance. The color is fusion's AlertPattern and the car's face is
  * the Pi's driver state; neither is derived on the phone. An alarm is readable on its first frame:
  * color and words change at once and only the car moves. Calming down fades.
  */
-function DrivePanel() {
+function DrivePanel({ locked }: { locked: boolean }) {
   const t = useT();
   const { scheme, colors } = useTheme();
   const insets = useInsets();
-  const { width } = useWindowDimensions();
   const state = useDriverState();
   const pattern = useLive((s) => s.alert?.pattern ?? null);
   const reasons = useLive(useShallow((s) => s.alert?.reasons ?? EMPTY));
@@ -116,7 +86,7 @@ function DrivePanel() {
     : state === 'attentive' ? t('why.attentive')
     : state === 'noFace' ? t('why.noFace')
     : t('pattern.none');
-  const bigSize = Math.min(60, width * 0.15);
+  const reduced = useReducedMotion();
 
   return (
     <Animated.View
@@ -130,12 +100,12 @@ function DrivePanel() {
         paddingBottom: spacing.xxl,
         gap: spacing.md,
         transitionProperty: 'backgroundColor',
-        transitionDuration: alarm ? 0 : motion.base,
+        transitionDuration: reduced || alarm ? 0 : motion.base,
         transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
       }}
     >
       <PanelStatusBar dark={alarm ? alarm === 'short_beep' || alarm === 'repeated' : scheme === 'light'} />
-      <Notices bg={alarm ? 'rgba(0,0,0,0.12)' : undefined} fg={fill.fg} />
+      <Notices driving={locked} bg={alarm ? 'rgba(0,0,0,0.12)' : undefined} fg={fill.fg} />
       <CarStage face={faceFor(state, pattern)} tyre={alarm ? CAR_INK : undefined} pulse={alarm !== null && ALERT_PRESENTATION[alarm].pulse} style={{ flex: 1 }} />
       <View
         accessible
@@ -144,7 +114,7 @@ function DrivePanel() {
         accessibilityLabel={`${big.replace('\n', ' ')}. ${sub}. ${known ? t(`pattern.${pattern}`) : t('pattern.unknown')}`}
         style={{ gap: spacing.md, alignItems: 'center' }}
       >
-        <Text variant="state" color={fill.fg} align="center" style={{ fontSize: bigSize, lineHeight: bigSize * 1.03 }} numberOfLines={3} adjustsFontSizeToFit>
+        <Text variant="state" color={fill.fg} align="center" numberOfLines={3} adjustsFontSizeToFit>
           {big}
         </Text>
         <Text variant="metricSmall" color={alarm ? fill.fg : fill.fg2} align="center">
@@ -155,13 +125,12 @@ function DrivePanel() {
   );
 }
 
-function Driving({ alarm, bottom }: { alarm: boolean; bottom: number }) {
+function Driving({ bottom, locked }: { bottom: number; locked: boolean }) {
   const t = useT();
   const { colors } = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, padding: spacing.xs, gap: spacing.xs, paddingBottom: bottom + spacing.xs }}>
-      <DrivePanel />
-      {alarm ? null : <DriveTiles />}
+      <DrivePanel locked={locked} />
       <HoldButton shape="wide" label={t('live.sos')} hint={t('live.sosHint')} shortHint={t('live.sosSeconds')} onComplete={() => triggerSos('manual')} />
     </View>
   );
@@ -307,6 +276,6 @@ export function Live() {
     return () => useTabBar.setState({ hidden: false });
   }, [hideTabs, focused]);
 
-  if (!paused && (locked || alarm)) return <Driving alarm={alarm} bottom={hideTabs ? insets.bottom : insets.bottom + TAB_BAR.space} />;
+  if (!paused && (locked || alarm)) return <Driving locked={locked} bottom={hideTabs ? insets.bottom : insets.bottom + TAB_BAR.space} />;
   return <Parked />;
 }

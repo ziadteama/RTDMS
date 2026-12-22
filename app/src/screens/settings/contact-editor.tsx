@@ -1,5 +1,6 @@
+import { Field } from '@/components/field';
 import { useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Row, Section } from '@/components/list';
@@ -10,49 +11,11 @@ import { isValidPhone, normalizeE164 } from '@/services/phone';
 import { syncRelayContacts } from '@/services/relay/contacts';
 import { useSecure, type Contact } from '@/state/secure';
 import { useSettings } from '@/state/settings';
-import { radius, spacing, touch, type, useTheme } from '@/theme';
+import { spacing } from '@/theme';
 
 const MAX = 5;
 
-function ContactField({
-  value,
-  onChange,
-  label,
-  phone,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  label: string;
-  phone?: boolean;
-}) {
-  const { colors } = useTheme();
-  return (
-    <TextInput
-      value={value}
-      onChangeText={onChange}
-      placeholder={label}
-      accessibilityLabel={label}
-      placeholderTextColor={colors.textTertiary}
-      keyboardType={phone ? 'phone-pad' : 'default'}
-      autoComplete={phone ? 'tel' : 'name'}
-      textContentType={phone ? 'telephoneNumber' : 'name'}
-      style={[
-        type.body,
-        {
-          minHeight: touch.min,
-          paddingHorizontal: spacing.lg,
-          borderRadius: radius.md,
-          borderCurve: 'continuous',
-          backgroundColor: colors.surfaceRaised,
-          color: colors.text,
-          textAlign: 'auto',
-        },
-      ]}
-    />
-  );
-}
-
-export function ContactsRelayEditor() {
+export function ContactsEditor() {
   const t = useT();
   const contacts = useSecure((s) => s.contacts);
   const setContacts = useSecure((s) => s.setContacts);
@@ -111,8 +74,8 @@ export function ContactsRelayEditor() {
           <Text variant="headline" accessibilityRole="header" style={{ paddingBottom: spacing.xs }}>
             {t('contacts.add')}
           </Text>
-          <ContactField value={name} onChange={setName} label={t('contacts.name')} />
-          <ContactField value={phone} onChange={setPhone} label={t('contacts.phone')} phone />
+          <Field value={name} onChangeText={setName} autoComplete="name" label={t('contacts.name')} />
+          <Field value={phone} onChangeText={setPhone} label={t('contacts.phone')} keyboardType="phone-pad" autoComplete="tel" />
           {error ? (
             <Text variant="caption" tone="secondary" accessibilityLiveRegion="polite" selectable>
               {error}

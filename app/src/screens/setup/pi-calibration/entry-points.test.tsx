@@ -2,7 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import { parseStatus } from '@/pi/parse';
-import { Diagnostics } from '@/screens/diagnostics';
+import { Diagnostics } from '@/screens/settings/diagnostics';
 import { UnitSection } from '@/screens/settings/unit-section';
 import { INITIAL_LIVE, useLive } from '@/state/live';
 
@@ -10,10 +10,10 @@ jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('expo-sqlite/kv-store', () => ({ Storage: { getItemSync: () => null, setItemSync: jest.fn() } }));
 jest.mock('@/state/secure', () => ({ useSecure: { getState: () => ({ setWifi: jest.fn() }) } }));
-jest.mock('@/screens/diagnostics/connection', () => ({ ConnectionDiag: () => null }));
-jest.mock('@/screens/diagnostics/detection-tuning', () => ({ DetectionTuning: () => null }));
-jest.mock('@/screens/diagnostics/raw-metrics', () => ({ RawMetrics: () => null }));
-jest.mock('@/screens/diagnostics/unit-health', () => ({ UnitHealth: () => null }));
+jest.mock('@/screens/settings/diagnostics/connection', () => ({ ConnectionDiag: () => null }));
+jest.mock('@/screens/settings/diagnostics/detection-tuning', () => ({ DetectionTuning: () => null }));
+jest.mock('@/screens/settings/diagnostics/raw-metrics', () => ({ RawMetrics: () => null }));
+jest.mock('@/screens/settings/diagnostics/unit-health', () => ({ UnitHealth: () => null }));
 
 beforeEach(() => {
   jest.clearAllMocks();

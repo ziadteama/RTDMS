@@ -39,8 +39,8 @@ export function useRuntime(): void {
   }, [demo]);
 
   useEffect(() => {
-    if (onboarded) return startIncidentDelivery();
-  }, [onboarded]);
+    if (onboarded && !demo) return startIncidentDelivery();
+  }, [onboarded, demo]);
 
   useEffect(() => {
     return startCalibrationSync();

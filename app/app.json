@@ -11,6 +11,7 @@
     "android": {
       "package": "edu.aast.rtdms.sahi",
       "adaptiveIcon": {
+        "backgroundImage": "./assets/images/android-icon-background.png",
         "backgroundColor": "#080C0B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"

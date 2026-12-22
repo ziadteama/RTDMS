@@ -20,7 +20,7 @@ import { weekSay } from '@/trips/moments';
 import { weeklyTrend } from '@/trips/score';
 import { formatDateTime } from '@/utils/format';
 
-import { IncidentRows } from '../incident-rows';
+import { IncidentRows } from './incident-rows';
 
 function Header({ trips }: { trips: Trip[] }) {
   const t = useT();
