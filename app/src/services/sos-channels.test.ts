@@ -65,6 +65,25 @@ describe('startSosChannels', () => {
     };
   }
 
+  it('sends the unresponsive kind to the relay', () => {
+    const sendSos = jest.fn(async () => null);
+    const handle = startSosChannels(
+      {
+        incidentId: 7, clientId: 'client-7', kind: 'unresponsive', at: 1000,
+        lat: 30, lon: 31, contacts, onProgress: jest.fn(),
+      },
+      {
+        relayClient: {
+          sendSos, register: async () => null, sosStatus: async () => null,
+          unregister: async () => null, health: async () => null,
+        },
+        sendSms: async () => 0,
+      },
+    );
+    handle.stop();
+    expect(sendSos).toHaveBeenCalledWith(expect.objectContaining({ kind: 'unresponsive' }));
+  });
+
   it('runs relay and SMS in parallel; relay failure does not block SMS', async () => {
     let smsSent = false;
     let relayAttempted = false;

@@ -12,9 +12,7 @@ import { useT, type StringKey } from '@/i18n';
 import { announceCountdown, cancelSos, runEmergency } from '@/services/emergency';
 import type { ChannelStatus } from '@/services/relay/types';
 import type { ContactChannelState } from '@/services/sos-channels';
-import { isWatchAckFresh } from '@/services/watch-ack-cancel';
 import { db } from '@/state/db';
-import { useLive } from '@/state/live';
 import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 import { spacing, useTheme } from '@/theme';
@@ -89,23 +87,12 @@ export default function Sos() {
     return () => clearTimeout(timer);
   }, [left, phase.kind]);
 
+  // ADR-020: Only the phone button can cancel until watch ACKs authenticate and identify one incident.
   const ok = () => {
     cancelSos(id);
     setPhase({ kind: 'cancelled' });
     router.back();
   };
-
-  const onWatchAck = useEffectEvent(() => {
-    if (phase.kind === 'countdown') ok();
-  });
-
-  useEffect(() => {
-    const unsub = useLive.subscribe((s) => {
-      if (isWatchAckFresh(s.physio?.ack_age_s)) onWatchAck();
-    });
-    if (isWatchAckFresh(useLive.getState().physio?.ack_age_s)) onWatchAck();
-    return unsub;
-  }, []);
 
   const bg = phase.kind === 'countdown' ? colors.alert.max : colors.background;
   const fg = phase.kind === 'countdown' ? colors.onAlert.max : colors.text;

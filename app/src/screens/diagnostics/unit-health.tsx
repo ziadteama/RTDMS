@@ -90,6 +90,7 @@ export function UnitHealth() {
     <>
       {state.kind === 'unsupported' ? <Banner icon="info" tone="warning" title={dx('diag.health.unavailable')} /> : null}
       <Section title={dx('diag.health.system')}>
+        <Row label={dx('diag.health.contract')} value={h ? String(h.contract) : '—'} />
         <Row label={dx('diag.health.cpu')} value={h ? `${Math.round(h.cpu_pct)} %` : '—'} />
         <Row label={dx('diag.health.temp')} value={(h?.temp_c ?? temp) !== null ? `${(h?.temp_c ?? temp)!.toFixed(1)} °C` : '—'} />
         <Row

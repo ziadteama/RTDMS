@@ -4,20 +4,14 @@ Part of [Sahi UX redesign](../UX.md).
 
 ### Flow 5: Emergency SOS & Two-Stage Escalation
 
-#### Countdown Length Decision Rationale
-- **Benchmarking**:
-  - *Pixel Watch / Apple Watch*: 60-second countdown before automated dispatch.
-  - *Current Sahi Implementation*: 30 seconds (`COUNTDOWN_S.crash = 30`).
-  - *Egyptian Emergency Services Context*: Egyptian ambulance authority (123) reports ~90% of incoming automated or panic calls are false alarms or unverified. Auto-dispatching emergency vehicles after minor road bumps or dropped phones creates massive institutional strain and risks driver legal liability.
-- **Trade-off Analysis**:
-  - *30 seconds*: Dangerously short. A driver dazed by an airbag deployment or struggling with a detached phone mount cannot locate and tap "I'm OK" within 30 seconds, causing premature dispatches.
-  - *60 seconds*: Excessive delay for true severe impacts where drivers are unconscious and experiencing arterial bleeding or airway compromise.
-- **RECORDED DECISION**:
-  - **Default Countdown**: **45 seconds**.
+#### Countdown decision (2026-12-21)
+
+The product owner selected **30 seconds** as the default crash countdown. Manual SOS stays at 10 seconds. Only the phone can cancel the countdown (ADR-020).
+
   - **User Configuration**: User-configurable in `Settings -> Emergency` with choices: **30 s / 45 s / 60 s**.
-  - **Acoustic & Haptic Warning from Second 0**: From the instant of crash detection ($t = 0$), the phone rings an assertive alarm tone, speaks aloud via TTS (*"Crash detected. Sending help in 45 seconds. Tap I'm OK to cancel."*), and initiates haptic pulses (Medium impacts 45–11s, Heavy continuous impacts last 10s).
+  - **Acoustic & Haptic Warning from Second 0**: From the instant of crash detection ($t = 0$), the phone rings an assertive alarm tone, speaks aloud via TTS (*"Crash detected. Sending help in 30 seconds. Tap I'm OK to cancel."*), and initiates haptic pulses (Medium impacts 30–11s, Heavy continuous impacts last 10s).
   - **Two-Stage Architecture**:
-    - **Stage 1 (45 s)**: Contacts-first. Upon countdown expiration, parallel dispatch begins:
+    - **Stage 1 (30 s)**: Contacts-first. Upon countdown expiration, parallel dispatch begins:
       - **WhatsApp Relay**: Automated notification via Sahi WhatsApp service with map link.
       - **Link-Free SMS**: Link-free SMS containing 5-decimal coordinates (`Location (paste in Maps): {lat},{lon}`) and timestamp dispatched to registered emergency contacts (ASCII-only GSM-7 to bypass carrier spam filters).
     - **Stage 2 (15 s Staging Window)**: "Calling 123 in 15 s" screen. Auto-dialing proceeds **only if the phone remained completely motionless** (confirming driver incapacity). If physical movement or screen touch is detected, auto-dialing pauses and converts to an explicit "Tap to Call" prompt.
@@ -35,7 +29,7 @@ Part of [Sahi UX redesign](../UX.md).
 |                                    |
 |          Sending help in           | type: headline (20/26 600)
 |                                    |
-|                 45                 | type: countdown (120/132 800)
+|                 30                 | type: countdown (120/132 800)
 |                                    | tabular numbers
 | [================================] | ProgressBar: height 10dp
 |                                    | onAlert.max (#FFFFFF)
@@ -109,7 +103,7 @@ Part of [Sahi UX redesign](../UX.md).
   - Stage 1 `"I'm OK"` button uses `touch.huge` (**96dp minHeight**). It covers the full primary reachable area of the screen.
   - Stage 2 `"Cancel Call"` button uses `touch.large` (**64dp minHeight**).
   - All secondary chips and buttons maintain $\ge 48\text{dp}$.
-- **TalkBack**: Assertive live region for countdown: updates announced at $45\text{s}$, $30\text{s}$, $15\text{s}$, and every second below $10\text{s}$.
+- **TalkBack**: Assertive live region for countdown: updates announced at $30\text{s}$, $15\text{s}$, and every second below $10\text{s}$.
 - **Reduce Motion**: The progress bar updates tick-by-tick (1s discrete steps) instead of continuous linear width interpolation. Haptics remain active as they convey vital status to a disoriented driver.
 
 #### i18n Keys (en.ts additions)
@@ -126,8 +120,8 @@ Part of [Sahi UX redesign](../UX.md).
 'sos.stage2.cancelCall': 'Cancel call ({number})',
 'sos.stage2.callNow': 'Call now',
 'sos.settings.duration': 'SOS countdown length',
-'sos.settings.duration30': '30 seconds',
-'sos.settings.duration45': '45 seconds (Recommended)',
+'sos.settings.duration30': '30 seconds (Recommended)',
+'sos.settings.duration45': '45 seconds',
 'sos.settings.duration60': '60 seconds',
 'sos.settings.number': 'Emergency dispatch number',
 'sos.settings.consentAutoCall': 'Allow automatic emergency calling after crash',

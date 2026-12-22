@@ -65,7 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   crashDetection: true,
   callTarget: 'ambulance',
   emergencyNumber: '123',
-  sosCountdownSeconds: 45,
+  sosCountdownSeconds: 30,
   relayUrl: undefined,
   relayKey: undefined,
   driverName: 'Driver',
@@ -81,7 +81,7 @@ type SettingsStore = Settings & {
 };
 
 export const useSettings = create<SettingsStore>()(
-  persist(
+  persist<SettingsStore, [], [], Partial<Settings>>(
     (set) => ({
       ...DEFAULT_SETTINGS,
       set: (patch) => {
@@ -92,7 +92,15 @@ export const useSettings = create<SettingsStore>()(
       reset: () => set(DEFAULT_SETTINGS),
     }),
     {
-      name: 'sahi.settings', version: 1, storage: createJSONStorage(() => kv),
+      name: 'sahi.settings', version: 2, storage: createJSONStorage(() => kv),
+      migrate: (persisted, version) => {
+        const settings = persisted as Partial<Settings>;
+        // Older stores did not distinguish an explicit 45 from the default.
+        if (version < 2 && settings?.sosCountdownSeconds === 45) {
+          return { ...settings, sosCountdownSeconds: 30 };
+        }
+        return settings;
+      },
       // Load only current settings, ignoring obsolete persisted fields.
       merge: (persisted, current) => ({
         ...current,

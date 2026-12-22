@@ -136,6 +136,8 @@ const MODEL_STATES: readonly ModelState[] = ['running', 'off', 'error'];
 
 export function parseHealth(v: unknown): PiHealth | null {
   if (!isObj(v)) return null;
+  const contract = num(v.contract);
+  if (contract === null || !Number.isInteger(contract)) return null;
   const cpu = num(v.cpu_pct);
   if (cpu === null) return null;
   const models: Record<string, ModelState> = {};
@@ -146,6 +148,7 @@ export function parseHealth(v: unknown): PiHealth | null {
       ['watch_offset_spread_ms', 'late_packets', 'shadow_agree', 'shadow_disagree', 'shadow_only']
         .filter((key) => key in (v.physio_diag as Obj)).map((key) => [key, num((v.physio_diag as Obj)[key])]),
     ) } : {}),
+    contract,
     cpu_pct: cpu,
     temp_c: num(v.temp_c),
     throttled: num(v.throttled) ?? 0,

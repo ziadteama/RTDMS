@@ -97,6 +97,7 @@ export type ModelState = 'running' | 'off' | 'error';
 
 /** GET /health (proposed). `throttled` is the raw `vcgencmd get_throttled` bitmask. */
 export type PiHealth = {
+  contract: number;
   physio_diag?: Partial<Record<'watch_offset_spread_ms' | 'late_packets' | 'shadow_agree' | 'shadow_disagree' | 'shadow_only', number | null>>;
   cpu_pct: number;
   temp_c: number | null;

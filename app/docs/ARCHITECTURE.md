@@ -61,7 +61,7 @@ flowchart LR
   LIVE --> UI[screens<br/>narrow selectors]
   LIVE --> ALERT[alert engine<br/>notify · voice · haptics]
   LIVE --> TRIPS[trip recorder] --> DB[(SQLite)]
-  SOS -->|45 s (configurable), no "I'm OK"| SMS[SMS to contacts<br/>then call emergency number]
+  SOS -->|30 s (configurable), no "I'm OK"| SMS[SMS to contacts<br/>then call emergency number]
 ```
 
 ## The polling loop (`services/poller.ts`)
@@ -114,7 +114,7 @@ Pure-core queue with injected sender and clock:
 
 ## Emergency SOS & dispatch (`services/emergency.ts`, `services/sos-channels.ts`, `app/sos.tsx`)
 
-- Configurable countdown: `sosCountdownSeconds` setting (30 | 45 | 60 s, default 45 s per Flow 5; manual SOS uses 10 s).
+- Configurable countdown: `sosCountdownSeconds` setting (30 | 45 | 60 s, default 30 s per Flow 5; manual SOS uses 10 s).
 - Configurable number: `emergencyNumber` setting (default '123', presets '123' | '112' | custom 3–15 digits).
 - Two-stage flow: on expiry/send, dispatches parallel channels without blocking:
   - **WhatsApp relay**: `POST /v1/sos` (idempotent `client_id` UUID) via the dedicated relay service, authenticated by Bearer API key and `X-Install-Id` UUID v4 (persisted in Keystore). Polled via `GET /v1/sos/{client_id}` every 5 s up to 3 min for delivery receipts (`queued`, `sent`, `delivered`, `read`, `failed`, `opted_out`).
