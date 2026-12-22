@@ -77,6 +77,17 @@ def test_alert_ends_after_the_phone_is_put_down():
     assert on[0] and on.index(False) / FPS < 4
 
 
+def test_checks_half_as_often_until_a_phone_is_in_sight():
+    h = HeldPhone(Det(0.0))
+    play(h, 8)
+    assert h.detector.runs == pytest.approx(8 / 0.8, abs=1)
+    h.detector.conf, h.detector.runs = 0.8, 0
+    on = play(h, 8, start=8)
+    # the skipped checks count as "no phone": still about 3 s of the last 5
+    assert 2.6 <= on.index(True) / FPS <= 4.0
+    assert h.detector.runs == pytest.approx(8 / 0.4, abs=2)
+
+
 def test_no_face_is_false_and_a_long_gap_starts_over():
     h = HeldPhone(Det())
     play(h, 6)

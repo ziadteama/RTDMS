@@ -93,6 +93,7 @@ class HeldLive:
         self.pose_dt = POSE_DT  # stream.py raises it when the Pi is hot
         self.last_pose = -1e9
         self.last_mesh = None
+        self.mouth, self.fh = None, None  # of the last pose sample, for the eating check
         self.hand = None  # (center, side) of the mouth-hand square, for drawing
         self.near = False
         self.window: deque = deque(maxlen=WIN)  # has_object per sample
@@ -133,6 +134,7 @@ class HeldLive:
         person = driver_person(self.pose.detect(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)), face_c)
         self.kp = person.kpts if person is not None else None
         mouth, fh = self._mouth(t, lm, self.kp)
+        self.mouth, self.fh = mouth, fh
         near, self.hand = False, None
         if mouth is not None and self.kp is not None and fh and fh > 1:
             d, crop = grip_crop(self.kp, mouth, fh)

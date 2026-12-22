@@ -81,7 +81,8 @@ other checks, so `--no-detect` stays on. It alerts when a phone scores at least 
 
 - **Why 0.4 s:** half the work of 0.2 s for one event fewer. One false start more or less is too few to rank the rows.
 - **Wrist rule:** a phone more than 1.5 box lengths from both visible wrists does not count. A hidden wrist never rejects it. It dropped 1.4 % of the detections and changed no event. SynDD has no phone lying on a seat or mount, so its benefit is unproven.
-- **Cost:** 61 ms per run was measured on the Pi earlier, alone. That is about 15 % of the camera loop's time. The 15 fps floor still has to be checked on the Pi.
+- **Idle rate:** while no phone is in sight the detector runs every 0.8 s, and the checks it skips count as "no phone". Same replay: 42 of 54, 2 false starts, median delay 3.2 s, 45 % fewer runs.
+- **Cost:** 61 ms per run was measured on the Pi earlier, alone, with the square input. It no longer holds up the camera loop, see [[Pi Runtime#All models together (22 Dec)]]. The 15 fps floor still has to be checked on the Pi.
 - **Known limit:** for the first seconds after start-up or a lost face the window is only half full, so about 2.5 s of phone is enough.
 
 ### Drinking check (`--held`, 22 Dec 2026)
@@ -106,13 +107,33 @@ somewhat worse results on new drivers.
 | IR-4 ≥ 0.7, wide crop | 12 / 20 | 0 / 20 | 3.7 |
 | **Now: IR-4 ≥ 0.7, both crops** | **19 / 20** | 0 / 20 | **4.6** |
 
-- **Eating is no longer detected.** The old check caught 7 of 20 at 82 false alarms per hour, which
+- **This check no longer detects eating** (see the bite model below). The old check caught 7 of 20 at 82 false alarms per hour, which
   is not usable. The fusion flag is still called `eating_drinking`.
 - **All 5 remaining false alarms came from one driver.** With so few clips, treat 4.6 as a rough figure.
 - **Both crops stay** because on the product camera the bottle fell outside the training crop (23 Nov).
 - **When the Pi is hot** the hand is checked less often ([[Pi Runtime]]), so 2 hits are enough instead of 3:
   19 / 20 at 5.5 false alarms/h when warm, 15 / 20 at 3.7 when hot.
 - **Cost:** one extra small classifier run, and only while a hand is at the mouth.
+
+## Eating: bite model, information only (22 Dec 2026)
+
+> [!warning] Off by default, never an alert, not yet run on the Pi or on the project's camera
+
+`scripts/stream.py --held --eating` adds an `eating` entry to `/status`: `on` for 20 s after a bite, `meal`
+after two bites within 60 s. Each time a hand is at the mouth, a small model judges the last 4 s of hand and
+face movement plus 16 small pictures. A phone or drinking alert switches it off.
+
+| Test (drivers kept sealed until the model was frozen) | Caught | False alarms/h | F1 |
+|---|---|---|---|
+| SynDD, 14 drivers, 3.6 h | 25 / 28 (89 %) | 1.7 | 0.85 |
+| Drive&Act infrared, 3 drivers, 2.0 h | 15 / 18 (83 %) | 4.0 | 0.73 |
+
+- **Why it works now:** a SynDD eating clip is usually one bite, then chewing with both hands on the wheel.
+  Earlier models learned the whole clip. This one judges only the bite.
+- **It can only see bites.** Chewing alone, or a hand hidden from the camera, is missed.
+- **It runs on its own thread**, so the camera loop does not wait. The Pi cost is still to be measured.
+- Model card: `models/distraction/models/README.md`. How it was made: [[Eating Model Plan 2026-12]] and
+  [[Eating Model Log]].
 
 ## Release detector: what it detects (default `simple` mode)
 
@@ -144,7 +165,7 @@ Thresholds (tuned on 10 validation drivers): phone 0.40, drink 0.45, food 0.40.
 | 3MDAD, 50 unseen drivers | 80 % | 92 % | 96 % right hand / 16 % left | 68–80 % | 8 % of normal clips |
 | DAD, 3 unseen drivers, real IR | 4 / 5 calls | | 5 / 6 | 2 / 2 | **69 / h** |
 
-Eating: 0 % everywhere — unsupported. False alarms depend strongly on camera position.
+Eating with these box rules: 0 % everywhere (see the bite model above). False alarms depend strongly on camera position.
 Speed (laptop CPU, NCNN, 4 threads): FP32 28.3 ms, INT8 22.6 ms per frame.
 
 ## Status
@@ -156,7 +177,7 @@ Speed (laptop CPU, NCNN, 4 threads): FP32 28.3 ms, INT8 22.6 ms per frame.
 | v2 action classifier + phone checks, live on the Pi with face mesh | **Done** (2026-11) |
 | Pi 5 bench with every model running (incl. drinking detector) | Open |
 | In-car volunteer recording | Open (`docs/IN_CAR_TEST_PROTOCOL.md`) |
-| Eating | Unsupported |
+| Eating (bite model) | Information only, off by default; Pi and own-camera test open |
 
 ## Camera failure behaviour (2026-11-22)
 

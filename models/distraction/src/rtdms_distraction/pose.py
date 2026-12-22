@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from .config import PoseConfig, resolve_path
-from .detector import letterbox
+from .detector import input_size, letterbox
 from .types import Box
 
 L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST = 5, 6, 7, 8, 9, 10
@@ -62,6 +62,7 @@ class PoseEstimator:
         if not param.is_file():
             raise FileNotFoundError(f"{param} missing: scripts/export_ncnn.py --weights "
                                     "models/yolo26n-pose.pt --name yolo26n_pose_320 --imgsz 320")
+        self._size = input_size(d, cfg.imgsz)
         self._ncnn = ncnn
         self._net = ncnn.Net()
         self._net.opt.use_vulkan_compute = False
@@ -81,7 +82,7 @@ class PoseEstimator:
 
     def detect(self, view_bgr: np.ndarray) -> list[Person]:
         """view: driver view, BGR (or gray x3)."""
-        lb, r, px, py = letterbox(view_bgr, self.cfg.imgsz)
+        lb, r, px, py = letterbox(view_bgr, self._size)
         people = []
         for (x1, y1, x2, y2), s, k in decode_pose(self._infer(lb), self.cfg.conf, 0.5):
             # clipped to the view like Ultralytics (off-image joints otherwise differ, e.g.

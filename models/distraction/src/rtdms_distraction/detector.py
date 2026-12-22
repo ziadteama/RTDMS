@@ -25,17 +25,19 @@ from .types import Box, Detection
 PAD_VALUE = 114
 
 
-def letterbox(img: np.ndarray, size: int) -> tuple[np.ndarray, float, float, float]:
-    """Resize keeping aspect, pad to size x size (centred, like Ultralytics export).
-    Returns (image, scale, pad_x, pad_y)."""
+def letterbox(img: np.ndarray, size: int | tuple[int, int]
+              ) -> tuple[np.ndarray, float, float, float]:
+    """Resize keeping aspect, pad to size x size or (width, height) (centred, like Ultralytics
+    export). Returns (image, scale, pad_x, pad_y)."""
     h, w = img.shape[:2]
-    r = min(size / w, size / h)
+    sw, sh = (size, size) if isinstance(size, int) else size
+    r = min(sw / w, sh / h)
     nw, nh = round(w * r), round(h * r)
     resized = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR) if (nw, nh) != (w, h) \
         else img
-    px, py = (size - nw) / 2, (size - nh) / 2
+    px, py = (sw - nw) / 2, (sh - nh) / 2
     top, left = round(py - 0.1), round(px - 0.1)
-    out = cv2.copyMakeBorder(resized, top, size - nh - top, left, size - nw - left,
+    out = cv2.copyMakeBorder(resized, top, sh - nh - top, left, sw - nw - left,
                              cv2.BORDER_CONSTANT, value=(PAD_VALUE,) * 3)
     return out, r, left, top
 
@@ -91,6 +93,19 @@ def load_metadata(weights: Path) -> dict:
     return yaml.safe_load(m.read_text(encoding="utf8")) if m.is_file() else {}
 
 
+def wide_weights(weights: str | Path, view_w: int, view_h: int) -> str:
+    """The 4:3 variant of an export (scripts/ncnn_wide.py: same weights, no padding, 20-25 % less
+    work) when the view is 4:3 and the variant exists; else the export itself."""
+    wide = resolve_path(weights) / "wide"
+    return str(wide if view_w * 3 == view_h * 4 and wide.is_dir() else weights)
+
+
+def input_size(weights: Path, default: int) -> int | tuple[int, int]:
+    """Letterbox size: (width, height) of a 4:3 export, else the configured square."""
+    h, w = load_metadata(weights).get("imgsz") or (default, default)
+    return default if h == w else (w, h)
+
+
 def load_class_names(weights: Path) -> list[str]:
     """Class names shipped with an export: Ultralytics metadata.yaml, or <stem>.names.json."""
     candidates = [weights / "metadata.yaml"] if weights.is_dir() else [
@@ -117,6 +132,7 @@ class Detector:
         # export_ncnn.py --head one2one tags the export; such a model must NOT get NMS.
         meta = load_metadata(self.weights) if self.weights.exists() else {}
         self.head = meta.get("rtdms_head", "one2many")
+        self.wide = input_size(self.weights, 0) if self.weights.exists() else 0  # 0 = square
 
     def _set_names(self, names: list[str]) -> None:
         self.names = names
@@ -137,7 +153,7 @@ class Detector:
     def detect(self, view: np.ndarray) -> list[Detection]:
         """view: (H, W, 3) uint8 in OpenCV BGR order, as Ultralytics expects for numpy input.
         The pipeline feeds grayscale x3, where channel order does not matter."""
-        lb, r, px, py = letterbox(view, self.cfg.imgsz)
+        lb, r, px, py = letterbox(view, self.wide or self.cfg.imgsz)
         raw = decode_output(self._infer(lb), len(self.names), self._min_conf, self.cfg.nms_iou,
                             nms=self.head != "one2one")
         return self._finish(raw, r, px, py, view.shape[1], view.shape[0])

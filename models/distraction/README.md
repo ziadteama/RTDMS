@@ -18,7 +18,9 @@ results, checksums), so a fresh clone runs straight away.
 **Where things stand (2026-10-19):** on 10 unseen SynDD drivers, 80–100 % of phone calls and 90 % of
 drinks raise an alert, with 0 phone false alarms per hour. On cameras it never saw, phones are still
 found, but false alarms depend on where the camera sits (up to 69 per hour on a close-up camera that
-sees the steering wheel large). Eating is not supported. Full story:
+sees the steering wheel large). This detector does not find eating;
+a separate bite model does, as information only (`scripts/stream.py --held --eating`, off by default,
+[model card](models/README.md#eating-v1-bite-model)). Full story:
 [docs/OVERNIGHT_REPORT.md](docs/OVERNIGHT_REPORT.md).
 
 ```

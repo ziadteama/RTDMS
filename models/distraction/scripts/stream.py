@@ -12,6 +12,8 @@
         # + drinking: hand at the mouth + cup (held_live.py). The phone path is unchanged.
     python scripts/stream.py --drowsiness --hybrid --held --held-phone --no-detect --mesh
         # + a phone held in the hand for about 3 s of the last 5 (held_phone.py)
+    python scripts/stream.py --drowsiness --hybrid --held --eating --no-detect --mesh
+        # + eating, information only, never an alert (rtdms_distraction/eating_live.py)
 
 Open http://<pi address>:8080 on any computer on the same network: the camera view with the
 detector's boxes and the alert state, plus /status (JSON: fps, per-stage ms, CPU temperature,
@@ -34,6 +36,8 @@ import json  # noqa: E402
 import sys  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+from dataclasses import replace  # noqa: E402
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -52,6 +56,7 @@ from rtdms_distraction.config import (  # noqa: E402
     load_rules_config,
     resolve_path,
 )
+from rtdms_distraction.detector import make_detector, wide_weights  # noqa: E402
 from rtdms_distraction.eventlog import EventLog  # noqa: E402
 from rtdms_distraction.pipeline import DistractionPipeline  # noqa: E402
 from rtdms_distraction.thermal import LoadGovernor, Pacer  # noqa: E402
@@ -81,6 +86,8 @@ const g=s.held;if(g){h+=`<tr><td>DRINKING</td>`+
 `<tr><td>hand at mouth</td><td>${g.near?'yes':'no'}</td></tr>`;}
 const p=s.held_phone;if(p){h+=`<tr><td>PHONE IN HAND</td>`+
 `<td class="${p.on?'alert':''}">${p.on?'ALERT':'none'} ${p.p ?? ''}</td></tr>`;}
+const e=s.eating;if(e){h+=`<tr><td>EATING (info)</td>`+
+`<td class="${e.on?'warning':''}">${e.meal?'MEAL':e.on?'YES':'none'} ${e.p ?? ''}</td></tr>`;}
 const d=s.drowsiness;if(d){const c=d.state==='drowsy'?'alert':(d.state==='warning'?'warning':'');
 h+=`<tr><td>DROWSINESS</td><td class="${c}">${d.state.toUpperCase()}</td></tr>`+
 `<tr><td>PERCLOS</td><td>${d.perclos==null?'-':Math.round(d.perclos*100)+'%'}`+
@@ -147,6 +154,78 @@ def draw_mesh(frame, lm) -> None:
         frame[y[ok], x[ok]] = (80, 220, 120)
 
 
+class Checks:
+    """Calls, drinking, held phone and eating on one background thread.
+
+    None of them needs every frame, and each run takes tens of ms, so the camera thread (eyes and
+    face) never waits for them. A frame that arrives while a round is running is not checked. They
+    share one thread to keep their order (each looks at the ones before it) and to leave cores free.
+    """
+
+    STUCK_S = 10.0  # a round this long is a hang: stop, so that the pipeline is started again
+
+    def __init__(self, hybrid, held, phone, eating):
+        self.hybrid, self.held, self.phone, self.eating = hybrid, held, phone, eating
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="checks")
+        self.job, self.since = None, 0.0
+        self.last = (None, None, None)  # newest finished (calls, drinking, held phone)
+
+    def feed(self, t: float, res, load) -> tuple:
+        """Newest finished answers; hands this frame over when the last round is done."""
+        if self.hybrid is None and self.held is None and self.phone is None:
+            return self.last
+        if self.job is not None and not self.job.done():
+            if time.monotonic() - self.since > self.STUCK_S:
+                raise RuntimeError("the phone and drinking checks hang")
+            return self.last
+        if self.job is not None:
+            self.last = self.job.result()  # an error in a check stops the pipeline, as before
+        self.since = time.monotonic()
+        self.job = self.pool.submit(self.run, t, res.view, res.face, load)
+        return self.last
+
+    def run(self, t: float, view, face, load) -> tuple:
+        hy = hl = hp = None
+        lm = None if face is None else face.landmarks
+        v = view if view.ndim == 2 else cv2.cvtColor(view, cv2.COLOR_BGR2GRAY)
+        if self.hybrid is not None:
+            self.hybrid.dt = load.action_dt
+            hy = self.hybrid.feed(t, v, lm)
+            for a in hy.get("onsets", []):
+                print(f"[event] t={t:.2f} v2 {a} ALERT", flush=True)
+        if self.held is not None:
+            self.held.pose_dt = load.pose_dt
+            # Veto drinking if call is latched OR the ear crop already sees a phone (phone at
+            # cheek often tops as "drinking", so waiting for the 2 s call latch is too late).
+            ear = None if hy is None else hy.get("ear")
+            phone_on = bool(
+                hy is not None and (
+                    hy["call"] or hy["texting"]
+                    or (isinstance(ear, (int, float)) and float(ear) > 0.5)
+                )
+            )
+            hl = self.held.feed(t, v, lm, None if face is None else face.pitch_deg, phone_on)
+            for a in hl["onsets"]:
+                print(f"[event] t={t:.2f} {a} ALERT", flush=True)
+            if self.eating is not None and self.held.last_pose == t:  # a fresh pose sample
+                ea = self.eating.feed(t, v, lm, self.held.kp, self.held.mouth, self.held.fh,
+                                      phone_on or hl["eating_drinking"])
+                if ea["onset"]:
+                    print(f"[event] t={t:.2f} eating (info only)", flush=True)
+        if self.phone is not None:
+            self.phone.dt = load.phone_dt
+            was_on = self.phone.state["on"]
+            hp = self.phone.feed(t, v, face is not None,
+                                 self.held.kp if self.held is not None else None,
+                                 hy is not None and hy["call"])
+            if hp["on"] and not was_on:
+                print(f"[event] t={t:.2f} phone in hand ALERT", flush=True)
+        return hy, hl, hp
+
+    def close(self) -> None:
+        self.pool.shutdown(wait=False, cancel_futures=True)
+
+
 def pipeline_loop(args, shared: Shared) -> None:
     pcfg = load_pipeline_config(args.config, args.profile)
     rcfg = load_rules_config(args.rules)
@@ -181,23 +260,37 @@ def pipeline_loop(args, shared: Shared) -> None:
     if args.held:
         from held_live import HeldLive
 
-        held = HeldLive(resolve_path(args.held_models), pcfg.pose.weights)
+        held = HeldLive(resolve_path(args.held_models),
+                        wide_weights(pcfg.pose.weights, pipe.roi.out_w, pipe.roi.out_h))
     phone = None
     if args.held_phone:
-        from rtdms_distraction.detector import make_detector
         from rtdms_distraction.held_phone import HeldPhone
 
+        # One thread: nothing waits for it, and two cost 30 % more CPU time per check.
+        cfg = replace(pcfg.detector, num_threads=1,
+                      weights=wide_weights(pcfg.detector.weights, pipe.roi.out_w, pipe.roi.out_h))
         try:
-            phone = HeldPhone(make_detector(pcfg.detector))
+            phone = HeldPhone(make_detector(cfg))
         except (FileNotFoundError, ImportError) as e:  # the eyes matter more than this check
             print(f"[stream] held phone disabled: {e}", file=sys.stderr, flush=True)
+    eating = None
+    if args.eating:
+        try:
+            from rtdms_distraction.eating_live import EatingLive
+            from rtdms_distraction.eating_model import load_judge
+
+            eating = EatingLive(load_judge(resolve_path(args.eating_models)))
+        except Exception as e:  # noqa: BLE001 - information only: never a reason to stop
+            print(f"[stream] eating disabled: {e}", file=sys.stderr, flush=True)
     det_name = "off" if args.no_detect else pcfg.detector.weights
     print(f"[stream] {src.describe()} -> view {pipe.roi.out_w}x{pipe.roi.out_h}; "
           f"detector {det_name}; v2 phone {'on' if hybrid else 'off'}; "
           f"drowsiness {'on' if drowsy else 'off'}; drinking {'on' if held else 'off'}; "
           f"held phone {'on' if phone else 'off'}; "
+          f"eating {'on' if eating else 'off'}; "
           f"texting rule {'on' if rcfg.simple.texting else 'off'}; log {log.path}", flush=True)
     n, fps, t0, last_enc = 0, 0.0, time.perf_counter(), 0.0
+    checks = Checks(hybrid, held, phone, eating)
     governor, pacer = LoadGovernor(), Pacer()
     load = governor.update(cpu_temp())
     try:
@@ -220,12 +313,6 @@ def pipeline_loop(args, shared: Shared) -> None:
             was, load = load, governor.update(temp)
             if load is not was:
                 print(f"[stream] load {was.name} -> {load.name} at {temp} C", flush=True)
-            if hybrid is not None:
-                hybrid.dt = load.action_dt
-            if held is not None:
-                held.pose_dt = load.pose_dt
-            if phone is not None:
-                phone.dt = load.phone_dt
             dz = None
             if drowsy is not None:
                 if shared.calibrate:
@@ -241,42 +328,7 @@ def pipeline_loop(args, shared: Shared) -> None:
                 elif error is not None:
                     drowsy.message = f"calibration failed: {error}"
                 dz = drowsy.feed(t, res.face.landmarks if res.face is not None else None)
-            hy = None
-            if hybrid is not None:
-                v = res.view if res.view.ndim == 2 else cv2.cvtColor(res.view, cv2.COLOR_BGR2GRAY)
-                hy = hybrid.feed(t, v, res.face.landmarks if res.face is not None else None)
-                for a in hy.get("onsets", []):
-                    print(f"[event] t={t:.2f} v2 {a} ALERT", flush=True)
-            hl = None
-            if held is not None:
-                v = res.view if res.view.ndim == 2 else cv2.cvtColor(res.view, cv2.COLOR_BGR2GRAY)
-                # Veto drinking if call is latched OR the ear crop already sees a phone (phone at
-                # cheek often tops as "drinking", so waiting for the 2 s call latch is too late).
-                ear = None if hy is None else hy.get("ear")
-                phone_on = bool(
-                    hy is not None and (
-                        hy["call"] or hy["texting"]
-                        or (isinstance(ear, (int, float)) and float(ear) > 0.5)
-                    )
-                )
-                hl = held.feed(t, v, res.face.landmarks if res.face is not None else None,
-                               res.face.pitch_deg if res.face is not None else None,
-                               phone_on)
-                for a in hl["onsets"]:
-                    print(f"[event] t={t:.2f} {a} ALERT", flush=True)
-            hp = None
-            if phone is not None:
-                hp = phone.state
-                # Never on the frame that just ran the pose model: two slow steps in a row would
-                # leave the eyes unwatched for longer.
-                if held is None or held.last_pose != t:
-                    v = res.view if res.view.ndim == 2 else \
-                        cv2.cvtColor(res.view, cv2.COLOR_BGR2GRAY)
-                    was_on, hp = hp["on"], phone.feed(
-                        t, v, res.face is not None, held.kp if held is not None else None,
-                        hy is not None and hy["call"])
-                    if hp["on"] and not was_on:
-                        print(f"[event] t={t:.2f} phone in hand ALERT", flush=True)
+            hy, hl, hp = checks.feed(t, res, load)
             if n % 15 == 0:
                 now = time.perf_counter()
                 fps, t0 = 15 / (now - t0), now
@@ -307,6 +359,9 @@ def pipeline_loop(args, shared: Shared) -> None:
             if hp is not None:
                 status["held_phone"] = {"on": hp["on"], "p": hp["p"]}
                 status["ms"]["held_phone"] = hp["ms"]
+            if eating is not None:
+                status["eating"] = {k: eating.state[k] for k in ("on", "meal", "p", "near")}
+                status["ms"]["eating"] = eating.state["ms"]
             jpeg = None
             now = time.perf_counter()
             if shared.viewers and now - last_enc >= 1.0 / min(args.stream_fps, load.stream_fps):
@@ -366,6 +421,9 @@ def pipeline_loop(args, shared: Shared) -> None:
     finally:
         shared.running = False
         src.stop()
+        checks.close()
+        if eating is not None:
+            eating.close()
         with shared.cond:
             shared.cond.notify_all()
         print(f"[stream] stopped after {n} frames; events in {log.path}", flush=True)
@@ -497,14 +555,20 @@ def parse_args(argv=None):
     p.add_argument("--held-models", default="models/held_v1",
                    help="folder with the cup model, held_params.json, mouth_fit.json")
     p.add_argument("--held-phone", action="store_true",
-                   help="phone held in the hand: the box detector at 2.5 Hz over a 5 s window "
+                   help="phone held in the hand: the box detector at up to 2.5 Hz, 5 s window "
                         "(held_phone.py); works with --no-detect")
+    p.add_argument("--eating", action="store_true",
+                   help="eating: information only, never raises an alert; needs --held")
+    p.add_argument("--eating-models", default="models/eating_v1",
+                   help="folder with the model for --eating")
     p.add_argument("--no-detect", action="store_true",
                    help="do not run the phone / drink / food box detector at all")
     p.add_argument("--mesh", action="store_true", help="draw every face-mesh point on the view")
     p.add_argument("--rotate", type=int, choices=[0, 90, 180, 270], default=0,
                    help="rotate camera frames clockwise first (camera mounted upside down: 180)")
     a = p.parse_args(argv)
+    if a.eating and not a.held:
+        p.error("--eating needs --held")
     # fields apply_overrides (run.py) expects
     a.detector_backend = a.hands = None
     a.per_frame_log = False

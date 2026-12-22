@@ -22,6 +22,7 @@ models/*
 !models/yolo26n_pose_320_ncnn_model/
 !models/action_v2/
 !models/held_v1/
+!models/eating_v1/
 runs/
 
 # Recordings, datasets, event logs and calibration captures stay on the machine.

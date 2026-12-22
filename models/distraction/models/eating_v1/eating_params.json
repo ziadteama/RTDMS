@@ -1,0 +1,8 @@
+{
+  "threshold": 0.456,
+  "motion_weight": 0.5,
+  "motion": "bite_motion.npz",
+  "motion_copies": 5,
+  "video": "bite_video.onnx",
+  "check": "check.npz"
+}
