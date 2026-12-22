@@ -7,7 +7,7 @@ import { startUnresponsiveMonitor } from './unresponsive';
 
 jest.mock('./emergency', () => ({ triggerSos: jest.fn() }));
 jest.mock('@/state/db', () => ({ db: { incidents: jest.fn(() => []) } }));
-const alert = (emergency?: 'unresponsive') => parseAlert({ pattern: 'max', reasons: [], t: 1, emergency });
+const alert = (emergency?: 'unresponsive' | 'crash') => parseAlert({ pattern: 'max', reasons: [], t: 1, emergency });
 beforeEach(() => { jest.clearAllMocks(); useLive.setState(INITIAL_LIVE); });
 
 test('fires once per episode, including after cancellation or an offline gap', () => {
@@ -21,6 +21,14 @@ test('fires once per episode, including after cancellation or an offline gap', (
   setLive({ alert: alert() });
   setLive({ alert: alert('unresponsive') });
   expect(triggerSos).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+test('a vehicle crash from the Pi starts the crash SOS', () => {
+  const stop = startUnresponsiveMonitor();
+  setLive({ connection: 'online', alert: alert('crash') });
+  expect(triggerSos).toHaveBeenCalledTimes(1);
+  expect(triggerSos).toHaveBeenCalledWith('crash');
   stop();
 });
 

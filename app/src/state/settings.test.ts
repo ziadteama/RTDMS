@@ -141,7 +141,18 @@ test.each([[45, 30], [60, 60], [30, 30]])('migrates a v1 countdown of %i to %i o
   mockStore.set('sahi.settings', JSON.stringify({ version: 1, state: { sosCountdownSeconds: old } }));
   await useSettings.persist.rehydrate();
   expect(useSettings.getState().sosCountdownSeconds).toBe(expected);
-  expect(JSON.parse(mockStore.get('sahi.settings')!).version).toBe(2);
+  expect(JSON.parse(mockStore.get('sahi.settings')!).version).toBe(3);
+
+  useSettings.getState().set({ sosCountdownSeconds: 45 });
+  await useSettings.persist.rehydrate();
+  expect(useSettings.getState().sosCountdownSeconds).toBe(45);
+});
+
+test.each([1, 2])('turns off an automatic call saved by a v%i store', async (version) => {
+  mockStore.set('sahi.settings', JSON.stringify({ version, state: { callTarget: 'ambulance' } }));
+  await useSettings.persist.rehydrate();
+  expect(useSettings.getState().callTarget).toBe('off');
+  expect(JSON.parse(mockStore.get('sahi.settings')!).version).toBe(3);
 
   useSettings.getState().set({ sosCountdownSeconds: 45 });
   await useSettings.persist.rehydrate();

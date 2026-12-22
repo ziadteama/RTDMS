@@ -156,6 +156,16 @@ hides who the system fails is not defensible.
 | Concurrent load with physiology | Open — G6 |
 | JSON/socket `OutputSink` like physiology | Not yet — next integration step |
 | Production alert hand-off | Deferred to Phase 4 |
+| Laptop webcam → CARLA sim (`sim/src/rtdms_sim/webcam_pi.py`) | **Runs** (2026-12-01): 30 fps, ~5 ms/frame on the laptop — [[CARLA Simulator Build Record]] §8 |
+
+> [!warning] Found in the CARLA webcam drives (2026-12-01)
+> - **A nod resets the closure count.** The blink FSM restarts a closure on any untrusted frame,
+>   and a sleeping head nods past the 25° pitch gate, so an 8 s closure never reached `max`.
+>   Fixed only in the sim's webcam bridge (`ClosureHold`: a confirmed closure holds until the
+>   eyes are open 0.3 s, the face is lost, or the head turns sideways). **Check the Pi pipeline
+>   for the same reset.**
+> - **Looking down reads as eyes closed**: a glance at a keyboard lowers the lids enough, and the
+>   pitch gate does not catch a glance that barely moves the head.
 
 ## Quickstart
 

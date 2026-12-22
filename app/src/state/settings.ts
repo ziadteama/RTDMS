@@ -9,7 +9,8 @@ export const DEFAULT_BASE_URL = 'http://10.42.0.1:8080';
 export type ThemeSetting = 'dark' | 'light' | 'system';
 export type Units = 'kmh' | 'mph';
 export type Vibration = 'off' | 'light' | 'strong';
-export type CallTarget = 'ambulance' | 'contact';
+/** Who the phone calls (on speaker) after the messages; 'off' = messages only. Never emergency services. */
+export type CallTarget = 'contact' | 'off';
 
 export type EyeCalibration = {
   closedRatio: number;
@@ -37,6 +38,10 @@ export type Settings = {
   volume: number;
   vibration: Vibration;
   crashDetection: boolean;
+  /** Siren + strobe + over the lock screen during a crash / unresponsive countdown. */
+  crashAlarm: boolean;
+  /** The alarm asks "Are you OK?" and listens for a spoken answer (microphone, on-device). */
+  voiceCheck: boolean;
   callTarget: CallTarget;
   emergencyNumber: string;
   sosCountdownSeconds: SosCountdownSeconds;
@@ -63,7 +68,9 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 1,
   vibration: 'strong',
   crashDetection: true,
-  callTarget: 'ambulance',
+  crashAlarm: true,
+  voiceCheck: true,
+  callTarget: 'off',
   emergencyNumber: '123',
   sosCountdownSeconds: 30,
   relayUrl: undefined,
@@ -92,13 +99,13 @@ export const useSettings = create<SettingsStore>()(
       reset: () => set(DEFAULT_SETTINGS),
     }),
     {
-      name: 'sahi.settings', version: 2, storage: createJSONStorage(() => kv),
+      name: 'sahi.settings', version: 3, storage: createJSONStorage(() => kv),
       migrate: (persisted, version) => {
-        const settings = persisted as Partial<Settings>;
+        let settings = persisted as Partial<Settings>;
         // Older stores did not distinguish an explicit 45 from the default.
-        if (version < 2 && settings?.sosCountdownSeconds === 45) {
-          return { ...settings, sosCountdownSeconds: 30 };
-        }
+        if (version < 2 && settings?.sosCountdownSeconds === 45) settings = { ...settings, sosCountdownSeconds: 30 };
+        // Stores before 3 kept 'ambulance' as an unused default; it must not become an automatic call.
+        if (version < 3) settings = { ...settings, callTarget: 'off' };
         return settings;
       },
       // Load only current settings, ignoring obsolete persisted fields.

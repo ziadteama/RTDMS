@@ -1,4 +1,4 @@
-# Pi ↔ phone link contract (version 1.6)
+# Pi ↔ phone link contract (version 1.7)
 
 Single source of truth for the Sahi app (`app/`) and the Pi runtime (`pi/`). Design rationale:
 `Subsystems/Phone-Pi Link.md`. **Owner: the coordinator.** Neither side edits this directory
@@ -155,6 +155,7 @@ payloads as their BLE counterparts, but the app uses BLE for them once the BLE t
 | 1.4 | 2026-11-23 | Additive (CR-CALIB-STEP): `status.calibration_step` (`waiting_face` / `countdown_open` / `open` / `countdown_closed` / `closed`) and `calibration_left_s` while the unit calibrates, so the phone follows the unit's run instead of its own timers |
 | 1.5 | 2026-11-23 | Additive (CR-ALERT-POLICY): `alert.episode` — the Pi's alert policy turns per-frame decisions into stable episodes (one alert at a time by priority, held 3 s after its cause clears, cooldown before the same alert restarts, silent while calibrating). Phone and watch start sound / voice / vibration once per episode or escalation, never per notify |
 | 1.6 | 2026-12-21 | Additive (CR-PHYSIO-ACK-AGE, Linear SAH-14): `physio.ack_age_s` (number ≥ 0 or null, seconds since the watch's last "I'm OK"). The Pi and app already sent and read it; the schema now allows it. Informational only: watch cancel is disabled (ADR-020) |
+| 1.7 | 2026-12-23 | Additive (CR-VEHICLE-CRASH; numbered 1.6 on its branch, renumbered at merge, user-approved 2026-12-02): `alert.emergency` may be `"crash"` — a collision reported by the vehicle side (`POST /vehicle` with `"crash": true`; the CARLA simulator today) makes fusion raise `max` with `emergency: "crash"` while the report is fresh (3 s). The phone starts its crash SOS (countdown, then the SOS messages) once per emergency episode, as for `"unresponsive"`. Older apps ignore the unknown value. `health.contract` stays 1 (no layout change) |
 
 ## Open questions for the spike (P1) and first integration
 

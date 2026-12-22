@@ -1,0 +1,50 @@
+filters:
+  and:
+    - file.inFolder("Subsystems/CARLA Simulator Docs")
+    - 'file.ext == "md"'
+
+formulas:
+  kind: 'if(file.hasTag("module"), "module", if(file.hasTag("moc"), "hub", "topic"))'
+
+properties:
+  formula.kind:
+    displayName: "Kind"
+  committed:
+    displayName: "Committed"
+  module:
+    displayName: "Source file"
+  status:
+    displayName: "Status"
+  updated:
+    displayName: "Updated"
+
+views:
+  - type: table
+    name: "All notes"
+    groupBy:
+      property: formula.kind
+      direction: ASC
+    order:
+      - file.name
+      - formula.kind
+      - status
+      - updated
+  - type: table
+    name: "Modules"
+    filters:
+      and:
+        - file.hasTag("module")
+    order:
+      - file.name
+      - module
+      - committed
+      - tests
+  - type: table
+    name: "Uncommitted modules"
+    filters:
+      and:
+        - file.hasTag("module")
+        - 'committed == false'
+    order:
+      - file.name
+      - module

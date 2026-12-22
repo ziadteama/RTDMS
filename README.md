@@ -25,6 +25,7 @@ RTDMS/
 ├─ pi/                      Pi runtime (fusion loop, phone link, incidents) [MERGED, not run on Pi]
 ├─ relay/                   SOS relay: app → WhatsApp (Baileys)      [VERIFIED]
 ├─ contracts/               pi-link/ and sos-relay/ API contracts    [v1]
+├─ sim/                     CARLA driver-in-the-loop sim (laptop)     [BUILT, HW TEST PENDING]
 └─ .claude/skills/          Agent skills adopted into this workspace
 ```
 
@@ -38,6 +39,7 @@ RTDMS/
 | Decision fusion | `fusion/` | `decide()` maps scores and phone flags → alert patterns; runs per frame in `pi/` |
 | Pi runtime | `pi/` | Merged; 154 Docker tests; not run on the Pi yet — [Pi Runtime](Subsystems/Pi%20Runtime.md) |
 | SOS relay | `relay/` | WhatsApp SOS server; verified with real messages — [WhatsApp SOS Relay](Subsystems/WhatsApp%20SOS%20Relay.md) |
+| Driving simulator (CARLA) | `sim/` | Drive with a PlayStation pad while the Pi watches; the car caps speed and pulls over into the rightmost lane when the driver stops responding; driving behaviour feeds fusion. 12/12 headless scenarios pass; real-hardware run pending — [sim/README.md](sim/README.md), [plan](Subsystems/CARLA%20Driving%20Simulation%20Plan.md) |
 | Alert subsystem (buzzer/vibration) | *(GPIO from fusion later)* | Planned — Phase 4 |
 | Wearable firmware (ESP32-C3) | *(not yet created)* | Planned — Phase 1 |
 | Mobile app — Sahi (React Native) | `app/` | End-user product, English only; runs on a real phone and talked to the Pi; Bluetooth transport + UI polish pending — [app/README.md](app/README.md), [Subsystems/Mobile App.md](Subsystems/Mobile%20App.md) |

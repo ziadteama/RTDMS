@@ -4,7 +4,7 @@ tags:
   - backlog
   - status
 status: current
-updated: 2026-11-23
+updated: 2026-11-30
 ---
 
 # Open Items and Next Steps
@@ -29,6 +29,23 @@ Handoff for the next agent: [[Handoff 2026-11-23 Demo]].
 | Eye-closure alert at 1.5 s vs report 2-3 s | decide code or report wording |
 | App clean-ups: Diagnostics "Texting" row, "(EAR)" label, demo-mode texting phase | optional |
 | `deploy.sh` fails silently from Git Bash on Windows | fix or document |
+
+## CARLA simulator — detail in [[CARLA Driving Simulation Plan]], history in [[CARLA Simulator Build Record]]
+
+Built 2026-11-30 overnight (all 6 phases, 12/12 headless scenarios pass). Branches
+`fusion/vehicle-signal` then `sim/carla-sim`, local only.
+
+| Item | State |
+|---|---|
+| Review and merge `fusion/vehicle-signal` (fusion `vehicle` input, Pi `POST /vehicle`), then `sim/carla-sim` | not pushed; Pi Docker suite not run (no Docker on the laptop) |
+| Drive with a real PlayStation pad; tune deadzone / expo | first PS4 drive 2 Dec; tuning open |
+| Run against the real Pi (`--pi <ip>`), camera + buzzer + watch | **camera done 2 Dec** (driver-cam panel, crash → `max`); buzzer and watch open |
+| Crash SOS end to end: sim crash → Pi `emergency: "crash"` → app countdown → WhatsApp + SMS | built and unit-tested (contract 1.6); needs the new app JS on the phone and a BLE link |
+| Pi vision thread can die while the service stays `active` (empty eye crop, fixed 2 Dec); make a dead thread end the process so systemd restarts it | open |
+| Phone crash alarm + speakerphone call (branch `app/crash-alarm`): compile in an EAS build, install on the new Android phone, test siren in silent mode, strobe, lock screen (Android 14+ grant), voice "I'm OK" in English and Arabic, call on speaker | built and unit-tested; **Kotlin not compiled** (no local Android SDK, not logged in to EAS) |
+| Volunteer sessions (protocol in `sim/README.md`), then calibrate the vehicle thresholds | open |
+| Fusion gap: eyes shut, then face lost **before** the 8 s trigger → no alarm at all | finding, needs a fusion decision |
+| Face model: looking down (e.g. at a keyboard) reads as eyes closed; seen in webcam mode | finding; check on the Pi camera |
 
 ## Hardware work (needs the Pi, the phone or a car)
 

@@ -117,6 +117,16 @@ detached ribbon fails once per 30 s and stops after 5 tries instead of a 3 s cra
 `systemctl --user reset-failed rtdms-camera && systemctl --user start rtdms-camera`.
 Test: `models/distraction/tests/test_stream_exit.py`.
 
+> [!warning] Inside the Pi runtime this exit does not happen (2026-12-02)
+> The runtime (`rtdms-pi-user`) runs `stream.pipeline_loop` in its own `vision` thread
+> (`pi/src/rtdms_pi/sources.py`). On 2 Dec that thread died: `hybrid.py` passed an **empty eye
+> crop** (face at the frame edge) to `cv2.resize`. The service stayed `active`, `/status` froze,
+> `/stream.mjpg` closed at once and `/health` said `camera: lost` until a manual restart.
+> - `hybrid.py` now skips an empty eye crop (phone-at-ear score unknown) and treats an empty
+>   upper-body crop as no face. Applied on the Pi, with a backup, and in git.
+> - Still open: a dead `vision` thread should end the runtime so systemd restarts it.
+> - Full story: [[CARLA Simulator Build Record]] §16.5.
+
 ## Ownership
 
 Branch zone `phone/<topic>`. See `models/README.md` and `.cursor/rules/git-branching.mdc`.

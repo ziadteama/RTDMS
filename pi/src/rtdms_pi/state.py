@@ -78,6 +78,9 @@ class Snapshot:
     temp_c: float | None = None
     camera_ok: bool = False
     t: float = 0.0
+    # Driving-behaviour report from the vehicle side (today: the CARLA simulator, sim/), frozen.
+    vehicle: Mapping[str, object] | None = None
+    vehicle_t: float | None = None
 
 
 class RuntimeState:
@@ -87,9 +90,11 @@ class RuntimeState:
         physio_stale_s: float = 10.0,
         clock: Callable[[], float] = time.monotonic,
         phone_clock: PhoneClock | None = None,
+        vehicle_stale_s: float = 3.0,
     ) -> None:
         self.stale_s = stale_s
         self.physio_stale_s = physio_stale_s
+        self.vehicle_stale_s = vehicle_stale_s
         self.clock = clock
         self._lock = threading.Lock()
         self._data = Snapshot()
@@ -116,6 +121,13 @@ class RuntimeState:
                 temp_c=temp_c,
                 camera_ok=camera_ok,
             )
+
+    def update_vehicle(self, report: Mapping[str, object]) -> None:
+        """Latest driving-behaviour report (received now); fusion ignores it once stale."""
+        with self._lock:
+            frozen = freeze(dict(report))
+            assert isinstance(frozen, Mapping)
+            self._data = replace(self._data, vehicle=frozen, vehicle_t=self.clock())
 
     def update_physio(self, report: PhysioReport | None) -> None:
         with self._lock:
@@ -151,6 +163,7 @@ class RuntimeState:
             physio = s.physio
             if physio is not None and not 0 <= now - physio.t <= self.physio_stale_s:
                 physio = None
+            vehicle_fresh = s.vehicle_t is not None and 0 <= now - s.vehicle_t <= self.vehicle_stale_s
             return replace(
                 s,
                 t=now,
@@ -158,6 +171,7 @@ class RuntimeState:
                 physio=physio,
                 face=s.face if camera_ok else None,
                 phone=s.phone if camera_ok else None,
+                vehicle=s.vehicle if vehicle_fresh else None,
             )
 
     @property

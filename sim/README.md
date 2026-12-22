@@ -1,0 +1,196 @@
+# sim — CARLA driver-in-the-loop simulator
+
+You drive a CARLA car with a PlayStation pad while the real RTDMS hardware watches you. The Pi's
+fusion decision drives the car: speed limits and lane-keep assist on drowsiness or phone use;
+when you stop responding (eyes shut 8 s) it pulls over into the rightmost lane and stops, and the
+SOS goes out on the emergency. Your own driving (lane wobble, steering) is measured and sent back to the Pi as a
+third input to fusion.
+
+Plan, options, decisions and results: `Subsystems/CARLA Driving Simulation Plan.md`.
+Latest results: [results/scenario_results.md](results/scenario_results.md).
+Runs on the laptop, never on the Pi.
+
+## Setup (once)
+
+CARLA 0.9.16 is at `D:\CARLA\CARLA_0.9.16`; its Python 3.11 venv is `D:\CARLA\venv`.
+
+```powershell
+D:\CARLA\venv\Scripts\python.exe -m pip install -e fusion -e "sim[dev]"
+```
+
+(`fusion` is only needed for the fake Pi, which runs the real fusion code.)
+
+## Run
+
+One command starts everything (CARLA off screen at Epic quality, the webcam Pi, the driving
+window full screen, clear noon, 40 cars); about 29 fps at 1920×1080 on the RTX 4060 laptop:
+
+```powershell
+.\sim\start.ps1                            # -Weather HardRainNight, -Traffic 80, -FakePi
+.\sim\start.ps1 -Quality Low -Windowed     # lighter, for a hot laptop
+.\sim\start.ps1 -Pi 100.113.107.122        # the real Pi (Tailscale; 172.20.10.2 on its hotspot)
+.\sim\start.ps1 -Stop                      # close everything
+```
+
+**Driver cam:** the camera's live view sits on the right of the driving window. It shows the
+face / eyes / alert chips and an eyes-shut meter up to the 8 s pull-over, and has **Calibrate**
+(K, pad Square) and **Reset** (R, pad Options) buttons. It works with the real Pi, the webcam and
+the fake Pi; `--no-cam` hides it.
+
+**Dash cam:** the window's last 15 s are always kept in memory. A hard crash (or **V**) saves
+15 s before + 5 s after to `D:\RTDMS-dashcam\crash_<date>-<time>.avi` (MJPEG, plays in Windows
+Media Player / VLC). `--dashcam DIR` changes the folder, `--no-dashcam` turns it off. A hard
+crash also reaches the Pi as `crash: true`, which raises the phone's crash SOS (contract 1.6).
+
+By hand: start the CARLA server, then the sim. Use `python -m`: Windows App Control blocks venv `.exe`
+launchers.
+
+```powershell
+Start-Process D:\CARLA\CARLA_0.9.16\CarlaUE4.exe -ArgumentList '-windowed','-ResX=800','-ResY=600','-prefernvidia','-quality-level=Low'
+```
+
+| Goal | Command (after `cd sim`) |
+|---|---|
+| Drive with the real Pi | `D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.app --pi <pi-ip>` |
+| No hardware: you play the driver with F-keys | `D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.app --fake-pi` |
+| Hands-free demo of the whole pull-over | `D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.app --fake-pi unresponsive --scripted-driver` |
+| Just drive | `D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.app` |
+
+`--pi` reads the runtime `:8090/alert` and the camera `:8080/status` (the live-demo ports) and
+posts driving reports to `:8090/vehicle`. Other options: `--traffic 40`, `--weather ClearNight`
+(also `HardRainNight`, `WetCloudyNoon`, ...), `--log` (per-tick CSV in `sim/sessions/`),
+`--record <abs path>` (CARLA replay file), `--map`, `--res 1920x1080`, `--fullscreen`, `--no-vehicle`,
+`--break-after-s 60` (fake Pi break reminder after 60 s). The CARLA server window only
+spectates; you drive in the `RTDMS driving sim` window.
+
+### Controls
+
+| PlayStation pad | Keyboard | Action |
+|---|---|---|
+| Left stick | A / D | steer |
+| R2 | W | throttle |
+| L2 | S | brake |
+| Cross | Q | toggle reverse |
+| Triangle | C | cockpit / chase camera |
+| Options | R | reset the car |
+| Square | K | calibrate the driver camera |
+| — | V | dash cam: save the last 15 s now |
+| Share / Create | L | start / stop the session log |
+| — | Esc | quit |
+
+Fake-Pi driver keys (with `--fake-pi`): F1 eyes shut, F2 phone call, F3 texting, F4 drowsy,
+F5 looking away, F6 face out of view, F7 watch "I'm OK", F8 watch worn.
+
+The pad is read through SDL's game-controller layer (DualShock 4 and DualSense, USB or
+Bluetooth, no mapping). If Steam or DS4Windows runs, it may add a second virtual pad: close it if
+inputs double up.
+
+### Laptop webcam instead of the Pi camera
+
+The webcam runs the real face model (`models/face`) and its output goes through the real fusion
+code on the Pi's ports, so the car reacts to your own eyes with no Pi. It needs its own venv
+(mediapipe wants numpy 2, CARLA wants numpy 1), made once:
+
+```powershell
+py -3.11 -m venv D:\CARLA\face-venv
+D:\CARLA\face-venv\Scripts\python.exe -m pip install -e models\face -e fusion
+D:\CARLA\face-venv\Scripts\python.exe -m pip install --no-deps -e sim
+```
+
+Then, with the CARLA server running, two terminals:
+
+```powershell
+D:\CARLA\face-venv\Scripts\python.exe -m rtdms_sim.webcam_pi
+D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.app --pi 127.0.0.1 --driver-keys
+```
+
+The first run calibrates in the webcam window: look at the screen 10 s with your eyes open, then
+close them for 3 s. The profile is saved as `models/face/profiles/webcam.json`; recalibrate with
+`c` in the window or `--calibrate`. The window shows the face mesh and the Pi's current alert.
+The phone is not detected from the webcam: F2 call, F3 texting, F7 / F8 watch still come from the
+sim's keys; your real eyes override F1 / F4 / F5 / F6. `--camera-index 1` picks another camera.
+
+## What the car does
+
+| Pi alert | Car |
+|---|---|
+| none / short beep | nothing (banner only) |
+| repeated (drowsy, or weaving) | 80 km/h limit + lane-keep assist when your hands are off |
+| continuous (phone, or drowsy + weaving) | 60 km/h limit + lane-keep assist |
+| max (eyes shut 8 s: not responding) | pulls over at once: signal, change lanes right (waits for gaps, yields to traffic), move to the lane edge, stop at 2 m/s², park brake, hazards |
+| max + emergency (10 s more with the watch, 20 s without) | the SOS goes out; the car is already stopping or stopped |
+
+Take the car back: **steer firmly (stick past ~38 %) for 0.4 s with your eyes open**. Braking
+alone does not. A DMS that goes offline never starts an action, and never hands the wheel back
+by itself either.
+
+## Headless scenarios and evidence
+
+```powershell
+D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.runner --all --quiet --out results\runs
+D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.report results\runs > results\scenario_results.md
+D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.latency --trials 20
+```
+
+The runner drives a scripted driver through each scenario on simulation time (about 7× faster
+than real time), with the fake Pi running the real fusion code. 12 scenarios: baseline driving,
+looking away, drowsy, phone, recover (takeover), unresponsive (with / without the watch, at night
+in rain, in traffic), slump, weaving, weaving + drowsy eyes.
+
+## Measuring on the hardware
+
+The sim's own share of the latency is measured by `rtdms_sim.latency` (fusion decision → sim:
+median ~50 ms, p95 ~110 ms at 10 Hz polling). Pi and laptop clocks are not synchronised, so for
+**eyes shut → alert → car reacts** on the real hardware, film the driver's face and the sim
+screen in one video (phone at 60 fps) and count frames between the eyes closing, the buzzer, and
+the hazard lights / banner. Repeat 5× per driver.
+
+Volunteer protocol (10–20 drivers, ~15 min each):
+1. Consent; calibrate the camera on the Pi; start the sim with `--pi <ip> --log`.
+2. Drive 4 min normally (builds the driving baseline; HUD shows "learning your baseline").
+3. Phone call 15 s (pick the phone up), texting 15 s.
+4. Look away 5 s, three times.
+5. Weave on purpose for 60 s (slow drifts, sharp corrections).
+6. Eyes shut, hands off the stick, until the car stops (pull-over starts at 8 s → stopped).
+7. Repeat 6, but open your eyes and steer during the pull-over (takeover).
+8. Save the session CSV (`sim/sessions/`) and the video; note age / glasses / lighting.
+
+## Code
+
+| File | Role |
+|---|---|
+| `controller.py` | pad / keyboard → steer, throttle, brake (deadzone, expo, speed lock, smoothing) |
+| `bridge.py` | reads the Pi (`/alert`, camera `/status`), sends driving reports (`/vehicle`) |
+| `reactions.py` | pure: alert → car mode, takeover, latching |
+| `pullover.py` | pure: pull-over planner, Stanley steering, speed control |
+| `driving_metrics.py` | pure: SDLP, reversals, line crossings, TLC, baseline, quality |
+| `autodrive.py` | CARLA: lane geometry (junction-safe), lane / gap checks, car following |
+| `drive.py` | one tick: Pi → reaction → control → CARLA → metrics → log |
+| `app.py`, `hud.py` | the window |
+| `fake_pi.py` | virtual driver through the real `dms_fusion` code, on the Pi's ports |
+| `webcam_pi.py` | laptop webcam → real `dms_face` model → the fake Pi (face venv) |
+| `camera_view.py` | the driver-cam panel (MJPEG reader, chips, Calibrate / Reset) |
+| `dashcam.py` | 15 s ring of the window; crash clip as an MJPEG AVI on `D:` |
+| `runner.py`, `report.py`, `latency.py` | headless scenarios, results table, link latency |
+| `world_extras.py` | traffic, weather, GPS, collisions, leftover cleanup |
+| `log.py` | per-tick CSV session log |
+
+## Test
+
+```powershell
+cd sim; D:\CARLA\venv\Scripts\python.exe -m pytest; D:\CARLA\venv\Scripts\python.exe -m ruff check src tests
+```
+
+Unit tests cover the pure modules and need no CARLA server; the runner is the CARLA check.
+
+## Known limits
+
+- Driving in a sim is not driving a car: use it for the reaction chain and relative changes, not
+  absolute road accuracy. A pad steers differently from a wheel (hence the per-driver baseline).
+- In a real car, steering angle needs the CAN bus (OBD usually does not give it) and lane
+  position needs a road-facing camera.
+- Vehicle thresholds in fusion are stubs derived from the scripted driver; calibrate them on the
+  volunteer sessions.
+- Looking down at the keyboard can read as eyes closed in webcam mode.
+- Not yet run with the real Pi, camera, watch or pad: everything above was checked against the
+  fake Pi (real fusion code) and the real `rtdms_pi` runtime over local HTTP.

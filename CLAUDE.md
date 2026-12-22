@@ -188,7 +188,8 @@ see `.cursor/rules/product-docs.mdc` and `.github/pull_request_template.md`.
   texting alerts. Notes:
   [Subsystems/Distraction Subsystem.md](Subsystems/Distraction%20Subsystem.md).
 - `fusion/` — `decide()` → alert patterns; accepts the IR pipeline's debounced `call` / `texting` flags;
-  now runs per frame inside `pi/`. Thresholds still fixed; GPIO buzzer is wired in `pi/`.
+  now runs per frame inside `pi/`. Thresholds still fixed; GPIO buzzer is wired in `pi/`. Branch
+  `fusion/vehicle-signal` adds a `vehicle` (driving-behaviour) input that may alert on its own.
 - `app/` — **Sahi**, the driver's Android app (Expo SDK 58, React Native, TypeScript strict, dev
   build + a local Kotlin module for SMS / call / background sensors). **An end-user product, English
   only**: tabs Drive / Trips / Settings, hidden Diagnostics. Runs on a real phone (realme GT 6T) and
@@ -204,6 +205,20 @@ see `.cursor/rules/product-docs.mdc` and `.github/pull_request_template.md`.
 - `relay/` — **SOS relay** (**WhatsApp retired 2026-12-21**; to be rebuilt as the cloud SOS + push service): Node service that sends the crash SOS over WhatsApp (unofficial
   Baileys library, ban risk accepted by the user). Verified end to end with real messages. Notes:
   [Subsystems/WhatsApp SOS Relay.md](Subsystems/WhatsApp%20SOS%20Relay.md).
+- `sim/` — **CARLA driving simulator** on the laptop (CARLA 0.9.16 at `D:\CARLA`, venv
+  `D:\CARLA\venv`): the driver drives with a PlayStation pad while the real hardware watches.
+  The car reacts to the Pi's `/alert` (speed caps + lane-keep assist; when the driver stops
+  responding, eyes shut 8 s, it pulls over into the rightmost lane and stops; the SOS waits for
+  EMERGENCY); driving
+  behaviour (SDLP, steering reversals, line crossings) goes back to fusion via `POST /vehicle`.
+  **All 6 phases built** (branch `sim/carla-sim`, merges `fusion/vehicle-signal`); 12/12 headless
+  CARLA scenarios pass; not yet run with the real Pi / camera / pad. `--fake-pi` runs the real
+  fusion code without hardware; webcam mode (`rtdms_sim.webcam_pi`, venv `D:\CARLA\face-venv`)
+  runs the real face model on the laptop webcam. `sim/start.ps1` starts it all (Epic, full
+  screen). Run with `python -m rtdms_sim.app`, not an `.exe` (App Control).
+  Plan, decisions, results: [Subsystems/CARLA Driving Simulation Plan.md](Subsystems/CARLA%20Driving%20Simulation%20Plan.md).
+  Full build history: [Subsystems/CARLA Simulator Build Record.md](Subsystems/CARLA%20Simulator%20Build%20Record.md).
+  Reference docs (modules, thresholds, run modes, tests): [Subsystems/CARLA Simulator Docs/CARLA Simulator Docs.md](Subsystems/CARLA%20Simulator%20Docs/CARLA%20Simulator%20Docs.md).
 - `contracts/` — `pi-link/` (phone↔Pi GATT layout, JSON Schemas, fixtures, `validate.py`) and
   `sos-relay/` (app↔relay API). Coordinator-owned; change only through a CR on the coordination board.
 - Where things stand and what is next: [Subsystems/Open Items and Next Steps.md](Subsystems/Open%20Items%20and%20Next%20Steps.md);

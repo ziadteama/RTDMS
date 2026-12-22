@@ -105,8 +105,9 @@ export function parseAlert(v: unknown): PiAlert | null {
   if (!isObj(v)) return null;
   const pattern = oneOf<AlertPattern>(v.pattern, ALERT_PATTERNS);
   if (!pattern || num(v.t) === null || !Array.isArray(v.reasons) || !v.reasons.every((r) => typeof r === 'string')) return null;
+  const emergency = oneOf(v.emergency, ['unresponsive', 'crash'] as const);
   return { pattern, episode: parseEpisode(v.episode), reasons: strs(v.reasons), ...parseTime(v), t: num(v.t)!,
-    ...(v.emergency === 'unresponsive' ? { emergency: 'unresponsive' as const } : {}) };
+    ...(emergency ? { emergency } : {}) };
 }
 
 const HRV_STATES: readonly HrvState[] = ['warmup', 'valid', 'degraded', 'bad', 'stale'];
