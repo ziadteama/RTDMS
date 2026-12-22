@@ -1,86 +1,47 @@
-import fs from "node:fs";
-import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { loadConfig } from "./config.ts";
-import { createConsoleLogger, type Logger } from "./log/Logger.ts";
-import { initDb } from "./store/db.ts";
-import { SosMemoryStore } from "./store/sosMemory.ts";
+import { Pool } from "pg";
+import { config } from "./config.ts";
 import { SlidingWindowLimiter } from "./domain/limiter.ts";
-import { setupInboundAndReceipts } from "./service/inboundHandler.ts";
 import { createRelayServer } from "./http/server.ts";
-import type { WhatsAppTransport } from "./transport/WhatsAppTransport.ts";
+import { createConsoleLogger } from "./log/Logger.ts";
+import { MemoryStore } from "./store/MemoryStore.ts";
+import { PgStore } from "./store/PgStore.ts";
+import { migrate } from "./store/migrate.ts";
+import { FakeSmsProvider, FakePushSender } from "./transport/channels.ts";
+import { OutboxWorker } from "./service/outboxWorker.ts";
+import { retention } from "./service/retention.ts";
 
-type CreateDryRunTransportFn = (log: Logger) => WhatsAppTransport;
-type CreateBaileysTransportFn = (opts: { authDir: string; log: Logger }) => WhatsAppTransport;
-
-async function loadTransport(
-  isDryRun: boolean,
-  authDir: string,
-  log: Logger,
-): Promise<WhatsAppTransport> {
-  if (isDryRun) {
-    const specifier = "./transport/DryRunTransport.ts";
-    const mod = (await import(specifier)) as { createDryRunTransport: CreateDryRunTransportFn };
-    return mod.createDryRunTransport(log);
+const log = createConsoleLogger();
+async function main() {
+  const { database, port, opsToken } = config();
+  const pool = database ? new Pool({ connectionString: database, connectionTimeoutMillis: 5000 }) : undefined;
+  if (pool) {
+    pool.on("error", () => log.error("database_error"));
+    await migrate(pool);
+  } else log.warn("volatile_storage");
+  const store = pool ? new PgStore(pool) : new MemoryStore();
+  const sms = new FakeSmsProvider(false);
+  const worker = new OutboxWorker(store, sms, new FakePushSender(false));
+  const server = createRelayServer({ store, sms, opsToken, limiter: new SlidingWindowLimiter() });
+  await retention(store);
+  await server.start(port);
+  log.info("started");
+  // Sweep one minute ahead so the next polling interval cannot extend the 24-hour ceiling.
+  const sweep = setInterval(() => retention(store, Date.now, 60000).catch(() => log.error("retention_failed")), 30000);
+  let closing = false;
+  async function poll() {
+    let busy = false;
+    try { busy = await worker.runOnce(); } catch { log.error("worker_failed"); }
+    if (!closing) setTimeout(poll, busy ? 0 : 500);
   }
-  const specifier = "./transport/BaileysTransport.ts";
-  const mod = (await import(specifier)) as { createBaileysTransport: CreateBaileysTransportFn };
-  return mod.createBaileysTransport({ authDir, log });
-}
-
-export async function main(): Promise<void> {
-  const config = loadConfig();
-  const logger = createConsoleLogger();
-  const clock = Date.now;
-
-  if (config.dbPath !== ":memory:") {
-    fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
-  }
-
-  const db = new DatabaseSync(config.dbPath);
-  initDb(db);
-
-  const memoryStore = new SosMemoryStore({ clock });
-  const keyLimiter = new SlidingWindowLimiter(clock);
-  const sosLimiter = new SlidingWindowLimiter(clock);
-
-  const transport = await loadTransport(config.isDryRun, config.authDir, logger);
-  setupInboundAndReceipts({ db, memoryStore, transport, logger });
-
-  const relayServer = createRelayServer({
-    apiKey: config.apiKey,
-    tz: config.tz,
-    db,
-    memoryStore,
-    transport,
-    keyLimiter,
-    sosLimiter,
-    logger,
-    clock,
-  });
-
-  const actualPort = await relayServer.start(config.port);
-  logger.info("server_started", { port: actualPort });
-
-  const shutdown = async (): Promise<void> => {
-    logger.info("server_stopping");
-    memoryStore.close();
-    await relayServer.close();
-    db.close();
-    process.exit(0);
-  };
-
-  process.on("SIGINT", () => {
-    void shutdown();
-  });
-  process.on("SIGTERM", () => {
-    void shutdown();
+  void poll();
+  process.once("SIGTERM", async () => {
+    closing = true;
+    clearInterval(sweep);
+    await server.close();
+    await pool?.end();
   });
 }
-
-if (import.meta.url === `file://${process.argv[1]}`) {
-  void main().catch((err) => {
-    process.stderr.write(`Fatal error: ${err}\n`);
-    process.exit(1);
-  });
-}
+main().catch(() => {
+  log.error("startup_failed");
+  process.exit(1);
+});

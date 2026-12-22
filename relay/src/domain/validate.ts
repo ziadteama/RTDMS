@@ -1,4 +1,6 @@
-const E164_REGEX = /^\+[1-9]\d{7,14}$/;
+import type { Input } from "../store/Store.ts";
+
+const E164_REGEX = /^\+[1-9]\d{6,14}$/;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ValidContact {
@@ -11,30 +13,23 @@ export interface ValidRegisterPayload {
   contacts: ValidContact[];
 }
 
-export interface ValidSosPayload {
-  clientId: string;
-  kind: "crash" | "manual";
-  tCrash: number;
-  lat: number | null;
-  lon: number | null;
-}
 
 export function isValidUuid(val: unknown): val is string {
-  return typeof val === "string" && UUID_REGEX.test(val.trim());
+  return typeof val === "string" && UUID_REGEX.test(val);
 }
 
 export function isValidPhone(val: unknown): val is string {
-  return typeof val === "string" && E164_REGEX.test(val.trim());
+  return typeof val === "string" && E164_REGEX.test(val);
 }
 
 export function isValidName(val: unknown): val is string {
   if (typeof val !== "string") return false;
   const trimmed = val.trim();
-  return trimmed.length >= 1 && trimmed.length <= 40;
+  return trimmed.length >= 1 && [...val].length <= 60;
 }
 
-export function isValidKind(val: unknown): val is "crash" | "manual" {
-  return val === "crash" || val === "manual";
+export function isValidKind(val: unknown): val is "crash" | "manual" | "unresponsive" {
+  return val === "crash" || val === "manual" || val === "unresponsive";
 }
 
 export function validateCoordinates(
@@ -62,6 +57,7 @@ function parseAndDeduplicateContacts(
   if (!Array.isArray(rawList)) {
     return { error: "invalid_contacts" };
   }
+  if (rawList.length > 5) return { error: "contacts_limit" };
   const seenPhones = new Set<string>();
   const contacts: ValidContact[] = [];
 
@@ -83,9 +79,6 @@ function parseAndDeduplicateContacts(
     }
   }
 
-  if (contacts.length > 5) {
-    return { error: "too_many_contacts" };
-  }
   return { contacts };
 }
 
@@ -114,36 +107,19 @@ export function validateRegisterPayload(
   };
 }
 
-export function validateSosPayload(
-  body: unknown,
-): { ok: true; data: ValidSosPayload } | { ok: false; error: string } {
-  if (!body || typeof body !== "object") {
-    return { ok: false, error: "invalid_body" };
-  }
-  const b = body as Record<string, unknown>;
-  if (!isValidUuid(b["client_id"])) {
-    return { ok: false, error: "invalid_client_id" };
-  }
-  if (!isValidKind(b["kind"])) {
-    return { ok: false, error: "invalid_kind" };
-  }
-  const tCrash = b["t_crash"];
-  if (typeof tCrash !== "number" || !Number.isInteger(tCrash)) {
-    return { ok: false, error: "invalid_crash_time" };
-  }
-  const coords = validateCoordinates(b["lat"], b["lon"]);
-  if (!coords) {
-    return { ok: false, error: "invalid_coordinates" };
-  }
 
-  return {
-    ok: true,
-    data: {
-      clientId: (b["client_id"] as string).trim(),
-      kind: b["kind"],
-      tCrash,
-      lat: coords.lat,
-      lon: coords.lon,
-    },
-  };
+export function emergency(b: Record<string, unknown>): Input | undefined {
+  if (!isValidUuid(b.client_id) || !isValidKind(b.kind) || !Number.isSafeInteger(b.t_event)) return;
+  const channels = b.channels === undefined ? ["sms", "push"] : b.channels;
+  if (!Array.isArray(channels) || channels.some(c => c !== "sms" && c !== "push")
+    || new Set(channels).size !== channels.length) return;
+  let location: Input["location"] = null;
+  if (b.location != null) {
+    const { lat, lon, accuracy_m, fix_at } = b.location as NonNullable<Input["location"]>;
+    if (typeof lat !== "number" || typeof lon !== "number" || !validateCoordinates(lat, lon)) return;
+    if (accuracy_m !== undefined && (!Number.isFinite(accuracy_m) || accuracy_m < 0)) return;
+    if (fix_at !== undefined && !Number.isSafeInteger(fix_at)) return;
+    location = { lat, lon, accuracy_m, fix_at };
+  }
+  return { client_id: b.client_id.toLowerCase(), kind: b.kind, t_event: b.t_event as number, channels, location };
 }
