@@ -1,140 +1,33 @@
 import { useKeepAwake } from 'expo-keep-awake';
-import { router, useIsFocused } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, useIsFocused, type Href } from 'expo-router';
+import { useEffect } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
-import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
-import { useShallow } from 'zustand/react/shallow';
 
 import { useTabBar } from '@/components/app-tabs';
-import { faceFor } from '@/components/car';
-import { DemoPicker } from '@/components/demo-picker';
+import { faceFor, type Face } from '@/components/car';
 import { HoldButton } from '@/components/hold-button';
 import { Icon, type IconName } from '@/components/icon';
+import { Row, Section } from '@/components/list';
 import { CarStage, Chip, PanelStatusBar, useInsets } from '@/components/panel';
 import { Text } from '@/components/text';
 import { TripCard } from '@/components/trip-card';
 import { gpsLost } from '@/crash/arm-state';
-import { useDemoHold } from '@/demo/hold';
 import { useNow } from '@/hooks/use-now';
-import { translateReason, useT, type StringKey } from '@/i18n';
-import { ALERT_PRESENTATION, driverState } from '@/pi/alert';
+import { useT, type StringKey } from '@/i18n';
+import { driverState } from '@/pi/alert';
 import { calibrationState } from '@/pi/calibration-state';
 import { triggerSos } from '@/services/emergency';
+import { lastDriveHasGap } from '@/services/monitor-status';
+import { driveView, type DriveView } from '@/services/monitor-view';
 import { db, useDbQuery } from '@/state/db';
 import { useLive } from '@/state/live';
 import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
-import { CAR_INK, motion, radius, spacing, TAB_BAR, useTheme, type Fill } from '@/theme';
+import { radius, spacing, TAB_BAR, useTheme, type Fill } from '@/theme';
 import { weeklyTrend } from '@/trips/score';
 
-import { instruction } from './instruction';
+import { Driving, Notices } from './driving';
 import { useDrivingLock } from './use-driving-lock';
-
-const EMPTY: string[] = [];
-
-
-function useDriverState() {
-  return useLive((s) => driverState(s.status, s.connection === 'online'));
-}
-
-/** Things the driver must know that are not the state itself. */
-function Notices({ bg, fg, driving }: { bg?: string; fg?: string; driving?: boolean }) {
-  const t = useT();
-  const [picking, setPicking] = useState(false);
-  const pick = useDemoHold((s) => s.pick);
-  const demo = useSettings((s) => s.demo);
-  const crashOn = useSettings((s) => s.crashDetection);
-  const unitOnly = useLive((s) => s.connection === 'online' && s.alertSupported === false);
-  const noGps = useLive((s) => s.connection === 'online' && gpsLost(s.gpsAt, Date.now())) && crashOn;
-  if (!demo && !unitOnly && !noGps) return null;
-  return (
-    <View accessibilityRole="alert" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm }}>
-      {demo ? <Chip icon="play" label={pick === 'drive' ? t('live.demo') : t('live.demoHeld', { state: t(`demo.${pick}`) })} bg={bg} fg={fg} onPress={driving ? undefined : () => setPicking(true)} /> : null}
-      {unitOnly ? <Chip icon="info" label={t('live.unitOnly')} bg={bg} fg={fg} /> : null}
-      {noGps ? <Chip icon="gps" label={t('live.noGps')} bg={bg} fg={fg} /> : null}
-      {picking ? <DemoPicker onClose={() => setPicking(false)} /> : null}
-    </View>
-  );
-}
-
-/* ---------- driving ---------- */
-
-/**
- * The one thing a driver reads at a glance. The color is fusion's AlertPattern and the car's face is
- * the Pi's driver state; neither is derived on the phone. An alarm is readable on its first frame:
- * color and words change at once and only the car moves. Calming down fades.
- */
-function DrivePanel({ locked }: { locked: boolean }) {
-  const t = useT();
-  const { scheme, colors } = useTheme();
-  const insets = useInsets();
-  const state = useDriverState();
-  const pattern = useLive((s) => s.alert?.pattern ?? null);
-  const reasons = useLive(useShallow((s) => s.alert?.reasons ?? EMPTY));
-  const calibration = useLive((s) => calibrationState(s.status?.drowsiness));
-  const known = pattern !== null && state !== 'offline';
-  const say = known ? instruction(pattern, state) : null;
-  const alarm = known && pattern !== 'none' ? pattern : null;
-  const fill: Fill = alarm ? colors.panel[alarm] : { bg: colors.surface, fg: colors.text, fg2: colors.textSecondary };
-
-  const big = say ? t(say.big) : t(state === 'offline' ? 'live.notConnected' : `state.${state}`);
-  const sub = say
-    ? say.why ? t(say.why) : reasons.map(translateReason).join(', ') || t(`pattern.${pattern!}`)
-    : state === 'offline' ? t('why.offline')
-    : !known ? t('pattern.unknown')
-    : calibration === 'notDone' ? t('live.calibrate')
-    : state === 'attentive' ? t('why.attentive')
-    : state === 'noFace' ? t('why.noFace')
-    : t('pattern.none');
-  const reduced = useReducedMotion();
-
-  return (
-    <Animated.View
-      style={{
-        flex: 1,
-        backgroundColor: fill.bg,
-        borderRadius: radius.lg,
-        borderCurve: 'continuous',
-        paddingTop: insets.top + spacing.md,
-        paddingHorizontal: spacing.gutter,
-        paddingBottom: spacing.xxl,
-        gap: spacing.md,
-        transitionProperty: 'backgroundColor',
-        transitionDuration: reduced || alarm ? 0 : motion.base,
-        transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
-      }}
-    >
-      <PanelStatusBar dark={alarm ? alarm === 'short_beep' || alarm === 'repeated' : scheme === 'light'} />
-      <Notices driving={locked} bg={alarm ? 'rgba(0,0,0,0.12)' : undefined} fg={fill.fg} />
-      <CarStage face={faceFor(state, pattern)} tyre={alarm ? CAR_INK : undefined} pulse={alarm !== null && ALERT_PRESENTATION[alarm].pulse} style={{ flex: 1 }} />
-      <View
-        accessible
-        accessibilityRole="summary"
-        accessibilityLiveRegion="assertive"
-        accessibilityLabel={`${big.replace('\n', ' ')}. ${sub}. ${known ? t(`pattern.${pattern}`) : t('pattern.unknown')}`}
-        style={{ gap: spacing.md, alignItems: 'center' }}
-      >
-        <Text variant="state" color={fill.fg} align="center" numberOfLines={3} adjustsFontSizeToFit>
-          {big}
-        </Text>
-        <Text variant="metricSmall" color={alarm ? fill.fg : fill.fg2} align="center">
-          {sub}
-        </Text>
-      </View>
-    </Animated.View>
-  );
-}
-
-function Driving({ bottom, locked }: { bottom: number; locked: boolean }) {
-  const t = useT();
-  const { colors } = useTheme();
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background, padding: spacing.xs, gap: spacing.xs, paddingBottom: bottom + spacing.xs }}>
-      <DrivePanel locked={locked} />
-      <HoldButton shape="wide" label={t('live.sos')} hint={t('live.sosHint')} shortHint={t('live.sosSeconds')} onComplete={() => triggerSos('manual')} />
-    </View>
-  );
-}
 
 /* ---------- parked ---------- */
 
@@ -146,7 +39,7 @@ function RoundControl({ icon, label, onPress, selected }: { icon: IconName; labe
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={selected === undefined ? undefined : { selected }}
-      style={({ pressed }) => ({ width: 92, alignItems: 'center', gap: spacing.sm, opacity: pressed ? 0.7 : 1 })}
+      style={({ pressed }) => ({ width: 76, alignItems: 'center', gap: spacing.sm, opacity: pressed ? 0.7 : 1 })}
     >
       <View style={{ width: 68, height: 68, borderRadius: radius.full, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name={icon} size={28} />
@@ -158,48 +51,67 @@ function RoundControl({ icon, label, onPress, selected }: { icon: IconName; labe
   );
 }
 
-function parkedCopy(o: { paused: boolean; btOff: boolean; connection: string; state: string; calibrated: boolean }): [StringKey, StringKey] {
-  if (o.paused) return ['banner.paused', 'live.paused.sub'];
-  if (o.connection !== 'online') {
-    if (o.btOff) return ['banner.btOff', 'banner.btOffHint'];
-    return o.connection === 'connecting' ? ['live.connecting', 'live.connecting.sub'] : ['live.offline', 'banner.offlineHint'];
-  }
-  if (o.state === 'starting') return ['live.ready', 'live.ready.starting'];
-  if (!o.calibrated) return ['live.ready', 'live.ready.calibrate'];
-  return ['live.ready', o.state === 'noFace' ? 'live.ready.noFace' : 'live.ready.seen'];
+type ParkedView = Exclude<DriveView, 'sos' | 'alert'>;
+type FixRow = { label: StringKey; detail?: StringKey; icon: IconName; to: Href };
+
+const PROTECTION: FixRow = { label: 'drive.check', icon: 'check', to: '/health' };
+
+/** B1: headline, sentence, car face and the one row that helps, for each state. */
+const PARKED: Record<ParkedView, { title: StringKey; copy: StringKey; face?: Face; fix?: FixRow }> = {
+  ready: { title: 'live.ready', copy: 'live.ready.seen' },
+  starting: { title: 'live.ready', copy: 'live.ready.starting', face: 'ok' },
+  connecting: { title: 'live.connecting', copy: 'live.connecting.sub', face: 'offline' },
+  offline: { title: 'live.offline', copy: 'banner.offlineHint', face: 'offline' },
+  btOff: { title: 'banner.btOff', copy: 'banner.btOffHint', face: 'offline' },
+  noFace: { title: 'drive.noFaceParked', copy: 'drive.noFaceParkedSub', face: 'noFace', fix: { label: 'drive.checkCamera', icon: 'eye', to: '/health' } },
+  calibrate: { title: 'drive.calibrate', copy: 'drive.calibrateSub', face: 'ok', fix: { label: 'drive.startCalibration', icon: 'calibrate', to: '/calibrate' } },
+  paused: { title: 'banner.paused', copy: 'live.paused.sub', face: 'paused' },
+  noGps: { title: 'drive.crashOff', copy: 'drive.noGpsSub', face: 'ok', fix: { label: 'drive.openArea', detail: 'drive.openAreaSub', icon: 'gps', to: '/health' } },
+  refused: { title: 'drive.refused', copy: 'drive.refusedSub', face: 'ok', fix: { label: 'drive.keepRunning', detail: 'drive.keepRunningSub', icon: 'settings', to: '/keep-running' } },
+  gap: { title: 'drive.gap', copy: 'drive.gapSub', face: 'ok', fix: { label: 'drive.keepRunning', detail: 'drive.keepRunningSub', icon: 'settings', to: '/keep-running' } },
+};
+
+/** "On" only when the detector can really arm once moving. */
+function useCrashRow(): FixRow {
+  const enabled = useSettings((s) => s.crashDetection);
+  const paused = useSettings((s) => s.paused);
+  const reason = useLive((s) => (gpsLost(s.gpsAt, Date.now()) ? 'no_gps' : s.armReason));
+  const off = !enabled || paused ? 'drive.crashDisabled' : reason === 'no_gps' ? 'drive.crashNoGps' : reason === 'no_motion' ? 'drive.crashNoMotion' : null;
+  return off
+    ? { label: 'drive.crashOff', detail: off, icon: 'crash', to: '/health' }
+    : { label: 'drive.crashOn', detail: 'drive.crashOnSub', icon: 'crash', to: '/health' };
 }
 
-function ParkedPanel() {
+function ParkedPanel({ view }: { view: ParkedView }) {
   const t = useT();
   const { scheme, colors } = useTheme();
   const insets = useInsets();
   const { height } = useWindowDimensions();
-  const paused = useSettings((s) => s.paused);
-  const demo = useSettings((s) => s.demo);
-  const connection = useLive((s) => s.connection);
-  const btOff = useLive((s) => s.btOff) && !demo;
-  const state = useDriverState();
-  const calibration = useLive((s) => calibrationState(s.status?.drowsiness));
-  const online = connection === 'online';
-  const [big, sub] = parkedCopy({ paused, btOff, connection, state, calibrated: calibration !== 'notDone' });
-  const face = paused ? 'paused' : !online ? 'offline' : state === 'attentive' ? 'ok' : faceFor(state, null);
+  const paused = view === 'paused';
+  const online = useLive((s) => s.connection === 'online');
+  const connecting = view === 'connecting';
+  const state = useLive((s) => driverState(s.status, s.connection === 'online'));
+  const spec = PARKED[view];
+  const face = spec.face ?? (state === 'attentive' ? 'ok' : faceFor(state, null));
 
   return (
-    <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', paddingTop: insets.top + spacing.md, paddingBottom: spacing.gutter, paddingHorizontal: spacing.lg, gap: spacing.md, alignItems: 'center' }}>
+    <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', paddingTop: insets.top + spacing.md, paddingBottom: spacing.lg, paddingHorizontal: spacing.xl, gap: spacing.sm, alignItems: 'center' }}>
       <PanelStatusBar dark={scheme === 'light'} />
       {/* pausing also stops the link, so its state says nothing then */}
-      {paused ? null : <Chip label={t(online ? 'live.connected' : 'live.notConnected')} dot={online ? colors.path.low : colors.textTertiary} />}
+      {paused ? null : (
+        <Chip label={t(connecting ? 'drive.connecting' : online ? 'live.connected' : 'live.notConnected')} dot={online ? colors.path.low : colors.textTertiary} />
+      )}
       <View accessible accessibilityRole="summary" accessibilityLiveRegion="polite" style={{ gap: spacing.xs }}>
         <Text variant="title" align="center">
-          {t(big)}
+          {t(spec.title)}
         </Text>
         <Text tone="secondary" align="center">
-          {t(sub)}
+          {t(spec.copy)}
         </Text>
       </View>
       {paused ? null : <Notices />}
-      <CarStage face={face} style={{ alignSelf: 'stretch', height: Math.min(236, Math.max(158, height * 0.26)) }} />
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: spacing.md, marginTop: spacing.sm }}>
+      <CarStage face={face} style={{ alignSelf: 'stretch', height: Math.min(150, Math.max(120, height * 0.2)) }} />
+      <View style={{ flexDirection: 'row', alignSelf: 'stretch', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.sm }}>
         <RoundControl icon="calibrate" label={t('live.calibrateShort')} onPress={() => router.push('/calibrate')} />
         <HoldButton shape="round" label={t('live.sosShort')} hint={t('live.sosHint')} onComplete={() => triggerSos('manual')} />
         <RoundControl
@@ -219,40 +131,70 @@ function FactTile({ fill, value, label, onPress }: { fill: Fill; value: string; 
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${label}: ${value}`}
-      style={({ pressed }) => ({ flex: 1, backgroundColor: fill.bg, borderRadius: radius.lg, borderCurve: 'continuous', padding: spacing.gutter, gap: spacing.sm, justifyContent: 'space-between', opacity: pressed ? 0.85 : 1 })}
+      style={({ pressed }) => ({ flex: 1, minHeight: 68, backgroundColor: fill.bg, borderRadius: radius.lg, borderCurve: 'continuous', paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, justifyContent: 'space-between', opacity: pressed ? 0.85 : 1 })}
     >
-      <Text variant="label" color={fill.fg}>
+      <Text variant="caption" color={fill.fg}>
         {label}
       </Text>
-      <Text variant="figure" color={fill.fg}>
+      <Text variant="title" color={fill.fg}>
         {value}
       </Text>
     </Pressable>
   );
 }
 
-function Parked() {
+function Parked({ view }: { view: ParkedView }) {
   const t = useT();
   const { colors } = useTheme();
   const insets = useInsets();
   const now = useNow(60_000);
   const trips = useDbQuery(() => db.listTrips());
   const contacts = useSecure((s) => s.contacts.length);
+  const crash = useCrashRow();
   const last = trips.find((x) => x.endedAt !== null);
   const week = weeklyTrend(trips, now, 1)[0]?.score ?? null;
+  let fix = PARKED[view].fix ?? PROTECTION;
+  if (view === 'ready') fix = crash;
+  // Without the unit the phone's own protection is the point: say what it really does.
+  if (view === 'offline') fix = { ...PROTECTION, detail: crash.label === 'drive.crashOn' ? 'drive.phoneStillDetects' : 'drive.phoneCrashOff' };
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{ padding: spacing.xs, gap: spacing.xs, paddingBottom: insets.bottom + TAB_BAR.space }}
     >
-      <ParkedPanel />
+      <ParkedPanel view={view} />
+      <Section>
+        <Row icon={fix.icon} label={t(fix.label)} detail={fix.detail ? t(fix.detail) : undefined} chevron onPress={() => router.push(fix.to)} />
+      </Section>
       {last ? <TripCard trip={last} /> : null}
       <View style={{ flexDirection: 'row', gap: spacing.xs }}>
-        <FactTile fill={colors.tile.strong} label={t('live.thisWeek')} value={week === null ? '—' : String(week)} onPress={() => router.navigate('/trips')} />
+        <FactTile fill={colors.tile.strong} label={t('live.thisWeek')} value={week === null ? '—' : String(week)} onPress={() => router.push('/trips/coaching')} />
         <FactTile fill={colors.tile.soft} label={t('live.contacts')} value={String(contacts)} onPress={() => router.push('/contacts')} />
       </View>
     </ScrollView>
+  );
+}
+
+function useParkedView(): DriveView {
+  const paused = useSettings((s) => s.paused);
+  const demo = useSettings((s) => s.demo);
+  const crashOn = useSettings((s) => s.crashDetection);
+  const gap = useDbQuery(() => lastDriveHasGap());
+  // Returns a string, so a poll that changes nothing visible does not re-render (NFR-7).
+  return useLive((s) =>
+    driveView({
+      sos: false, // an active SOS owns the whole app (app/_layout)
+      paused,
+      serviceRefused: s.serviceRefused,
+      connection: s.connection,
+      btOff: s.btOff && !demo,
+      state: driverState(s.status, s.connection === 'online'),
+      pattern: s.alert?.pattern ?? null,
+      calibrationNeeded: calibrationState(s.status?.drowsiness) === 'notDone',
+      noGps: crashOn && gpsLost(s.gpsAt, Date.now()),
+      gap,
+    }),
   );
 }
 
@@ -266,16 +208,14 @@ export function Live() {
   const focused = useIsFocused();
   const locked = useDrivingLock();
   const paused = useSettings((s) => s.paused);
-  const alarm = useLive((s) => s.connection === 'online' && s.alert !== null && s.alert.pattern !== 'none');
-  const stale = useLive((s) => gpsLost(s.gpsAt, Date.now()));
-  // With a stale speed the phone may already be parked: give the tabs back instead of trapping the driver here.
-  const hideTabs = locked && !paused && !stale;
+  const view = useParkedView();
+  const hideTabs = locked;
 
   useEffect(() => {
     useTabBar.setState({ hidden: hideTabs && focused });
     return () => useTabBar.setState({ hidden: false });
   }, [hideTabs, focused]);
 
-  if (!paused && (locked || alarm)) return <Driving locked={locked} bottom={hideTabs ? insets.bottom : insets.bottom + TAB_BAR.space} />;
-  return <Parked />;
+  if (!paused && (locked || view === 'alert')) return <Driving bottom={hideTabs ? insets.bottom : insets.bottom + TAB_BAR.space} />;
+  return <Parked view={view === 'alert' || view === 'sos' ? 'ready' : view} />;
 }

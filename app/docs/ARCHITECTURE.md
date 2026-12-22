@@ -38,7 +38,7 @@ app/
 |---|---|---|---|
 | `useSettings` | `state/settings.ts` | consent, onboarding, theme, units, base URL, demo, paused, voice/vibration, crash on/off, call target, emergency number, SOS countdown | SQLite key-value (`expo-sqlite/kv-store`), read synchronously at start |
 | `useSecure` | `state/secure.ts` | emergency contacts, Pi hotspot SSID + password | `expo-secure-store` (Android Keystore) |
-| `useLive` | `state/live.ts` | connection, last `/status`, `/alert`, `/physio`, GPS speed + fix, armed, armReason | memory only |
+| `useLive` | `state/live.ts` | connection, last `/status`, `/alert`, `/physio`, GPS speed + fix, armed, armReason, serviceRefused, sensitivitySync | memory only |
 | `useDbVersion` | `state/db-api.ts` | a counter bumped on every DB write | — |
 | SQLite `sahi.db` | `state/db.ts` | trips, events, HR samples, incidents | yes; `db.web.ts` keeps the same API in memory for the web build |
 
@@ -77,13 +77,22 @@ flowchart LR
   calibration) never re-renders on a poll, and live video is never rendered while driving. See
   [VALIDATION.md](VALIDATION.md) → performance.
 
-## Alerts (`services/alerts.ts`, `pi/alert.ts`)
+## Alerts (`services/alerts.ts`, `alert-policy.ts`, `alerts-sync.ts`, FR-ALT-1..5)
 
-Input: `/alert` `pattern` only. On a rise in severity: haptics (per the vibration setting), a spoken
-English line (`expo-speech`), and a notification if the app is not on screen. `repeated` / `continuous` / `max` repeat the voice every 8 / 5 / 4 s while active.
+Input: fusion's `AlertPattern` and its reasons. `alert-policy.ts` (pure) picks the category (drowsiness, distraction, phone, drinking; the unit's reason first, then the driver state), the words shared by screen, voice and notification, and the output the driver's per-category settings allow. On a rise in severity: vibration (longer per level), a spoken line, and a notification on a channel matching the sound / vibration choice. `repeated` and above repeat every 8 / 5 / 4 s (voice at most every 8 s). `max` ignores every switch and uses the `alerts_max` channel on the alarm stream. A mild `short_beep` of the same category is held for 60 s, 180 s during the first week (gentle start); stronger patterns are never held. The phone switches never mute the unit's buzzer.
+
+Sensitivity per category goes to the unit as pi-link 1.8 `category_sensitivity`, only when health lists that capability. It shows as saved only after the unit echoes it, and is re-sent on each reconnect (30 s retry after a failure). The 1.8 unit stores it; fusion does not apply it yet.
+
 The driver state behind the car's face on Drive comes from the models' categorical states in `/status`
-(`drowsiness.state`, `hybrid.call` / `texting`); its color from the pattern. No model score is
-compared with a threshold anywhere in the app (`grep` for the scores: they are only displayed).
+(`drowsiness.state`, `hybrid.call` / `texting`). No model score is compared with a threshold anywhere in the app (`grep` for the scores: they are only displayed).
+
+## Drive screen and monitoring (FR-DRV-1..6, FR-SET-7)
+
+- `services/monitor-view.ts` is the one priority order: active SOS, strongest alert, lost protection, normal. Parked Drive and the notification use it.
+- Driving lock (`screens/drive/use-driving-lock.ts`): above 10, unlock below 7 km/h. With no speed the lock is held until the drive is over (no unit and no trip) for 60 s.
+- `services/monitor-status.ts`, while monitoring runs: a headless JS task and a partial wake lock keep JS timers firing with the screen off; the location service's notification is rewritten in place (monitoring, unit not connected, alert); an alarm posts "Monitoring stopped" if the beat stops coming back; a refused service is flagged (`useLive.serviceRefused`) and retried when the app comes forward.
+- Heartbeat: every 5 s to key-value storage. A silence over 12 s while a trip was open and the unit connected is written to the `monitoring` table with `gapUntil`; Drive then shows "Check your last drive". A pause writes a row with `gapUntil = null` (logged, not a gap).
+- Detection health (`/health`, `screens/drive/health*`): one row and one fix per problem (FR-UNT-4/5).
 
 **Demo mode** replays a two-minute drive. Tapping the "Demo drive" chip on Drive holds one state instead
 (`demo/hold.ts`): each pick is sent as a new alert episode, so it always sounds. A held alarm never
@@ -143,7 +152,8 @@ Explicit private result receivers correlate UUID, recipient, attempt and part. R
 | `startCrashAlarm()` / `setSiren(on)` / `stopCrashAlarm()` | `AudioTrack` (`USAGE_ALARM`), `CameraManager.setTorchMode`, `setShowWhenLocked` | siren in silent mode, strobe, over the lock screen |
 | `sayAlarm(text)` / `listenForOk(ms)` | `TextToSpeech` on the alarm stream, `SpeechRecognizer` (on-device when available) | the "Are you OK?" voice check |
 | `canUseFullScreen()` / `openFullScreenSettings()` | `NotificationManager.canUseFullScreenIntent` (Android 14+) | the lock-screen grant |
-| `notify(id, channel, title, body, url)` / `cancel(id)` | `NotificationCompat`, channels `alerts` and `sos` (alarm sound, full-screen intent) | avoids `expo-notifications`, which bundles Firebase Messaging |
+| `keepAlive`, `updateMonitoring`, `armStopNotice` / `cancelStopNotice`, `batteryUnrestricted` | `HeadlessJsTaskContext`, wake lock, `activeNotifications`, `AlarmManager`, `PowerManager` (`Monitoring.kt`) | screen-off timers, live notification text, notice after process death |
+| `notify(id, channel, title, body, url)` / `cancel(id)` | `NotificationCompat`, channels `alerts*` (one per sound / vibration choice, `alerts_max` on the alarm stream) and `sos` (alarm sound, full-screen intent) | avoids `expo-notifications`, which bundles Firebase Messaging |
 | `startMotion(hz)` / `stopMotion()` + `onMotion` event | `SensorManager` on a `HandlerThread` | keeps sampling in the background |
 | `joinWifi(ssid, password)` / `unbindNetwork()` | `WifiNetworkSpecifier` + `bindProcessToNetwork` | the hotspot has no internet |
 | `hasTelephony()` | `PackageManager.FEATURE_TELEPHONY` | tablets |

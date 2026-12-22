@@ -51,6 +51,8 @@ class SahiNativeModule : Module() {
   private var wifiCallback: ConnectivityManager.NetworkCallback? = null
   private var alarm: CrashAlarm? = null
   private fun alarm() = alarm ?: CrashAlarm(context).also { alarm = it }
+  private var monitoring: Monitoring? = null
+  private fun monitoring() = monitoring ?: Monitoring(context).also { monitoring = it }
 
   override fun definition() = ModuleDefinition {
     Name("SahiNative")
@@ -71,6 +73,15 @@ class SahiNativeModule : Module() {
     Function("resumeSos") { SosRuntime.get(context).runCycle() }
     Function("mirroredSos") { uuid: String -> SosRuntime.get(context).mirrored(uuid) }
     Function("clearSos") { SosRuntime.get(context).clear() }
+
+    // Monitoring foreground service (Monitoring.kt).
+    Function("keepAlive") { on: Boolean -> monitoring().keepAlive(on) }
+    Function("updateMonitoring") { task: String, title: String, body: String, stoppedTitle: String, stoppedBody: String ->
+      monitoring().update(task, title, body, stoppedTitle, stoppedBody)
+    }
+    Function("armStopNotice") { afterMs: Double, title: String, body: String -> monitoring().armStopNotice(afterMs, title, body) }
+    Function("cancelStopNotice") { monitoring().cancelStopNotice() }
+    Function("batteryUnrestricted") { monitoring().batteryUnrestricted() }
 
     // Through Telecom so the call can start on speaker (the driver may not reach the phone).
     AsyncFunction("call") { number: String, speaker: Boolean ->
@@ -138,6 +149,7 @@ class SahiNativeModule : Module() {
         .setContentIntent(pending)
         .setAutoCancel(true)
         .setOnlyAlertOnce(!sos)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       if (sos) n.setFullScreenIntent(pending, true)
       if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED ||
         Build.VERSION.SDK_INT < 33
@@ -183,6 +195,7 @@ class SahiNativeModule : Module() {
 
     OnDestroy {
       stopMotion()
+      monitoring?.keepAlive(false)
       alarm?.stop(null)
       appContext.reactContext?.let { SosRuntime.get(it).changed = null }
     }
@@ -209,6 +222,27 @@ class SahiNativeModule : Module() {
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
           )
+        }
+      )
+    }
+    // FR-ALT-4. Android fixes a channel's sound and vibration, so each combination is its own.
+    // The strongest alarm plays on the alarm stream, so a silenced phone still hears it.
+    listOf(
+      Triple("alerts_sound", "Driver alerts, no vibration", true to false),
+      Triple("alerts_vib", "Driver alerts, vibration only", false to true),
+      Triple("alerts_quiet", "Driver alerts, silent", false to false),
+      Triple("alerts_max", "Strongest alarm", true to true),
+    ).forEach { (id, name, output) ->
+      if (nm.getNotificationChannel(id) != null) return@forEach
+      val max = id == "alerts_max"
+      nm.createNotificationChannel(
+        NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+          enableVibration(output.second)
+          if (output.second) vibrationPattern = if (max) longArrayOf(0, 600, 150, 600, 150, 600) else longArrayOf(0, 250, 120, 250)
+          if (output.first) setSound(
+            RingtoneManager.getDefaultUri(if (max) RingtoneManager.TYPE_ALARM else RingtoneManager.TYPE_NOTIFICATION),
+            AudioAttributes.Builder().setUsage(if (max) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION).build()
+          ) else setSound(null, null)
         }
       )
     }

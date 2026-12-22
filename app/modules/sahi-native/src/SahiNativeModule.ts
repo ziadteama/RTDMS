@@ -28,6 +28,15 @@ declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   openFullScreenSettings(): void;
   notify(id: number, channel: NotifyChannel, title: string, body: string, url: string | null): void;
   cancel(id: number): void;
+  /** Keeps JS timers and the CPU running with the screen off while monitoring. */
+  keepAlive(on: boolean): void;
+  /** Rewrites the location service notification; false = that service is not running, which is
+   * posted as its own notification unless `stoppedTitle` is empty. */
+  updateMonitoring(task: string, title: string, body: string, stoppedTitle: string, stoppedBody: string): boolean;
+  /** Posts "monitoring stopped" unless pushed back or cancelled within `afterMs`. */
+  armStopNotice(afterMs: number, title: string, body: string): void;
+  cancelStopNotice(): void;
+  batteryUnrestricted(): boolean;
   startMotion(hz: number): void;
   stopMotion(): void;
   joinWifi(ssid: string, password: string): Promise<boolean>;

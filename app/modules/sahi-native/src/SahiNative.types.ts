@@ -38,7 +38,7 @@ export type SahiNativeModuleEvents = {
   onSosChange: () => void;
 };
 
-export type NotifyChannel = 'alerts' | 'sos';
+export type NotifyChannel = 'alerts' | 'alerts_sound' | 'alerts_vib' | 'alerts_quiet' | 'alerts_max' | 'sos';
 
 export type FaceSample = {
   faceFound: boolean;
