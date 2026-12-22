@@ -52,7 +52,10 @@
       [
         "expo-font",
         {
-          "fonts": ["./assets/fonts/Outfit-Regular.ttf", "./assets/fonts/Outfit-Bold.ttf"]
+          "fonts": [
+            "./assets/fonts/Outfit-Regular.ttf",
+            "./assets/fonts/Outfit-Bold.ttf"
+          ]
         }
       ],
       [
@@ -96,7 +99,8 @@
           "modes": [],
           "bluetoothAlwaysPermission": false
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,
