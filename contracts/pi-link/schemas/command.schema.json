@@ -12,7 +12,8 @@
         "test_alert",
         "calibrate",
         "restart",
-        "shutdown"
+        "shutdown",
+        "forget_owner"
       ]
     },
     "pattern": {

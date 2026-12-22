@@ -1,0 +1,6 @@
+{
+  "token": "ABCD-2345-EFGH-6789",
+  "claim": true,
+  "owner_secret": "example_owner_secret_0123456789abcdef",
+  "contract": 1
+}
