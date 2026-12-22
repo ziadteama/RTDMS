@@ -94,7 +94,8 @@ export function createCloudSession({
       const install = url ? current(url) : null;
       if (!url || !install) return false;
       const res = await send(url, { method: 'DELETE', path: '/installs/me' }, bearer(install));
-      if (res?.status !== 204) return false;
+      // 401 = the service no longer knows this install, so there is nothing left to delete.
+      if (res?.status !== 204 && res?.status !== 401) return false;
       store.write(null);
       return true;
     },

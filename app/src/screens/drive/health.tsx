@@ -17,8 +17,10 @@ import { driverState } from '@/pi/alert';
 import { calibrationState } from '@/pi/calibration-state';
 import { parseHealth } from '@/pi/parse';
 import type { PiHealth } from '@/pi/types';
+import { activeContacts } from '@/services/contact';
 import { permission, type PermissionKey } from '@/services/permissions';
 import { pi } from '@/services/pi';
+import { useDbQuery } from '@/state/db';
 import { useLive } from '@/state/live';
 import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
@@ -83,7 +85,8 @@ export default function Health() {
   const serviceRefused = useLive((s) => s.serviceRefused);
   const seesFace = useLive((s) => driverState(s.status, s.connection === 'online') !== 'noFace');
   const calibrationNeeded = useLive((s) => calibrationState(s.status?.drowsiness) === 'notDone');
-  const contacts = useSecure((s) => s.contacts.length);
+  const saved = useSecure((s) => s.contacts);
+  const contacts = useDbQuery(() => activeContacts(saved).length);
 
   const run = async (fix: Fix) => {
     const to = ROUTES[fix];

@@ -15,6 +15,8 @@ export type LiveState = {
   link: 'ble' | 'http' | null;
   /** The phone's Bluetooth is switched off, so the unit cannot be reached over Bluetooth. */
   btOff: boolean;
+  /** The unit refused this phone's pairing (an old pairing after contract 1.8): pair again. */
+  pairAgain: boolean;
   lastOkAt: number | null;
   status: PiStatus | null;
   alert: PiAlert | null;
@@ -40,6 +42,7 @@ export const INITIAL_LIVE: LiveState = {
   connection: 'connecting',
   link: null,
   btOff: false,
+  pairAgain: false,
   lastOkAt: null,
   status: null,
   alert: null,

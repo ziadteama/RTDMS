@@ -100,11 +100,11 @@ Edge: no mobile signal (SMS queued); airplane mode; contact without Egypt prefix
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| FR-CON-1 | A person can install Sahi as **contact-only**: no driver onboarding, no unit, no camera permission | Must | new |
-| FR-CON-2 | Contact enrolment: invitation link/code from the driver, phone OTP verification, explicit consent; opt out any time (both sides) | Must | new |
-| FR-CON-3 | Emergency inbox: push on SOS carries the alert only; driver name, location and timestamp are fetched after the contact signs in (ADR-019); actions call driver, open Maps, acknowledge ("I'm on it") | Must | new |
+| FR-CON-1 | A person can install Sahi as **contact-only**: no driver onboarding, no unit, no camera permission | Must | app built (role at A1, no driver permissions); not tried on a phone |
+| FR-CON-2 | Contact enrolment: invitation link/code from the driver, phone OTP verification, explicit consent; opt out any time (both sides) | Must | app built (code, OTP, consent, app opt out); invitation links and a decline or opt-out record on the service are not built; unit tests only |
+| FR-CON-3 | Emergency inbox: push on SOS carries the alert only; driver name, location and timestamp are fetched after the contact signs in (ADR-019); actions call driver, open Maps, acknowledge ("I'm on it") | Must | app built (inbox, detail, push registration); no push sender or Firebase config yet, the service sends no driver phone, and no inbox while the phone is moving in driver mode |
 | FR-CON-4 | Acknowledgement (a person acting) is propagated to the driver's delivery row as a state separate from delivery (`openapi` `delivery_attempts` vs `acknowledgements`) | Should | driver row in C2, live service unverified |
-| FR-CON-5 | A user may hold both roles (dual-role) without re-onboarding | Could | new |
+| FR-CON-5 | A user may hold both roles (dual-role) without re-onboarding | Could | app built; unit tests |
 | FR-CON-6 | Contacts without the app still get SMS (no loss of coverage) | Must | phone SMS to every contact; cloud SMS when that fails or is unconfirmed |
 
 Edge: contact changes number; contact declines; push token expired; contact receives retraction after viewing; driver deletes account.
@@ -137,8 +137,8 @@ Edge: very short trip; trip with unit offline gap; score changes when scoring ve
 | FR-UNT-2 | Transport: BLE first (alerts, status, <100 ms trigger), Wi-Fi only for video, routing bound to the Pi network so mobile data still works | Must | extend (`pi/ble`, `services/ble-link.ts`) |
 | FR-UNT-3 | Guided eye/position calibration with framing check, 10 s/3 s steps, voice cues, confirmation; recalibrate any time | Must | exists (`screens/calibration`, `pi-calibration`) |
 | FR-UNT-4 | Detection health: camera, models running, temperature/throttle, last frame age — shown to the driver as plain readiness; engineering numbers in Diagnostics only | Must | extend (`pi/health.py`, `app/health.tsx`) |
-| FR-UNT-5 | Guided recovery for unit-offline, camera blocked, contract version mismatch, forget/re-pair | Should | extend (states-running 14,15) |
-| FR-UNT-6 | Firmware version display; signed OTA with rollback; lost-phone ownership reset | Should | new |
+| FR-UNT-5 | Guided recovery for unit-offline, camera blocked, contract version mismatch, forget/re-pair | Should | app built for offline, forget, pair again and reset steps; not tried against a unit |
+| FR-UNT-6 | Firmware version display; signed OTA with rollback; lost-phone ownership reset | Should | version display and reset steps in the app; OTA not built (no `ota` capability in the contracts, update flow is demo only) |
 | FR-UNT-7 | The unit shall keep working alone (buzzer alerts) without a phone | Must | exists (`pi/runtime.py`) |
 
 Edge: phone not the owner; two units; unit shipped with stale contract; OTA power loss; thermal throttle at 50 °C.
@@ -167,9 +167,9 @@ Edge: Wi-Fi out of range; storage full; unit overwrote the clip; download interr
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| FR-ACC-1 | Anonymous install identity (random UUID in Keystore) plus a per-install secret authenticates cloud calls; revocable and rotatable; one install cannot read another's data; wiped on reset | Must | extend (UUID exists in `secure-install-id`; app registers and authenticates per install, `services/relay/session.ts`; rotation pending) |
-| FR-ACC-2 | Optional phone-OTP verified identity, required to enrol as a contact | Should | new |
-| FR-ACC-3 | Device management: list/revoke paired unit and contact registrations | Should | new |
+| FR-ACC-1 | Anonymous install identity (random UUID in Keystore) plus a per-install secret authenticates cloud calls; revocable and rotatable; one install cannot read another's data; wiped on reset | Must | app registers and authenticates per install (`services/relay/session.ts`, driver and contact installs separate); rotation pending |
+| FR-ACC-2 | Optional phone-OTP verified identity, required to enrol as a contact | Should | app built for contacts; not tried against a live service |
+| FR-ACC-3 | Device management: list/revoke paired unit and contact registrations | Should | app built (forget unit, remove a contact's app access by re-sending the list without them; the service has no revoke) |
 | FR-ACC-4 | The cloud stores only SOS records (id, kind, coordinates, timestamps, delivery state); coordinates deleted within 24 h hard maximum including queues and logs; coordinate-free emergency metadata kept 30 days (assumption — confirm); no trips, biometrics or footage | Must | new (`relay/` rebuild, `contracts/sos-relay` v2) |
 
 - **AC-ACC-1** At creation +24 hours, coordinates are inaccessible through every API and absent from live databases, queues and application logs. Verify using seeded records and an automated expiry audit (TC-ACC-PURGE).
@@ -181,10 +181,10 @@ Edge: Wi-Fi out of range; storage full; unit overwrote the clip; download interr
 |---|---|---|---|
 | FR-SET-1 | Settings: theme, alerts, emergency (countdown, crash detection, contacts), unit, privacy, about | Must | exists |
 | FR-SET-2 | Permission checklist with recovery and ColorOS/vendor guidance (battery, auto-launch) | Must | exists (flow-1; `permissions.ts`) |
-| FR-SET-3 | Delete all data (app restarts at consent; trips, contacts gone); cloud deletion of registrations/records | Must | exists locally (D12) / new cloud |
-| FR-SET-4 | Retention choices for trips/clips; data export | Should | delete, export and retention functions built; the Settings screens must call them |
+| FR-SET-3 | Delete all data (app restarts at consent; trips, contacts gone); cloud deletion of registrations/records | Must | app built: phone data, unit ownership when reachable, cloud installs with retry (unit tests) |
+| FR-SET-4 | Retention choices for trips/clips; data export | Should | app built (retention, export, delete drives and heart rate); unit tests |
 | FR-SET-5 | Hidden Diagnostics (version tap ×7) holds engineering controls; none on driver screens | Must | exists (D5) |
-| FR-SET-6 | Consent and ability to disable monitoring; contact consent management | Must | extend |
+| FR-SET-6 | Consent and ability to disable monitoring; contact consent management | Must | app built (pause, contact consent); contact consent is not stored on the service beyond the accepted invitation |
 | FR-SET-7 | Monitoring survives app kill / reboot where the OS allows; gap detection by heartbeat on next start | Should | new (hard-cases 4.1; no heartbeat code found) |
 
 - **AC-SET-1** Given Settings → Privacy → Delete all data, When confirmed, Then the app restarts at consent with no trips or contacts (D12).
@@ -249,17 +249,17 @@ Evidence: **none** = no test or run; **unit** = automated test exists (container
 | FR-SOS-4/5 | `SosEngine.kt`, `SosResult`, `sos-controller.ts` | `multipartEvidenceAndRetry`, `interruptedSubmission`, `sos-controller.test.ts`, D10 | SAH-7 JVM and composer tests passed, C2 carrier and process-death checks open, cloud client `sos-cloud.test.ts`, live service open |
 | FR-SOS-6/9 | `SosEngine.kt`, `sos-cloud.ts`, `relay/` | `allClearOnlyToThoseReachedOrUnknown`, `sos-cloud.test.ts`, TC-SOS-RETRACT, TC-ACC-PURGE | unit; device and server checks open |
 | FR-SOS-8 | `app/src/screens/setup/` (first run, test message), `app/src/screens/settings/contacts.tsx`, `services/phone.ts`, `modules/sahi-native` `TestSms.kt` | `setup.test.tsx`, `phone.test.ts` | unit; test SMS not compiled or sent on a phone |
-| FR-CON-1..5 | new (app contact mode, `relay/`) | AC-CON-1..3, TC-CON-* | none |
+| FR-CON-1..5 | `app/src/screens/contact/`, `services/contact-role.ts`, `services/push.ts`, `relay/` | AC-CON-1..3, TC-CON-* | `contact-role.test.ts`, `contact.test.tsx`, `push.test.ts` |
 | FR-TRP-1/2 | `app/src/trips/score.ts`, `services/trips.ts`, `state/db.ts` | `score.test.ts`, `trips.test.ts`, `db.test.ts` | unit |
 | FR-TRP-3..6 | `app/src/screens/trips/`, `services/trips.ts` | `trips.test.tsx`, TC-TRP-* | unit |
 | FR-UNT-1 | `pi/src/rtdms_pi/pairing.py`, `app/src/pi/pairing.ts`, `app/src/screens/setup/pair.tsx` | D6, TC-UNT-PAIR, `pairing.test.ts`, `setup.test.tsx` | app side against a simulated 1.8 unit; no real unit yet |
 | FR-UNT-2 | `pi/src/rtdms_pi/ble/`, `app/src/services/ble-link.ts` | `ble-link.test.ts`, bench in [[Phone-Pi Link]] | bench numbers exist (Pi Bluetooth ran) |
 | FR-UNT-3 | `app/src/screens/setup/pi-calibration/` | D11, `calibration.test.tsx` | unit |
 | FR-UNT-4/5 | `pi/health.py`, `app/src/screens/drive/health*` | TC-UNT-HEALTH | `health-problems.test.ts`; device TBD |
-| FR-UNT-6 | new | TC-UNT-OTA | none |
+| FR-UNT-6 | `app/src/screens/settings/update.tsx` | TC-UNT-OTA | `settings.test.tsx` (no-OTA view) |
 | FR-CLP-1..3 | `pi/src/rtdms_pi/incidents/`, `app/src/services/clips.ts`, `screens/trips/` | `clips.test.ts`, M5, TC-CLP-* | app: unit; Pi camera path never run |
-| FR-ACC-* | `app/src/state/secure-install-id.ts`, `app/src/services/relay/`, `relay/` | `secure-install-id.test.ts`, TC-ACC-* | unit (install id) |
-| FR-SET-1..3,5 | `app/src/screens/settings/`, `services/permissions.ts`, `app/privacy.tsx` | D5, D12 | none (device) |
+| FR-ACC-* | `app/src/services/relay/`, `screens/settings/devices.tsx`, `relay/` | TC-ACC-* | `contact.test.ts` (revoke) |
+| FR-SET-1..3,5 | `app/src/screens/settings/`, `services/permissions.ts`, `app/privacy.tsx` | D5, D12 | `settings.test.tsx`, `privacy.test.ts`; device TBD |
 | FR-SET-7 | `app/src/services/monitor-status.ts`, `sahi-native/Monitoring.kt` | TC-SET-GAP | `monitor-status.test.ts`; device TBD (no restart after reboot) |
 | FR-DET-1..4 | `models/`, `fusion/`, `pi/` | model suites + [[HIL Test Campaign]] | see [[Face Subsystem]], [[Distraction Subsystem]] |
 | FR-DET-5 | `models/physiology/`, `pi/garmin_source.py` | physiology Docker verify | unit/replay |

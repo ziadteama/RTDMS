@@ -9,6 +9,7 @@ import { PhoneSettings } from '@/components/illustrations';
 import { Row, Section } from '@/components/list';
 import { useT, type StringKey } from '@/i18n';
 import { permission, type PermissionKey, type PermissionState } from '@/services/permissions';
+import { useSettings } from '@/state/settings';
 
 import { useSetupStep } from './progress';
 import { SetupPage } from './setup-page';
@@ -30,6 +31,7 @@ export default function Permissions() {
   const [blockedKey, setBlockedKey] = useState<PermissionKey | null>(null);
   const [busy, setBusy] = useState(false);
   const blockedNow = useRef<PermissionKey | null>(null);
+  const onboarded = useSettings((s) => s.onboarded);
   useSetupStep('/permissions');
 
   // A check cannot tell "blocked" from "not asked": keep what a request told us until it is granted.
@@ -66,7 +68,7 @@ export default function Permissions() {
   if (blocked) {
     const name = t(blocked.name);
     return (
-      <SetupPage step="permissions" onBack={() => setBlockedKey(null)}>
+      <SetupPage step="permissions" progress={!onboarded} onBack={() => setBlockedKey(null)}>
         <Scene><PhoneSettings glyph="pin" switches={false} /></Scene>
         <TitleCard title={t('onb.perm.blockedTitle', { name })} copy={t(blocked.blocked)}>
           <Button title={t('onb.perm.openSettings')} onPress={() => void Linking.openSettings()} />
@@ -80,8 +82,10 @@ export default function Permissions() {
   return (
     <SetupPage
       step="permissions"
+      progress={!onboarded}
       actions={all
-        ? <Button title={t('onb.continue')} onPress={() => router.push('/keep-running')} />
+        // Opened from Settings there is no next step.
+        ? <Button title={t('onb.continue')} onPress={() => (onboarded ? router.back() : router.push('/keep-running'))} />
         : <Button title={t('onb.perm.allow')} loading={busy} onPress={() => void allow()} />}
     >
       <TitleCard title={t(all ? 'onb.perm.allTitle' : 'onb.perm.askTitle')} copy={t(all ? 'onb.perm.allCopy' : 'onb.perm.askCopy')} />

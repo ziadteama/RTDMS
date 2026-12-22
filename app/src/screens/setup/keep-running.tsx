@@ -40,6 +40,7 @@ export default function KeepRunning() {
   const [done, setDone] = useState(false);
   const [battery, setBattery] = useState(unrestricted);
   const vendor = colorOs();
+  const onboarded = useSettings((s) => s.onboarded);
   useSetupStep('/keep-running');
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') setBattery(unrestricted()); });
@@ -49,7 +50,7 @@ export default function KeepRunning() {
 
   if (done) {
     return (
-      <SetupPage step="keepRunning" onBack={() => setDone(false)}>
+      <SetupPage step="keepRunning" progress={!onboarded} onBack={() => setDone(false)}>
         <Scene><PhoneSettings glyph="check" /></Scene>
         <TitleCard title={t('phone.doneTitle')} copy={t('phone.doneCopy')}>
           {battery === false && <Text accessibilityRole="alert">{report}</Text>}
@@ -64,6 +65,7 @@ export default function KeepRunning() {
   return (
     <SetupPage
       step="keepRunning"
+      progress={!onboarded}
       actions={
         <>
           <Button title={t('phone.confirm')} onPress={() => { setBattery(unrestricted()); setDone(true); }} />

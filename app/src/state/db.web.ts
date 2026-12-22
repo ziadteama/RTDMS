@@ -63,6 +63,10 @@ export const db: Db = {
     hr.push({ tripId, t, bpm });
   },
   hr: (tripId) => hr.filter((h) => h.tripId === tripId),
+  deleteHr() {
+    hr = [];
+    bump();
+  },
   addIncident(i, localId) {
     const id = localId ?? seq++;
     incidents.push({ ...i, id });

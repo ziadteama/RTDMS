@@ -6,7 +6,7 @@
  */
 import { getBleLink } from '@/pi/ble';
 import { requestBlePermissions } from '@/pi/ble/permissions';
-import { setLive } from '@/state/live';
+import { setLive, useLive } from '@/state/live';
 import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 
@@ -48,6 +48,7 @@ export function startBleLink(): () => void {
     const key = p ? `${p.name}\n${p.token ?? ''}` : '';
     if (key === wanted) return;
     wanted = key;
+    setLive({ pairAgain: false });
     if (!p) {
       link.stop();
       setLive({ btOff: false });
@@ -67,6 +68,8 @@ export function startBleLink(): () => void {
 
   const offState = link.onState((state) => {
     setLive({ btOff: link.btOff });
+    if (state === 'online') setLive({ pairAgain: false });
+    else if (link.lastError === 'auth') setLive({ pairAgain: true });
     const id = link.deviceId;
     if (state === 'online' && id && id !== useSettings.getState().bleDeviceId) useSettings.getState().set({ bleDeviceId: id });
   });
@@ -84,4 +87,12 @@ export function startBleLink(): () => void {
     link.stop();
     setLive({ btOff: false });
   };
+}
+
+/** A paired unit this phone can no longer open: refused, or (release) paired without a secret. */
+export function useNeedsPairing(): boolean {
+  const refused = useLive((s) => s.pairAgain);
+  const noSecret = useSecure((s) => !s.piToken);
+  const paired = useSettings((s) => !!s.bleName && !s.demo);
+  return paired && (refused || (noSecret && !__DEV__));
 }

@@ -106,6 +106,10 @@ export const db: Db = {
     sql.runSync('INSERT INTO hr (trip_id, t, bpm) VALUES (?, ?, ?)', tripId, t, bpm);
   },
   hr: (tripId) => sql.getAllSync<{ t: number; bpm: number }>('SELECT t, bpm FROM hr WHERE trip_id = ? ORDER BY t', tripId),
+  deleteHr() {
+    sql.runSync('DELETE FROM hr');
+    bump();
+  },
   addIncident(i, localId) {
     const r = sql.runSync('INSERT INTO incidents (id, trip_id, t, data) VALUES (?, ?, ?, ?)', localId ?? null, i.tripId, i.t, JSON.stringify(i));
     bump();

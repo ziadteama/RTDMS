@@ -49,6 +49,17 @@ function Category({ category, onDone }: { category: (typeof CATEGORIES)[number];
     const { alerts, set: save } = useSettings.getState();
     save({ alerts: { ...alerts, [category.key]: { ...alerts[category.key], ...patch } } });
   };
+  // No switches that would do nothing: the unit raises no drinking alert yet.
+  if (category.key === 'drinking') {
+    return (
+      <>
+        <Scene><Car face={category.face} height={150} /></Scene>
+        <TitleCard title={t(category.label)} copy={t('alerts.noDrinking')}>
+          <Button title={t('alerts.done')} onPress={onDone} />
+        </TitleCard>
+      </>
+    );
+  }
   return (
     <>
       <Scene><Car face={category.face} height={150} /></Scene>
@@ -144,7 +155,7 @@ export default function Alerts() {
       </Card>
       <Section title={t('alerts.categories')} footer={t('alerts.maxAlways')}>
         {CATEGORIES.map((c) => (
-          <Row key={c.key} label={t(c.label)} value={t(alerts[c.key].enabled ? `alerts.${alerts[c.key].sensitivity}` : 'alerts.off')} chevron onPress={() => setOpen(c.key)} />
+          <Row key={c.key} label={t(c.label)} value={t(c.key === 'drinking' ? 'alerts.notYet' : alerts[c.key].enabled ? `alerts.${alerts[c.key].sensitivity}` : 'alerts.off')} chevron onPress={() => setOpen(c.key)} />
         ))}
       </Section>
       <Section title={t('alerts.start')}>

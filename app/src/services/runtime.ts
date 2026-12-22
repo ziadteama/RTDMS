@@ -3,18 +3,17 @@ import { I18nManager } from 'react-native';
 
 import { seedDemoHistory } from '@/demo/seed';
 import { db } from '@/state/db';
-import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 
 import { startAlertEngine } from './alerts';
 import { startSensitivitySync } from './alerts-sync';
 import { startBleLink } from './ble-link';
 import { startCalibrationSync } from './calibration-sync';
+import { syncContactsIfNeeded } from './contact';
 import { startIncidentDelivery } from './incident-delivery';
 import { startMonitor } from './monitor';
 import { startMonitorStatus } from './monitor-status';
 import { startPoller } from './poller';
-import { syncRelayContacts } from './relay/contacts';
 import { startTripManager } from './trips';
 
 /**
@@ -49,13 +48,7 @@ export function useRuntime(): void {
   }, []);
 
   useEffect(() => {
-    const { contacts, setContacts } = useSecure.getState();
-    const driverName = useSettings.getState().driverName ?? 'Driver';
-    if (contacts.length > 0 && contacts.some((c) => c.relayStatus === 'failed' || !c.relayStatus)) {
-      void syncRelayContacts(driverName, contacts).then((synced) => {
-        setContacts(synced);
-      });
-    }
+    void syncContactsIfNeeded();
   }, []);
 
   // Not gated on onboarding: pairing happens during it and the pair screen waits for the link.

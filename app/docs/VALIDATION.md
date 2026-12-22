@@ -36,7 +36,7 @@ Read the output, not the exit code (Agent Guide §4).
 | `src/services/sos-message.test.ts` | GSM-7 charset assertion, length <= 160 for worst-case coordinates/time, 5 decimals, no URL, crash and manual variants with/without location |
 | `src/services/relay/client.test.ts` | relay client against fake fetch: Bearer and X-Install-Id headers, registration timeout, 429 rate limit handling, bad JSON / schema invalid -> null |
 | `sos-controller.test.ts`, `SosEngineTest.kt` | composer, demo, cancellation race, deadline recovery, part evidence, retries and cleanup |
-| `src/state/secure-install-id.test.ts` | random UUID v4 install ID created on first run, persisted in Keystore, wiped on reset |
+| `src/state/secure-install-id.test.ts` | the unit's Pi token stays in the Keystore and is wiped on reset |
 
 ## 3. Device checks (a phone, a dev build or release build)
 

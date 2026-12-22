@@ -6,13 +6,16 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 
 import { Button } from '@/components/button';
 import { Car } from '@/components/car';
+import { ConfirmSheet } from '@/components/choice-sheet';
 import { ContentState } from '@/components/content-state';
 import { Scene, TitleCard } from '@/components/flow';
 import { PhoneSettings, RoadScene } from '@/components/illustrations';
 import { Card } from '@/components/panel';
+import { Text } from '@/components/text';
 import { t } from '@/i18n';
 import { syncClips, usePollPending } from '@/services/clips';
 import { currentTripId, finalizeTrip, setPassenger } from '@/services/trips';
+import { deleteTrip } from '@/services/trips-data';
 import { db, useDbQuery } from '@/state/db';
 import { useLive } from '@/state/live';
 import { motion, spacing } from '@/theme';
@@ -32,6 +35,37 @@ function useOpening(from: number | null) {
   }, [p]);
   const start = from === null ? 0 : Math.min(from, height) - height * 0.15;
   return useAnimatedStyle(() => ({ transform: [{ translateY: (1 - p.get()) * start }] }));
+}
+
+/** The last card of a finished drive: heart rate when there is any, and removing the drive. */
+function DriveFooter({ tripId }: { tripId: number }) {
+  const [ask, setAsk] = useState(false);
+  const [kept, setKept] = useState(false);
+  const heart = useDbQuery(() => {
+    const bpm = db.hr(tripId).map((p) => p.bpm);
+    return bpm.length
+      ? { avg: Math.round(bpm.reduce((a, b) => a + b, 0) / bpm.length), lo: Math.round(Math.min(...bpm)), hi: Math.round(Math.max(...bpm)) }
+      : null;
+  });
+  return (
+    <>
+      <ListCard>
+        {heart ? <LinkRow icon="heart" label={t('recap.heart', heart)} detail={t('recap.heartNote')} /> : null}
+        <LinkRow icon="delete" label={t('recap.delete')} onPress={() => { setKept(false); setAsk(true); }} />
+        {kept ? <Text accessibilityRole="alert">{t('recap.deleteKept')}</Text> : null}
+      </ListCard>
+      {ask ? (
+        <ConfirmSheet title={t('recap.deleteTitle')} copy={t('recap.deleteCopy')} confirm={t('recap.delete')} destructive
+          onCancel={() => setAsk(false)}
+          onConfirm={() => {
+            setAsk(false);
+            // Refused while an SOS still needs this drive.
+            if (deleteTrip(tripId)) router.dismissTo('/trips');
+            else setKept(true);
+          }} />
+      ) : null}
+    </>
+  );
 }
 
 export function TripDetail() {
@@ -123,6 +157,7 @@ export function TripDetail() {
             {toTrips}
           </Card>
         </TitleCard>
+        <DriveFooter tripId={trip.id} />
       </>,
     );
   }
@@ -177,6 +212,7 @@ export function TripDetail() {
         <Button title={t('recap.replay')} icon="play" variant="secondary" onPress={() => replay()} />
         <Button title={t('trips.clips')} variant="secondary" onPress={() => router.push('/trips/clips')} />
       </Card>
+      <DriveFooter tripId={trip.id} />
     </>,
   );
 }

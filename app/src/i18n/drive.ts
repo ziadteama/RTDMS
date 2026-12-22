@@ -188,6 +188,8 @@ export const drive = {
   'alerts.sound': 'Sound and voice',
   'alerts.vibration': 'Vibration',
   'alerts.done': 'Done',
+  'alerts.noDrinking': 'Your unit does not warn about drinking yet.',
+  'alerts.notYet': 'Not yet',
   'alerts.offNote': 'Your phone stays quiet for this. Your unit still beeps, and the strongest alarm still sounds here.',
   'alerts.maxAlways': 'The strongest alarm always sounds and vibrates. You can’t switch it off.',
   'alerts.waiting': 'Not on your unit yet. Sahi sends it when the unit is connected.',

@@ -133,7 +133,7 @@ async function step(saved: CloudJob, row: SosSnapshot | undefined, now: number, 
     else if (res?.status === 400) update({ state: 'failed', location: null });
     else if (res?.status === 422) {
       // The service has no contacts for this install yet.
-      await client.syncContacts(useSettings.getState().driverName ?? 'Driver', useSecure.getState().contacts);
+      await client.syncContacts(useSettings.getState().driverName ?? 'Driver', row?.contacts ?? useSecure.getState().contacts);
     }
     return;
   }

@@ -10,11 +10,11 @@ import { magnitudeG } from '@/crash/detector';
 import { payloadTime } from '@/pi/time';
 import { db } from '@/state/db';
 import { useLive } from '@/state/live';
-import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 
 import { speak } from './alerts';
 import { callNumber } from './call-target';
+import { activeContacts } from './contact';
 import { incidentClientId, incidentQueue } from './incident-delivery';
 import { startCloudSos } from './sos-cloud';
 import { active, allClear, command, retry, snapshots, startSos, watchSos } from './sos-controller';
@@ -55,7 +55,7 @@ export function triggerSos(kind: 'crash' | 'manual' | 'unresponsive', e?: CrashE
   const { demo, sosCountdownSeconds, driverName } = useSettings.getState();
   let row: SosSnapshot;
   try {
-    row = startSos({ uuid, id, kind, seconds: sosCountdownSeconds, contacts: useSecure.getState().contacts, fix: live.location, driver: driverName }, demo);
+    row = startSos({ uuid, id, kind, seconds: sosCountdownSeconds, contacts: activeContacts(), fix: live.location, driver: driverName }, demo);
   } catch {
     Alert.alert(t('sos.error'));
     return -1;
