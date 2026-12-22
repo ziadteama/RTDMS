@@ -54,3 +54,29 @@ period: 2026-12-21 to
 - **Open decisions:**
   - Does the main SMS path stay on the phone (Claude's recommendation) or move to a cloud provider (astra's)?
   - Is the SOS countdown 30 s or 45 s?
+
+## 2026-12-23: branches merged, wireframes, durable SOS
+
+### Merged to main
+- Nine local branches (brand, product docs, competitor research, contract 1.6, safety quick fixes, cloud SOS v2, CI, Codex handoff, HR forecast simulation), then Youssef's work: Headlights (PR #103), the CARLA simulator, the vehicle signal and the crash alarm, plus the Task 6 evaluation.
+- Contract: `CR-PHYSIO-ACK-AGE` is 1.6, `CR-VEHICLE-CRASH` became **1.7**.
+- **Safety change made while merging:** the crash-alarm branch could dial an emergency number on its own, and older installs had "ambulance" stored. Automatic calling now reaches the first contact only, is off by default, and settings version 3 resets the old value. 123 stays tap-to-call (FR-SOS-7).
+
+### Decisions
+- **Headlights is the app theme** ([[ADR-022 Headlights is the app theme]]). Night Road stays the logo, in Headlights colours (assumption — confirm).
+- **The realme GT 6T is the development phone** ([[Dev Environment and Test Devices]]).
+
+### Wireframes
+- Codex built 45 screens and 160 states from the product spec in the Headlights look (`app/docs/wireframes/`, branch `app/wireframes`). `node check.mjs` checks them against `SCREENS.md`.
+- The owner found them complete but not branded or professional enough, and too large. A redesign by `gpt-6.3-astra` is running: smaller scale, stronger layouts, the logo, Trips as the showpiece.
+
+### Durable SOS (SAH-7)
+- A native engine now owns the countdown and the SMS: saved to disk before anything else, alarms as a backup if Android kills the app, one record per contact with real sent and delivered evidence, and no automatic repeat when the result of a send is unknown.
+- After more than 30 minutes of delay it asks the driver instead of sending.
+- Contacts can receive the message twice when the network gives no delivery report, because one resend is allowed after 60 s.
+- Checked by tests only. **Real SMS, alarms and process kills are not verified on a phone yet.**
+- An earlier attempt (`3888559`, in the separate clone `~/projects/RTDMS-sos-durable`) was compared and not used: it has no alarm, no delivery reports and no reboot recovery.
+
+### Lessons
+- Look for other clones of the repo, not only `git worktree list`, before starting a task: two held finished or half-finished work.
+- Have the design reviewed as pictures. The checker passed while text overlapped, a trip contradicted itself, and the chosen logo was missing.

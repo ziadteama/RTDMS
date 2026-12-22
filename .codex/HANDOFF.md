@@ -1,3 +1,5 @@
+> **Update 2026-12-23:** section 1 is history: all eight branches are merged and pushed. Queue item 0 is done on `pi/fix-red-tests`; item 1 (SAH-7) is built on `app/sos-durable` and waits for the phone test; it also covers most of items 2 and 3, so review those before starting. The app theme is Headlights (ADR-022). Current state: `Subsystems/Open Items and Next Steps.md`.
+
 # Handoff — Sahi 1.0 (written 2026-12-21 by Claude; owner now drives Codex directly)
 
 Read `AGENTS.md` first. This file says **where things stand** and **what to do next, in order**.

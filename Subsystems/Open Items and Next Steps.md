@@ -4,7 +4,7 @@ tags:
   - backlog
   - status
 status: current
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 # Open Items and Next Steps
@@ -12,6 +12,20 @@ updated: 2026-11-30
 ↑ [[Home]] | [[Project Log 2026-11]] | [[MVP Readiness]] | [[Orchestration Playbook]]
 
 The single list of what is **not** done. Update it when something moves.
+
+## Sahi 1.0, now (23 Dec) — detail in [[Project Log 2026-12]]
+
+Tasks live in Linear (project Sahi 1.0, team SAH). Sections below dated November are history where they disagree with this table: WhatsApp is retired, and PR #94, the CARLA, vehicle-signal, crash-alarm and Headlights branches are merged.
+
+| Item | State |
+|---|---|
+| Wireframes (`app/wireframes`) | first full set done; redesign by Codex astra in progress; then owner approval, which unblocks the M2 screens |
+| SAH-7 SOS survives the app being killed (`app/sos-durable`) | built, reviewed, app checks pass; **not merged**: needs a build and the kill test on the realme (TC-SOS-RESUME in `app/docs/VALIDATION.md`) |
+| Local Android builds | SDK being installed on the dev machine, so builds no longer need the Expo cloud |
+| 3 failing Pi tests | fixed on `pi/fix-red-tests`, 248 pass; not merged |
+| Pi `POST /vehicle` has no authentication and can start a crash SOS | open; disable outside the simulator, with SAH-19 |
+| App still calls the v1 relay API | open; move to cloud v2 with a per-install secret |
+| CI: the physiology job fails (lint) | open |
 
 ## Live demo (23 Nov evening) — detail in [[Demo Prep 2026-11-23]]
 
