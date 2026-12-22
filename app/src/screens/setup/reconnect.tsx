@@ -1,12 +1,7 @@
 import { router } from 'expo-router';
 
-import { Screen } from '@/components/screen';
-import { Pair } from '@/screens/setup/pair';
+import { Pair } from './pair';
 
 export default function PairRoute() {
-  return (
-    <Screen>
-      <Pair onDone={() => router.back()} />
-    </Screen>
-  );
+  return <Pair progress={false} onDone={() => router.replace('/calibrate')} />;
 }

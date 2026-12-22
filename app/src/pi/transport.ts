@@ -26,7 +26,8 @@ export class PiHttpError extends Error {
 /** 404 = the Pi runs an older stream.py without this proposed endpoint. */
 export const isNotSupported = (e: unknown) => e instanceof PiHttpError && (e.status === 404 || e.status === 501);
 
-export type ClipSource = { uri: string } | { asset: number };
+/** A paired unit refuses a clip without `headers`: pass them to the player and the download. */
+export type ClipSource = { uri: string; headers?: Record<string, string> } | { asset: number };
 
 export interface PiTransport {
   readonly kind: 'http' | 'demo' | 'ble';
@@ -73,7 +74,8 @@ export class HttpTransport implements PiTransport {
   }
 
   clip(id: string): ClipSource {
-    return { uri: `${this.baseUrl}/incidents/${encodeURIComponent(id)}/clip.mp4` };
+    const headers = this.headers();
+    return { uri: `${this.baseUrl}/incidents/${encodeURIComponent(id)}/clip.mp4`, ...(headers ? { headers } : {}) };
   }
 
   async frames(id: string): Promise<IncidentFrame[]> {

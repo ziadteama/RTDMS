@@ -20,6 +20,7 @@ describe('BLE UUIDs', () => {
     expect(CHAR.CLOCK).toBe(8);
     expect(CHAR.AUTH).toBe(9);
     expect(CHAR.HEALTH).toBe(10);
+    expect(CHAR.PAIRING).toBe(12);
   });
 
   it('matches the literal UUID strings defined in CONTRACT.md', () => {
@@ -33,6 +34,7 @@ describe('BLE UUIDs', () => {
     expect(phoneUuid(8)).toBe('1375193a-7edb-4a34-b3f2-181302390008');
     expect(phoneUuid(9)).toBe('1375193a-7edb-4a34-b3f2-181302390009');
     expect(phoneUuid(10)).toBe('1375193a-7edb-4a34-b3f2-18130239000a');
+    expect(phoneUuid(12)).toBe('1375193a-7edb-4a34-b3f2-18130239000c');
 
     expect(CHAR_UUID.ALERT).toBe('1375193a-7edb-4a34-b3f2-181302390001');
     expect(CHAR_UUID.STATUS).toBe('1375193a-7edb-4a34-b3f2-181302390002');
@@ -48,7 +50,7 @@ describe('BLE UUIDs', () => {
 
   it('throws on invalid characteristic numbers', () => {
     expect(() => phoneUuid(0)).toThrow('unknown phone characteristic');
-    expect(() => phoneUuid(11)).toThrow('unknown phone characteristic');
+    expect(() => phoneUuid(13)).toThrow('unknown phone characteristic');
     expect(() => phoneUuid(1.5)).toThrow('unknown phone characteristic');
   });
 });

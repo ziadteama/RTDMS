@@ -10,7 +10,7 @@ expo-router, Android development build. Narrative, decisions and divergences:
 app/
 ├─ src/
 │  ├─ app/                 routes only (expo-router)
-│  │  ├─ (onboarding)/     consent, permissions, connect (QR), emergency-contacts
+│  │  ├─ (onboarding)/     role, consent, permissions, connect, eye-calibration, emergency-contacts, test-message, ready
 │  │  ├─ (tabs)/           drive, trips, settings — each a native Stack
 │  │  ├─ diagnostics       hidden screen (tap version 7x, for the Sahi team: hardware health, thresholds, switches, raw metrics)
 │  │  ├─ trip/[id]         trip summary + event timeline
@@ -37,10 +37,28 @@ app/
 | Store | File | Holds | Persisted |
 |---|---|---|---|
 | `useSettings` | `state/settings.ts` | consent, onboarding, theme, units, base URL, demo, paused, voice/vibration, crash on/off, call target, emergency number, SOS countdown | SQLite key-value (`expo-sqlite/kv-store`), read synchronously at start |
-| `useSecure` | `state/secure.ts` | emergency contacts, Pi hotspot SSID + password | `expo-secure-store` (Android Keystore) |
+| `useSecure` | `state/secure.ts` | emergency contacts, unit owner secret, unit hotspot SSID + password | `expo-secure-store` (Android Keystore) |
 | `useLive` | `state/live.ts` | connection, last `/status`, `/alert`, `/physio`, GPS speed + fix, armed, armReason, serviceRefused, sensitivitySync | memory only |
 | `useDbVersion` | `state/db-api.ts` | a counter bumped on every DB write | — |
 | SQLite `sahi.db` | `state/db.ts` | trips, events, HR samples, incidents | yes; `db.web.ts` keeps the same API in memory for the web build |
+
+## First run and pairing (`screens/setup/`)
+
+Role → consent → permissions → keep running (`/keep-running`, also parked after setup) → pair →
+calibrate → contacts → test message → ready. The step reached is kept in the key-value store
+(`sahi.setup`) once consent is given, and cleared when setup finishes (`progress.ts`). An emergency
+contact leaves at the first screen and is never asked for camera, SMS or unit steps.
+
+Pairing follows `contracts/pi-link` 1.8 (`pi/pairing.ts`, `pi/pairing-code.ts`): the unit's button
+opens a 60 s window, the phone takes the 16-character setup code (QR or typed), derives the hotspot
+password from it, creates the owner secret, stores both in SecureStore and then claims. The running
+Bluetooth link is stopped meanwhile (`holdBleLink`). Every later session and HTTP request uses the
+owner secret; release builds never connect without it. The link authenticates again after 3 s of
+silence, a refused write or an empty read. `forgetUnit` (owner) and `clearPairing` (after a button
+reset) remove the pairing; phones paired before 1.8 pair again once.
+
+The test message is one real text per tap (`sahi-native` `sendTestSms`), stored as delivered, sent,
+failed or unknown from Android's callbacks. Demo mode sends nothing.
 
 ## Data flow
 

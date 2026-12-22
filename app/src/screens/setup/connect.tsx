@@ -1,12 +1,9 @@
 import { router } from 'expo-router';
 
-import { Screen } from '@/components/screen';
-import { Pair } from '@/screens/setup/pair';
+import { Pair } from './pair';
+import { useSetupStep } from './progress';
 
 export default function Connect() {
-  return (
-    <Screen>
-      <Pair onDone={() => router.push('/eye-calibration')} />
-    </Screen>
-  );
+  useSetupStep('/connect');
+  return <Pair onDone={() => router.push('/eye-calibration')} />;
 }

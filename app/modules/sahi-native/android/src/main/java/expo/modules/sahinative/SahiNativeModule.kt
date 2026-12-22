@@ -66,6 +66,9 @@ class SahiNativeModule : Module() {
     OnCreate {
       SosRuntime.get(context).changed = { sendEvent("onSosChange", emptyMap<String, Any>()) }
     }
+    AsyncFunction("sendTestSms") { phone: String, body: String, promise: Promise ->
+      sendTestSms(context, phone, body, 60_000) { promise.resolve(it) }
+    }
     Function("startSos") { input: String -> SosRuntime.get(context).start(input) }
     Function("cancelSos") { uuid: String -> SosRuntime.get(context).command(uuid, true) }
     Function("sendNow") { uuid: String -> SosRuntime.get(context).command(uuid, false) }

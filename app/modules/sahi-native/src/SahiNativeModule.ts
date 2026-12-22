@@ -4,6 +4,8 @@ import type { SosJson, SosSnapshot, SosStart, NotifyChannel, SahiNativeModuleEve
 
 declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   hasTelephony(): boolean;
+  /** One test text; the answer comes from Android's sent and delivery callbacks only. */
+  sendTestSms?(phone: string, body: string): Promise<'delivered' | 'sent' | 'failed' | 'unknown'>;
   startSos(input: SosJson<SosStart>): SosJson<SosSnapshot[]>;
   cancelSos(uuid: string): SosJson<SosSnapshot[]>;
   sendNow(uuid: string): SosJson<SosSnapshot[]>;
@@ -36,6 +38,7 @@ declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   /** Posts "monitoring stopped" unless pushed back or cancelled within `afterMs`. */
   armStopNotice(afterMs: number, title: string, body: string): void;
   cancelStopNotice(): void;
+  /** Android's battery-optimisation exemption. Says nothing about vendor auto-launch. */
   batteryUnrestricted(): boolean;
   startMotion(hz: number): void;
   stopMotion(): void;

@@ -52,6 +52,6 @@ test('LinkedTransport reads secure token on each fallback request', async () => 
   await t.send('POST', '/calibrate');
   expect(fetchMock.mock.lastCall?.[1].headers.Authorization).toBe('Bearer new-test-token');
   expect(t.streamUrl()).toBe('http://pi/stream.mjpg');
-  expect(t.clip('id')).toEqual({ uri: 'http://pi/incidents/id/clip.mp4' });
+  expect(t.clip('id')).toEqual({ uri: 'http://pi/incidents/id/clip.mp4', headers: { Authorization: 'Bearer new-test-token' } });
   t.dispose();
 });
