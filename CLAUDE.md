@@ -155,6 +155,10 @@ new model must follow (including **ownership zones for parallel work**).
 **Branching (all agents):** trunk-based + zone prefixes — see `.cursor/rules/git-branching.mdc`
 (`face/<topic>`, `physio/<topic>`, `phone/<topic>`, `docs/<topic>`, …). Do not commit model code on `main`.
 
+**Product Docs (all agents):** `Product Docs/` is the source of truth for scope, requirements (FR/NFR/AC ids),
+design and decisions (ADRs); every PR cites the ids it touches and updates those docs in the same PR —
+see `.cursor/rules/product-docs.mdc` and `.github/pull_request_template.md`.
+
 **Pi performance (all agents):** always prioritize concurrent Raspberry Pi pipeline cost — see
 `.cursor/rules/pi-performance-pipeline.mdc`.
 

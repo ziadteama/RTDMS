@@ -8,13 +8,13 @@ tags:
 aliases:
   - Sahi 1.0 plan
   - App build plan
-status: proposed
+status: accepted
 created: 2026-12-21
 ---
 
 # Sahi 1.0 Build Plan
 
-Proposed on 2026-12-21. The goal is a polished, full product app rather than a documentation exercise. Inputs:
+Proposed on 2026-12-21; decisions below accepted by the owner the same day. The goal is a polished, full product app rather than a documentation exercise. Inputs:
 - [[Sahi 1.0 Astra Consult 2026-12-21]]: a read-only review by Codex `gpt-6.3-astra`.
 - The competitor and app-store complaint research in `reports/Driver safety companion apps.md`.
 - The app survey and decisions in [[Project Log 2026-12]].
@@ -25,6 +25,15 @@ The existing `app/docs/` (UX flows 1–9, lifecycle, validation D1–D12 and M1�
 - No WhatsApp. SOS sends an SMS to every contact, plus a push notification to contacts who have Sahi installed.
 - Cloud hosting is allowed for SOS and push. Trips, biometrics and footage stay on the phone and the unit.
 - Egyptian rules on automated emergency messages are not a planning constraint.
+- **SMS path (OD-1 closed):** the phone's own SMS is primary; cloud-provider SMS + push is second, with no simultaneous uncoordinated sends (dedupe per contact). Astra recommended the reverse; see [[ADR-013 SOS by SMS plus push no WhatsApp]].
+- **Countdown (OD-2 closed):** crash SOS 30 s, manual SOS 10 s. The code default is 45 s (`app/src/state/settings.ts:68`) until the issue "Set the SOS countdown to 30 seconds" lands.
+- **Brand:** logo C "Night Road", tagline "Stay Sahi." ([[ADR-016 Brand identity logo C Night Road]]).
+- **Distribution:** APK for the driver pilot, Google Play later; apply for the `SEND_SMS` emergency exception before the Play release ([[ADR-017 APK pilot then Google Play]]).
+- **Cloud:** Cloud Run + Postgres, reusing `relay/` code ([[ADR-018 Cloud Run plus Postgres reusing relay]]). Push carries the alert only; name and location are fetched after sign-in ([[ADR-019 Alert-only push]]).
+- **Watch "I'm OK" cancel** is disabled until an authenticated wearable identity bound to one incident exists ([[ADR-020 Watch cancel disabled until authenticated]]).
+- **Heart rate** is stored on the phone by default, with a clear disclosure and a delete control ([[ADR-021 Heart rate stored on the phone by default with disclosure]]).
+- **Owners:** face = Youssef Medhat, physiology = Ziad Hesham; others unassigned.
+- **Dates and tracking:** phases are about 3 weeks each but run as overlapping parallel tracks. M0 Kickoff 2026-12-24, M1 Trust foundation 2027-01-11, M2 Premium first drive 2027-02-01, M3 Emergency beta 2027-02-15, M4 Coaching and footage 2027-03-01, M5 Release 1.0 2027-03-15, driver pilot to 2027-04-15, defence 2027-05-31. Tracked in Linear project [Sahi 1.0](https://linear.app/sahigp/project/sahi-10-9b42880b6117) (issues SAH-).
 
 ## What 1.0 should feel like
 - A premium instrument built into your car, with the warmth of a wellness app. Trust is what sets Sahi apart, and polish makes that trust visible.
@@ -60,7 +69,7 @@ The existing `app/docs/` (UX flows 1–9, lifecycle, validation D1–D12 and M1�
   - Idempotent ids.
   - Separate SMS and push jobs.
   - Delivery and acknowledgement tracked as separate states.
-  - Coordinates deleted after 24 h.
+  - Coordinates deleted within 24 h (hard maximum, queues and logs included); coordinate-free metadata kept 30 days (assumption — confirm).
   - `contracts/sos-relay` v2 covers all three SOS kinds.
 - **App:**
   - Turn `app/src/services/emergency.ts` and `sos-channels.ts` into a saved emergency state machine.
@@ -72,9 +81,8 @@ The existing `app/docs/` (UX flows 1–9, lifecycle, validation D1–D12 and M1�
   - Fix `jpeg=None` in `pi/src/rtdms_pi/main.py` so clips get real frames.
   - Signed OTA updates with rollback.
 
-## Open decisions
-- **SMS path:** astra proposes cloud-provider SMS, which needs mobile data. The alternative is to keep the phone's own SMS (already built, works with no data) as the main path, with cloud push and cloud SMS second. Claude recommends the phone's own SMS.
-- **SOS countdown:** `app/docs/ux/flow-5-sos.md` says 45 s and the app uses 30 s. Pick one.
+## Decisions closed
+No open decisions remain from 2026-12-21. The SMS path and countdown are closed above. Astra's cloud-primary SMS is the rejected alternative. Astra itself would flip to phone-native once Play approves `SEND_SMS`, Egyptian carrier and dual-SIM tests show better reach during data outages, and duplicate prevention passes; those conditions are release gates, and if Play refuses `SEND_SMS` the Play build falls back to cloud-primary ([[Astra review 2026-12-21]] §5). Fix `flow-5-sos.md` and the settings default to 30 s.
 
 ## Phases
 Each phase ends with an installable APK and a hardware demo.
