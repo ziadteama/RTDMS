@@ -22,7 +22,7 @@ gitignored `app/.env.local`.
 | Device | Details | Notes |
 |---|---|---|
 | **realme GT 6T** (RMX3853) | Android 16 (API 36), ColorOS, 1264×2780, Google Play services present, Tailscale installed | **The development phone** (owner, 2026-12-23), over USB with `adb`. Holds a dev build from 22 Nov; any native change needs a new one. SMS permission is blocked for a sideloaded APK until "Allow restricted settings" is chosen (Settings → Apps → Sahi → ⋮). Keep it charging: it ran at 31–36% |
-| HUAWEI FRL-L22 | Android 10 (API 29), EMUI 10.1, **no Google Play services** (HMS only) | Was tried first and replaced. Keep the Android 10 and no-GMS code paths working |
+| HUAWEI FRL-L22 | Android 10 (API 29), EMUI 10.1, **no Google Play services** (HMS only) | **Second development phone** (owner, 2026-12-23), plugged into the `teamacs` server over USB. Reach it from the dev machine with `sahi-phone <adb command>` (below). It cannot prove ColorOS behaviour, Android 14+ background and exact-alarm rules, or Google push: use the realme for those |
 | Raspberry Pi 5 | Debian 13 (trixie), `eth0` + Tailscale, `wlan0` down. Linger on (user services start at boot). Camera ribbon detached on purpose (22 Nov), so `rtdms-camera` is stopped | **Tailscale is the normal route:** `ssh khalifa@100.113.107.122` (key auth). Sudo password in `~/RTDMS-coord/secrets/pi.env`. See [[Raspberry Pi 5 Target]] and "Pi on a direct cable" below |
 
 ## Network picture
@@ -58,6 +58,12 @@ Set up on 22 Nov when the Pi was cabled straight into the dev machine's `eno1`:
 - **Dev machine side (lost on reboot):** `sudo ip addr add 10.77.0.1/24 dev eno1`, a MASQUERADE rule
   for `10.77.0.0/24` out of `wlo1`, and two FORWARD accepts (`eno1 → wlo1`, and established
   traffic back). With internet the Pi rejoins Tailscale, and everything else goes over Tailscale as usual.
+
+### Huawei on teamacs (set up 23 Dec)
+
+- `~/.local/bin/sahi-phone` on the dev machine opens an SSH tunnel to the server's `adb` and runs any adb command, for example `sahi-phone install -r app.apk`. Nothing is opened on the network. The same tunnel carries Metro: run `sahi-phone reverse tcp:8081 tcp:8081`.
+- The server lets the `plugdev` group use this phone through `/etc/udev/rules.d/52-sahi-dev-phone.rules`.
+- First use needs one tap on the phone: "Allow USB debugging", with "Always allow from this computer" ticked.
 
 ## Build and run the app
 
