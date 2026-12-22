@@ -1,10 +1,16 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
 
-import type { NotifyChannel, SahiNativeModuleEvents } from './SahiNative.types';
+import type { SosJson, SosSnapshot, SosStart, NotifyChannel, SahiNativeModuleEvents } from './SahiNative.types';
 
 declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   hasTelephony(): boolean;
-  sendSms(numbers: string[], text: string): Promise<number>;
+  startSos(input: SosJson<SosStart>): SosJson<SosSnapshot[]>;
+  cancelSos(uuid: string): SosJson<SosSnapshot[]>;
+  sendNow(uuid: string): SosJson<SosSnapshot[]>;
+  currentSos(): SosJson<SosSnapshot[]>;
+  resumeSos(): SosJson<SosSnapshot[]>;
+  clearSos(): void;
+  mirroredSos(uuid: string): void;
   /** Places the call (CALL_PHONE); `speaker` starts it on speakerphone. */
   call(number: string, speaker: boolean): Promise<void>;
   /** Siren at full alarm volume (sounds in silent mode), torch strobe, shown over the lock screen. */

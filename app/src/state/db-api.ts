@@ -14,7 +14,7 @@ export type Db = {
   events(tripId: number): TripEvent[];
   addHr(tripId: number, t: number, bpm: number): void;
   hr(tripId: number): HrPoint[];
-  addIncident(i: Omit<Incident, 'id'>): number;
+  addIncident(i: Omit<Incident, 'id'>, localId?: number): number;
   saveIncident(id: number, patch: Partial<Omit<Incident, 'id'>>): void;
   getIncident(id: number): Incident | null;
   incidents(tripId?: number): Incident[];

@@ -1,13 +1,7 @@
-/**
- * Crash / SOS flow: log the incident, ask the Pi to save its clip, open the countdown, and when it
- * runs out send WhatsApp (relay) + SMS with a Google Maps link to every contact.
- * Android sends SMS without a tap (sahi-native); elsewhere it falls back to the composer.
- * Then, only if the driver turned it on, a 15 s window (cancellable) and a call on speakerphone to the
- * first contact. Emergency services are never dialled automatically (FR-SOS-7).
- */
-import * as Location from 'expo-location';
+// SAH-7 / FR-SOS-1,4,5,7. Native persistence precedes SQLite, the Pi queue and navigation.
+import { AppState, Alert, Linking, Platform } from 'react-native';
+import type { SosSnapshot } from '@modules/sahi-native';
 import { router } from 'expo-router';
-import { Linking, Platform } from 'react-native';
 
 import SahiNative from '@modules/sahi-native';
 import { t } from '@/i18n';
@@ -22,7 +16,7 @@ import { useSettings } from '@/state/settings';
 import { speak } from './alerts';
 import { callNumber } from './call-target';
 import { incidentClientId, incidentQueue } from './incident-delivery';
-import { startSosChannels, type ContactChannelState } from './sos-channels';
+import { active, command, snapshots, startSos, watchSos } from './sos-controller';
 import { currentTripId } from './trips';
 
 export const SOS_NOTIFICATION_ID = 2001;
@@ -54,7 +48,20 @@ export function triggerSos(kind: 'crash' | 'manual' | 'unresponsive', e?: CrashE
   const tripId = currentTripId();
   // Without the phone's own crash event, a Pi emergency (unresponsive or vehicle crash) is timed by the Pi's alert.
   const at = e?.tImpact ?? (kind !== 'manual' && live.alert?.emergency ? payloadTime(live.alert) : Date.now());
-  const id = db.addIncident({
+  const uuid = incidentClientId();
+  let id = Date.now();
+  while (db.getIncident(id)) id++;
+  const { demo, sosCountdownSeconds } = useSettings.getState();
+  let row: SosSnapshot;
+  try {
+    row = startSos({ uuid, id, kind, seconds: sosCountdownSeconds, contacts: useSecure.getState().contacts, fix: live.location }, demo);
+  } catch {
+    Alert.alert(t('sos.error'));
+    return -1;
+  }
+  if (row.uuid !== uuid) return row.id;
+  if (!demo) fresh.add(uuid);
+  db.addIncident({
     tripId,
     t: at,
     kind,
@@ -68,14 +75,12 @@ export function triggerSos(kind: 'crash' | 'manual' | 'unresponsive', e?: CrashE
     clipPath: null,
     smsSent: 0,
     called: null,
-  });
+  }, id);
   if (tripId !== null)
     db.addEvent(tripId, at, kind === 'manual' ? 'sos' : kind, String(id), e ? String(e.gPeak) : null);
 
   // Persist before delivery; the Pi link never blocks the countdown or messaging.
-  void incidentQueue.enqueue({ client_id: incidentClientId(), localId: id,
-    t_crash: at, g_peak: e?.gPeak ?? 0, lat: live.location?.lat ?? null,
-    lon: live.location?.lon ?? null }).then(() => incidentQueue.flush()).catch(() => {});
+  if (!demo) void enqueueClip(uuid, id, at, e?.gPeak ?? null, live.location?.lat ?? null, live.location?.lon ?? null);
 
   if (kind !== 'manual' && SahiNative)
     SahiNative.notify(SOS_NOTIFICATION_ID, 'sos', t(kind === 'unresponsive' ? 'sos.unresponsive' : 'sos.notifTitle'), t('sos.notifBody'), `sahi://sos?incident=${id}`);
@@ -83,99 +88,92 @@ export function triggerSos(kind: 'crash' | 'manual' | 'unresponsive', e?: CrashE
   return id;
 }
 
-export function cancelSos(id: number): void {
-  db.saveIncident(id, { outcome: 'cancelled' });
-  SahiNative?.cancel(SOS_NOTIFICATION_ID);
+async function enqueueClip(uuid: string, localId: number, at: number, peak: number | null, lat: number | null, lon: number | null) {
+  try {
+    await incidentQueue.enqueue({ client_id: uuid, localId, t_crash: at, g_peak: peak ?? 0, lat, lon });
+    SahiNative?.mirroredSos?.(uuid);
+    await incidentQueue.flush();
+  } catch {
+    // A pending native record or the persisted queue will be retried on resume.
+  }
 }
 
-async function bestLocation(): Promise<{ lat: number; lon: number } | null> {
-  const known = useLive.getState().location;
-  if (known && Date.now() - known.at < 60_000) return known;
-  try {
-    const p = await Promise.race([
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
-      new Promise<null>((r) => setTimeout(() => r(null), 5000)),
-    ]);
-    if (p) return { lat: p.coords.latitude, lon: p.coords.longitude };
-  } catch {
-    // fall through to the last known fix
+const fresh = new Set<string>();
+export function sentCount(row: SosSnapshot) {
+  return row.archivedSent || row.contacts.filter(c => c.confirmed || c.state === 'SENT' || c.state === 'DELIVERED').length;
+}
+
+export function mirror(row: SosSnapshot) {
+  const { id, stage, kind, trigger } = row;
+  let incident = db.getIncident(id);
+  if (!incident && (active(row) || row.mirrored === false)) {
+    db.addIncident({ tripId: null, kind, t: trigger, gPeak: null, lat: null, lon: null, piId: null,
+      outcome: 'pending', checks: null, motion: [], clipPath: null, smsSent: 0, called: null }, id);
+    incident = db.getIncident(id);
   }
-  return known;
+  if (!incident) return;
+  if (row.mirrored === false && !incident.piId) {
+    // Also repairs a kill between the native commit and the JS queue write.
+    void enqueueClip(row.uuid, id, incident.t, incident.gPeak, incident.lat, incident.lon);
+  }
+  const smsSent = Math.max(incident.smsSent, sentCount(row));
+  const outcome = active(row) ? 'pending' : stage === 'CANCELLED' ? 'cancelled' : smsSent ? 'sent'
+    : row.demo || row.archivedUnknown || row.contacts.some(c => c.state !== 'FAILED') ? 'unknown' : 'failed';
+  if (stage === 'CANCELLED') fresh.delete(row.uuid);
+  if (incident.smsSent !== smsSent || incident.outcome !== outcome) db.saveIncident(id, { smsSent, outcome });
+}
+
+export function observeEmergencies() {
+  const sync = (resume = false) => {
+    try {
+      const previous = resume ? snapshots().find(active) : undefined;
+      const rows = snapshots(resume);
+      rows.forEach(mirror);
+      if (!rows.some(active)) SahiNative?.cancel(SOS_NOTIFICATION_ID);
+      // An expired incident can finish inside resume. Open its result as well.
+      const row = rows.find(active) ?? rows.find(r => r.uuid === previous?.uuid);
+      if (resume) {
+        // A legacy or interrupted demo countdown has no recoverable sender.
+        // Don't leave it blocking the next unresponsive episode.
+        for (const incident of db.incidents()) {
+          if (incident.outcome === 'pending' && !rows.some(r => r.id === incident.id)) {
+            db.saveIncident(incident.id, { outcome: 'unknown' });
+            Alert.alert(t('sos.error'));
+          }
+        }
+      }
+      if (resume && row && useSettings.getState().onboarded) {
+        router.navigate({ pathname: '/sos', params: { incident: String(row.id) } });
+      }
+    } catch { Alert.alert(t('sos.error')); }
+  };
+  const stop = watchSos(() => sync());
+  const sub = AppState.addEventListener('change', state => { if (state === 'active') sync(true); });
+  sync(true);
+  return () => { stop(); sub.remove(); };
+}
+
+export function control(uuid: string, cancel: boolean) {
+  try {
+    const row = command(uuid, cancel);
+    if (row) mirror(row);
+    return row;
+  } catch { Alert.alert(t('sos.error')); }
 }
 
 export type CallProgressState = 'none' | 'waiting' | 'starting' | 'calling' | 'failed' | 'cancelled';
 
-export type SosProgressInfo = {
-  sent?: number;
-  number?: string;
-  callState?: CallProgressState;
-  contacts?: ContactChannelState[];
-  /** Demo mode: nothing real was sent. */
-  demo?: boolean;
-};
-
-export type SosProgress = (step: 'sms' | 'waiting' | 'call' | 'done', info: SosProgressInfo) => void;
-
-/** Countdown expired (or "Send now"): parallel WhatsApp relay + link-free SMS, then the call. */
-export async function runEmergency(id: number, onProgress: SosProgress): Promise<void> {
-  const { contacts } = useSecure.getState();
-  const incident = db.getIncident(id);
-  if (incident?.outcome === 'cancelled') return;
-  if (useSettings.getState().demo) {
-    // Demo never sends real messages, and never fabricates results.
-    onProgress('done', { demo: true });
-    return;
-  }
-  const kind = incident?.kind ?? 'manual';
-  const loc = await bestLocation();
-  if (db.getIncident(id)?.outcome === 'cancelled') return;
-  if (loc) db.saveIncident(id, { lat: loc.lat, lon: loc.lon });
-
-  const clientId = incidentClientId();
-  const at = incident?.t ?? Date.now();
-  let latestSent = 0;
-  let latestContacts: ContactChannelState[] = [];
-
-  const channels = startSosChannels({
-    incidentId: id,
-    clientId,
-    kind,
-    at,
-    lat: loc?.lat ?? null,
-    lon: loc?.lon ?? null,
-    contacts,
-    onProgress: (p) => {
-      latestSent = p.smsSentCount;
-      latestContacts = p.contacts;
-      db.saveIncident(id, { smsSent: latestSent });
-      onProgress('sms', { sent: latestSent, contacts: latestContacts });
-    },
-  });
-
-  // Give SMS / WhatsApp a moment to report first status, then settle the incident.
-  await new Promise<void>((resolve) => setTimeout(resolve, 1500));
-  if (db.getIncident(id)?.outcome === 'cancelled') {
-    channels.stop();
-    return;
-  }
-
-  const number = callNumber(useSettings.getState().callTarget, contacts);
-  let callState: CallProgressState = 'none';
-  if (number) {
-    onProgress('waiting', { number, callState: 'waiting', sent: latestSent, contacts: latestContacts });
-    await new Promise<void>((resolve) => setTimeout(resolve, STAGE_TWO_DELAY_MS));
-    if (db.getIncident(id)?.outcome === 'cancelled') return;
-    if (skippedCalls.has(id)) callState = 'cancelled';
-    else {
-      // Real state: "starting" before the dial returns, then "calling" or "failed".
-      onProgress('call', { number, callState: 'starting', sent: latestSent, contacts: latestContacts });
-      callState = (await dial(number)) ? 'calling' : 'failed';
-      if (callState === 'calling') db.saveIncident(id, { called: number });
-    }
-  }
-  db.saveIncident(id, { outcome: latestSent > 0 || callState === 'calling' ? 'sent' : 'failed' });
-  SahiNative?.cancel(SOS_NOTIFICATION_ID);
-  onProgress('done', { sent: latestSent, contacts: latestContacts, ...(number ? { number, callState } : {}) });
+export async function optionalCall(row: SosSnapshot, update: (state: CallProgressState, number: string) => void) {
+  if (!fresh.delete(row.uuid) || row.demo || useSettings.getState().demo) return;
+  const number = callNumber(useSettings.getState().callTarget, row.contacts);
+  if (!number || !/^\+?\d{9,15}$/.test(number) || number === useSettings.getState().emergencyNumber) return;
+  update('waiting', number);
+  await new Promise<void>(resolve => setTimeout(resolve, STAGE_TWO_DELAY_MS));
+  if (useSettings.getState().demo || skippedCalls.has(row.id) || !db.getIncident(row.id) || useSettings.getState().callTarget !== 'contact') return;
+  update('starting', number);
+  const called = await dial(number);
+  if (called) db.saveIncident(row.id, { called: number });
+  update(called ? 'calling' : 'failed', number);
 }
 
 /** Android: a real call on speakerphone without a tap. Elsewhere the dialer opens (needs a tap). */

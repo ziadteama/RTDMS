@@ -23,5 +23,16 @@
       <action android:name="android.speech.RecognitionService" />
     </intent>
   </queries>
-  <application android:usesCleartextTraffic="true" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <application android:usesCleartextTraffic="true">
+    <service android:name=".SosService" android:foregroundServiceType="shortService" android:exported="false" />
+    <receiver android:name=".SosResult" android:exported="false" />
+    <receiver android:name=".SosWake" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+      </intent-filter>
+    </receiver>
+  </application>
 </manifest>

@@ -36,14 +36,14 @@ const recentSpeeds: { t: number; kmh: number }[] = [];
 function onFix(loc: Location.LocationObject): void {
   const kmh = loc.coords.speed != null && loc.coords.speed >= 0 ? loc.coords.speed * 3.6 : null;
   if (useSettings.getState().demo) {
-    setLive({ location: { lat: loc.coords.latitude, lon: loc.coords.longitude, at: loc.timestamp } });
+    setLive({ location: { lat: loc.coords.latitude, lon: loc.coords.longitude, accuracy: loc.coords.accuracy, at: loc.timestamp } });
     return; // demo speed comes from the scenario
   }
   recordSpeed(loc.timestamp, kmh);
   setLive({
     speedKmh: kmh,
     gpsAt: loc.timestamp,
-    location: { lat: loc.coords.latitude, lon: loc.coords.longitude, at: loc.timestamp },
+    location: { lat: loc.coords.latitude, lon: loc.coords.longitude, accuracy: loc.coords.accuracy, at: loc.timestamp },
   });
 }
 

@@ -94,3 +94,11 @@ describe('buildSosSms', () => {
     expect(formatTimeAmPm(new Date(2026, 10, 21, 7, 9))).toBe('07:09 AM');
   });
 });
+
+test('old fix is labelled in one GSM-7 part and invalid fixes are unavailable', () => {
+  const text = buildSosSms({ kind: 'unresponsive', old: true, lat: -90, lon: -180 });
+  expect(text).toContain('Location (old, paste in Maps): -90.00000,-180.00000');
+  expect(isGsm7(text)).toBe(true);
+  expect(text.length).toBeLessThanOrEqual(160);
+  expect(buildSosSms({ kind: 'manual', lat: 91, lon: 0 })).toContain('Location unknown.');
+});

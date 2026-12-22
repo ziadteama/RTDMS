@@ -3,6 +3,7 @@ export type SosMessageKind = 'crash' | 'manual' | 'unresponsive';
 export type SosMessageParams = {
   kind: SosMessageKind;
   date?: Date;
+  old?: boolean;
   lat?: number | null;
   lon?: number | null;
 };
@@ -31,12 +32,12 @@ export function buildSosSms(params: SosMessageParams): string {
   const prefix = params.kind === 'crash' ? `SAHI crash alert ${time}` : `SAHI alert ${time}`;
   const message = params.kind === 'unresponsive' ? 'The driver is not responding.' : 'The driver may need help.';
   const hasCoords = typeof params.lat === 'number' && typeof params.lon === 'number' &&
-    Number.isFinite(params.lat) && Number.isFinite(params.lon);
+    Number.isFinite(params.lat) && Number.isFinite(params.lon) && Math.abs(params.lat) <= 90 && Math.abs(params.lon) <= 180;
 
   if (hasCoords) {
     const latStr = (params.lat as number).toFixed(5);
     const lonStr = (params.lon as number).toFixed(5);
-    return `${prefix}. ${message} Location (paste in Maps): ${latStr},${lonStr}`;
+    return `${prefix}. ${message} Location (${params.old ? 'old, ' : ''}paste in Maps): ${latStr},${lonStr}`;
   }
 
   return `${prefix}. ${message} Location unknown.`;

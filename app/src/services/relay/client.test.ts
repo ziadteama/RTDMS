@@ -1,5 +1,5 @@
 import { createRelayClient } from './client';
-import type { RegisterContact, SosRequestPayload } from './types';
+import type { RegisterContact } from './types';
 
 describe('RelayClient', () => {
   const fakeConfig = () => ({
@@ -44,74 +44,6 @@ describe('RelayClient', () => {
     expect(JSON.parse(String(capturedInit?.body))).toEqual({
       driver_name: 'Driver',
       contacts,
-    });
-  });
-
-  it('sends proper headers and payload for sendSos', async () => {
-    let capturedUrl = '';
-    let capturedInit: RequestInit | undefined;
-
-    const fakeFetch: typeof fetch = async (input, init) => {
-      capturedUrl = String(input);
-      capturedInit = init;
-      return {
-        ok: true,
-        json: async () => ({
-          ok: true,
-          client_id: 'incident-uuid',
-          results: [{ phone_last4: '4567', status: 'queued' }],
-        }),
-      } as unknown as Response;
-    };
-
-    const client = createRelayClient({
-      fetch: fakeFetch,
-      getConfig: fakeConfig,
-      getInstallId: fakeInstallId,
-    });
-
-    const payload: SosRequestPayload = {
-      client_id: 'incident-uuid',
-      kind: 'crash',
-      t_crash: 1795189202400,
-      lat: 30.0444,
-      lon: 31.2357,
-    };
-    const res = await client.sendSos(payload);
-
-    expect(res).toEqual({
-      ok: true,
-      client_id: 'incident-uuid',
-      results: [{ phone_last4: '4567', status: 'queued' }],
-    });
-    expect(capturedUrl).toBe('https://relay.example.com/v1/sos');
-    const headers = capturedInit?.headers as Record<string, string>;
-    expect(headers['Authorization']).toBe('Bearer test-api-key');
-    expect(headers['X-Install-Id']).toBe('test-install-uuid-1234');
-  });
-
-  it('queries sosStatus correctly', async () => {
-    let capturedUrl = '';
-    const fakeFetch: typeof fetch = async (input) => {
-      capturedUrl = String(input);
-      return {
-        ok: true,
-        json: async () => ({
-          results: [{ phone_last4: '4567', status: 'delivered' }],
-        }),
-      } as unknown as Response;
-    };
-
-    const client = createRelayClient({
-      fetch: fakeFetch,
-      getConfig: fakeConfig,
-      getInstallId: fakeInstallId,
-    });
-
-    const res = await client.sosStatus('incident-123');
-    expect(capturedUrl).toBe('https://relay.example.com/v1/sos/incident-123');
-    expect(res).toEqual({
-      results: [{ phone_last4: '4567', status: 'delivered' }],
     });
   });
 
@@ -204,9 +136,7 @@ describe('RelayClient', () => {
       getConfig: fakeConfig,
       getInstallId: fakeInstallId,
     });
-    expect(await clientInvalid.sendSos({
-      client_id: '1', kind: 'crash', t_crash: 100, lat: null, lon: null,
-    })).toBeNull();
+    expect(await clientInvalid.register('Driver', [])).toBeNull();
   });
 
   it('aborts when timeout is exceeded', async () => {
@@ -222,17 +152,10 @@ describe('RelayClient', () => {
       fetch: fakeFetch,
       getConfig: fakeConfig,
       getInstallId: fakeInstallId,
-      timeoutSosMs: 50,
       timeoutDefaultMs: 50,
     });
 
-    const res = await client.sendSos({
-      client_id: 'test',
-      kind: 'crash',
-      t_crash: 1000,
-      lat: null,
-      lon: null,
-    });
+    const res = await client.register('Driver', []);
     expect(res).toBeNull();
   });
 });

@@ -28,8 +28,6 @@ describe('syncRelayContacts & registration status mapping', () => {
           ],
         };
       },
-      sendSos: async () => null,
-      sosStatus: async () => null,
       unregister: async () => null,
       health: async () => null,
     };
@@ -53,8 +51,6 @@ describe('syncRelayContacts & registration status mapping', () => {
   it('marks contacts as failed when relay call fails, but keeps contacts saved', async () => {
     const failingRelay: RelayClient = {
       register: async () => null, // network/server failure
-      sendSos: async () => null,
-      sosStatus: async () => null,
       unregister: async () => null,
       health: async () => null,
     };
@@ -72,8 +68,6 @@ describe('syncRelayContacts & registration status mapping', () => {
     let unregisterCalled = false;
     const fakeRelay: RelayClient = {
       register: async () => null,
-      sendSos: async () => null,
-      sosStatus: async () => null,
       unregister: async () => {
         unregisterCalled = true;
         return { ok: true };

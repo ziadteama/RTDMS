@@ -10,32 +10,19 @@ import { Card, CarStage, PanelStatusBar, useInsets } from '@/components/panel';
 import { Text } from '@/components/text';
 import { useT, type StringKey } from '@/i18n';
 import { startCrashAlarm } from '@/services/crash-alarm';
-import { announceCountdown, cancelCall, cancelSos, runEmergency, type CallProgressState } from '@/services/emergency';
+import { announceCountdown, cancelCall, control, optionalCall, sentCount, type CallProgressState } from '@/services/emergency';
 import { permission } from '@/services/permissions';
-import type { ChannelStatus } from '@/services/relay/types';
-import type { ContactChannelState } from '@/services/sos-channels';
-import { db } from '@/state/db';
-import { useSecure } from '@/state/secure';
+import { snapshots, watchSos } from '@/services/sos-controller';
+import type { SosContact } from '@modules/sahi-native';
 import { useSettings } from '@/state/settings';
 import { CAR_INK, radius, spacing, touch, useTheme } from '@/theme';
 
-type Phase = { kind: 'countdown' } | { kind: 'active' } | { kind: 'cancelled' };
-type TFn = (key: StringKey, params?: Record<string, string | number>) => string;
-
-function formatWhatsappStatus(status: ChannelStatus, t: TFn): string {
-  if (status === 'queued') return t('sos.status.waiting');
-  if (status === 'unknown') return t('sos.status.no_data');
-  return t(`sos.status.${status}`);
+function formatSmsStatus(status: SosContact['state'], t: (key: StringKey) => string): string {
+  if (status === 'QUEUED' || status === 'SUBMITTING') return t('sos.status.waiting');
+  if (status === 'DELIVERED') return t('sos.status.delivered');
+  if (status === 'FAILED') return t('sos.status.failed');
+  return t(status === 'SENT' ? 'sos.status.sent' : 'sos.status.unknown');
 }
-
-function formatSmsStatus(status: ChannelStatus, t: TFn): string {
-  if (status === 'queued') return t('sos.status.waiting');
-  if (status === 'delivered') return t('sos.status.delivered');
-  if (status === 'failed') return t('sos.status.failed');
-  return t('sos.status.sent');
-}
-
-const isOut = (s: ChannelStatus) => s === 'sent' || s === 'delivered' || s === 'read';
 
 /** Opened from the notification after a cold start there is no screen to go back to. */
 const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
@@ -46,25 +33,27 @@ export default function Sos() {
   const insets = useInsets();
   const { width, height } = useWindowDimensions();
   const { incident } = useLocalSearchParams<{ incident: string }>();
-  const id = Number(incident);
-  const kind = db.getIncident(id)?.kind ?? 'manual';
-  const countdown = useSettings((s) => s.sosCountdownSeconds);
-  const total = kind === 'manual' ? 10 : countdown;
-  const [left, setLeft] = useState<number>(total);
-  const [phase, setPhase] = useState<Phase>({ kind: 'countdown' });
-  const [smsSent, setSmsSent] = useState<number>(0);
-  const [channels, setChannels] = useState<ContactChannelState[]>([]);
-  const [demoRun, setDemoRun] = useState(false);
+  const read = () => {
+    const rows = snapshots();
+    return incident ? rows.find(s => s.id === Number(incident)) : rows[rows.length - 1];
+  };
+  const [row, setRow] = useState(read);
+  const kind = row?.kind ?? 'manual';
+  const total = row ? (row.deadline - row.trigger) / 1000 : 0;
+  const left = Math.min(total, Math.max(0, Math.ceil((row?.remaining ?? 0) / 1000)));
+  const counting = row?.stage === 'COUNTDOWN' || !!row?.decision;
+  const smsSent = row ? sentCount(row) : 0;
+  const channels = row?.contacts ?? [];
+  const demoRun = row?.demo;
   const [callState, setCallState] = useState<CallProgressState>('none');
   const [callNumber, setCallNumber] = useState('');
   // Siren, strobe and the voice check for a crash or an unresponsive driver, not a manual SOS.
-  const alarm = useSettings((s) => s.crashAlarm) && kind !== 'manual';
+  const alarm = useSettings((s) => s.crashAlarm) && kind !== 'manual' && !row?.decision;
   const leftRef = useRef(total);
   useEffect(() => {
     leftRef.current = left;
   }, [left]);
-  const fired = useRef(false);
-  const hasContacts = useSecure((s) => s.contacts.length > 0);
+  const hasContacts = channels.length > 0 || smsSent > 0 || row?.archivedUnknown;
   const emergencyNumber = useSettings((s) => s.emergencyNumber);
 
   useEffect(() => {
@@ -72,53 +61,40 @@ export default function Sos() {
     return () => sub.remove();
   }, []);
 
-  useEffect(() => {
-    if (!alarm) announceCountdown(total); // with the alarm, its voice check says the seconds
-  }, [total, alarm]);
-
-  const send = () => {
-    if (fired.current) return;
-    fired.current = true;
-    setPhase({ kind: 'active' });
-    void runEmergency(id, (_step, info) => {
-      if (info.demo) setDemoRun(true);
-      if (info.contacts) setChannels(info.contacts);
-      if (info.sent !== undefined) setSmsSent(info.sent);
-      if (info.number) setCallNumber(info.number);
-      if (info.callState) setCallState(info.callState);
-    });
-  };
-
-  const expire = useEffectEvent(() => send());
-  const tick = useEffectEvent(() => {
-    setLeft((s) => s - 1);
-    if (process.env.EXPO_OS !== 'web') void Haptics.impactAsync(left <= 10 ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Medium);
-    if (!alarm && left - 1 === 10) announceCountdown(10);
-  });
-
-  useEffect(() => {
-    if (phase.kind !== 'countdown') return;
-    if (left <= 0) {
-      expire();
-      return;
+  const refresh = useEffectEvent(() => {
+    const next = read();
+    if (next?.stage === 'COUNTDOWN' && !next.decision && Math.ceil(next.remaining / 1000) < left) {
+      if (process.env.EXPO_OS !== 'web') void Haptics.impactAsync(left <= 10 ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Medium);
+      if (!alarm && left === 11) announceCountdown(10);
     }
-    const timer = setTimeout(tick, 1000);
-    return () => clearTimeout(timer);
-  }, [left, phase.kind]);
-
-  // ADR-020: Only the phone button can cancel until watch ACKs authenticate and identify one incident.
-  const ok = () => {
-    cancelSos(id);
-    setPhase({ kind: 'cancelled' });
-    leave();
-  };
-
-  const onVoiceOk = useEffectEvent(() => {
-    if (phase.kind === 'countdown') ok();
+    setRow(next);
   });
+  useEffect(() => {
+    const initial = setTimeout(refresh, 0);
+    const stop = watchSos(refresh);
+    const timer = counting && !row?.decision ? setInterval(refresh, 250) : undefined;
+    return () => { clearTimeout(initial); clearInterval(timer); stop(); };
+  }, [incident, counting, row?.decision]);
+
+  const announce = useEffectEvent(() => {
+    if (counting && !alarm && !row?.decision) announceCountdown(left);
+  });
+  useEffect(() => { announce(); }, [row?.uuid]);
+  useEffect(() => {
+    if (row?.stage === 'DISPATCHED') void optionalCall(row, (state, number) => {
+      setCallState(state);
+      setCallNumber(number);
+    });
+  }, [row]);
+
+  const send = () => { if (row) control(row.uuid, false); };
+  const ok = () => {
+    if (row && control(row.uuid, true)?.stage === 'CANCELLED') leave();
+  };
+  const onVoiceOk = useEffectEvent(() => { if (counting && !row?.decision) ok(); });
 
   useEffect(() => {
-    if (!alarm || phase.kind !== 'countdown') return;
+    if (!alarm || !counting) return;
     let stop = () => {};
     let gone = false;
     void (async () => {
@@ -130,23 +106,25 @@ export default function Sos() {
       gone = true;
       stop();
     };
-  }, [alarm, phase.kind]);
+  }, [alarm, counting, row?.uuid]);
 
-  const counting = phase.kind === 'countdown';
+  if (!row || row.stage === 'CANCELLED') return <Button title={t('sos.close')} onPress={leave} />;
   const title = kind === 'crash' ? t('sos.crash') : kind === 'unresponsive' ? t('sos.unresponsive') : t('sos.manualTitle');
   // Say "help requested" only once a channel took a message; a failed or empty SOS must not look like help is coming.
-  const reached = smsSent > 0 || channels.some((c) => isOut(c.whatsapp) || isOut(c.sms));
-  const failed = !reached && channels.length > 0 && channels.every((c) => c.sms === 'failed' && c.whatsapp !== 'queued');
+  const reached = smsSent > 0;
+  const failed = !reached && channels.length > 0 && channels.every((c) => c.state === 'FAILED');
+  const unknown = !reached && (row.archivedUnknown || channels.some(c => c.state === 'UNKNOWN'));
   const result = demoRun
     ? [t('sos.demoDone'), t('sos.demoNote')]
     : !hasContacts
       ? [t('sos.nobodyDone'), t('sos.nobodyDoneSub', { n: emergencyNumber })]
+      : unknown ? [t('incident.outcome.unknown'), t('sos.failedSub', { n: emergencyNumber })]
       : failed
         ? [t('sos.failedTitle'), t('sos.failedSub', { n: emergencyNumber })]
         : !reached
           ? [t('sos.sending'), t('sos.waitingSub')]
-          : [t('sos.done'), smsSent === 0 ? t('sos.waitingSub') : smsSent === 1 ? t('sos.smsSentSingle') : t('sos.smsSentPlural', { n: smsSent })];
-  const red = counting || (!demoRun && (!hasContacts || failed));
+          : [t('sos.done'), smsSent === 1 ? t('sos.smsSentSingle') : t('sos.smsSentPlural', { n: smsSent })];
+  const red = counting || (!demoRun && (!hasContacts || failed || unknown));
   const fill = red ? colors.panel.sos : colors.panel.calm;
   const ring = Math.min(240, width * 0.62, height * 0.32);
 
@@ -166,7 +144,7 @@ export default function Sos() {
             <Text variant="title" accessibilityRole="header">
               {title}
             </Text>
-            <Text tone="secondary">{t(hasContacts ? 'sos.atZero' : 'sos.nobody')}</Text>
+            <Text tone="secondary">{t(row.decision ? 'sos.late' : hasContacts ? 'sos.atZero' : 'sos.nobody')}{row.limited ? ' ' + t('sos.limited') : ''}</Text>
           </View>
           <View style={{ gap: spacing.xs }}>
             <Button title={t('sos.ok')} size="xl" variant="primary" onPress={ok} />
@@ -174,7 +152,7 @@ export default function Sos() {
           </View>
         </Card>
       ) : null}
-      {phase.kind === 'active' ? (
+      {!counting ? (
         <View style={{ flexShrink: 1, backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', overflow: 'hidden' }}>
           <ScrollView contentContainerStyle={{ padding: spacing.gutter, gap: spacing.lg }} showsVerticalScrollIndicator={false}>
             <View style={{ gap: spacing.sm }} accessibilityLiveRegion="polite">
@@ -191,7 +169,7 @@ export default function Sos() {
                   variant="destructive"
                   size="lg"
                   onPress={() => {
-                    cancelCall(id);
+                    cancelCall(row.id);
                     setCallState('cancelled');
                   }}
                 />
@@ -213,10 +191,10 @@ export default function Sos() {
                 <View style={{ flex: 1, gap: spacing.xxs }}>
                   <Text>{c.name}</Text>
                   <Text variant="caption" tone="secondary">
-                    {`${t('sos.whatsapp')}: ${formatWhatsappStatus(c.whatsapp, t)} · ${t('sos.sms')}: ${formatSmsStatus(c.sms, t)}`}
+                    {`${t('sos.sms')}: ${formatSmsStatus(c.state, t)}`}
                   </Text>
                 </View>
-                {isOut(c.whatsapp) || isOut(c.sms) ? <Icon name="check" color={colors.alert.none} /> : null}
+                {c.state === 'SENT' || c.state === 'DELIVERED' ? <Icon name="check" color={colors.alert.none} /> : null}
               </View>
             ))}
             <Button title={t('sos.close')} size="lg" onPress={() => leave()} />

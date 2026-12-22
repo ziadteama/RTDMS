@@ -4,31 +4,23 @@ import {
   parseDeleteResponse,
   parseHealthResponse,
   parseRegisterResponse,
-  parseSosGetResponse,
-  parseSosPostResponse,
 } from './parse';
 import type {
   DeleteRegisterResponse,
   HealthResponse,
   RegisterContact,
   RegisterResponse,
-  SosGetResponse,
-  SosPostResponse,
-  SosRequestPayload,
 } from './types';
 
 export type RelayClientDeps = {
   fetch?: typeof fetch;
   getInstallId?: () => string;
   getConfig?: () => RelayConfig | null;
-  timeoutSosMs?: number;
   timeoutDefaultMs?: number;
 };
 
 export type RelayClient = {
   register(driverName: string, contacts: RegisterContact[]): Promise<RegisterResponse | null>;
-  sendSos(payload: SosRequestPayload): Promise<SosPostResponse | null>;
-  sosStatus(clientId: string): Promise<SosGetResponse | null>;
   unregister(): Promise<DeleteRegisterResponse | null>;
   health(): Promise<HealthResponse | null>;
 };
@@ -37,7 +29,6 @@ export function createRelayClient(deps: RelayClientDeps = {}): RelayClient {
   const fetchFn = deps.fetch ?? globalThis.fetch;
   const fetchInstallId = deps.getInstallId ?? getInstallId;
   const fetchConfig = deps.getConfig ?? getRelayConfig;
-  const timeoutSosMs = deps.timeoutSosMs ?? 8_000;
   const timeoutDefaultMs = deps.timeoutDefaultMs ?? 10_000;
 
   async function request(path: string, options: { method: 'GET' | 'POST' | 'DELETE'; body?: unknown; timeoutMs: number; auth: boolean }) {
@@ -79,25 +70,6 @@ export function createRelayClient(deps: RelayClientDeps = {}): RelayClient {
         auth: true,
       });
       return parseRegisterResponse(data);
-    },
-
-    async sendSos(payload: SosRequestPayload): Promise<SosPostResponse | null> {
-      const data = await request('/v1/sos', {
-        method: 'POST',
-        body: payload,
-        timeoutMs: timeoutSosMs,
-        auth: true,
-      });
-      return parseSosPostResponse(data);
-    },
-
-    async sosStatus(clientId: string): Promise<SosGetResponse | null> {
-      const data = await request(`/v1/sos/${encodeURIComponent(clientId)}`, {
-        method: 'GET',
-        timeoutMs: timeoutDefaultMs,
-        auth: true,
-      });
-      return parseSosGetResponse(data);
     },
 
     async unregister(): Promise<DeleteRegisterResponse | null> {

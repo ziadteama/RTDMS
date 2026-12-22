@@ -26,7 +26,7 @@ export type LiveState = {
   /** GPS speed (km/h), null when there is no fix with speed. */
   speedKmh: number | null;
   gpsAt: number | null;
-  location: { lat: number; lon: number; at: number } | null;
+  location: { lat: number; lon: number; accuracy?: number | null; at: number } | null;
   /** Phone-only readiness: enabled, fresh GPS and IMU, recent speed above the arming floor. */
   armed: boolean;
   armReason: ArmReason;

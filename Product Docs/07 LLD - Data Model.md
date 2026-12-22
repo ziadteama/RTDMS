@@ -169,20 +169,25 @@ Arm: enabled, not paused, GPS fix ≤10 s, IMU ≤1 s, GPS >20 km/h in the 10 s 
 
 ## 5. State machines
 
-### 5.1 SOS (phone, current outcomes `pending|cancelled|sent|failed`)
+### 5.1 SOS (SAH-7, FR-SOS-1/2/4/5, AC-SOS-4/5)
+
+Android stores a versioned, fsynced journal under `noBackupFilesDir`. Each emergency contains UUID, local SQLite id, kind, trigger, deadline (wall time, elapsed time and boot count), contact snapshot and optional fix with timestamp and nullable accuracy. The same UUID keys the unit clip queue. SQLite mirrors pending, cancelled, unknown, sent or failed. The unit never gates SMS.
+
 ```mermaid
 stateDiagram-v2
-  [*] --> Countdown: triggerSos(kind) / incident row=pending
-  Countdown --> Cancelled: "I'm OK" on the phone (watch ACK disabled, ADR-020)
-  Countdown --> Dispatching: expiry (crash 30 s) or Send now (manual 10 s)
-  Dispatching --> Sent: ≥1 channel evidence
-  Dispatching --> Failed: no channel succeeded
-  Sent --> Retracted: driver cancels after send (planned retraction message)
-  Cancelled --> [*]
-  Sent --> [*]
-  Failed --> [*]
+  [*] --> COUNTDOWN
+  COUNTDOWN --> CANCELLED: phone cancel
+  COUNTDOWN --> DISPATCHING: expiry or Send now
+  DISPATCHING --> DISPATCHED: initial attempts recorded
+  CANCELLED --> [*]
+  DISPATCHED --> [*]
 ```
-Planned (build plan; astra C1): persist the incident UUID, deadline and dispatch state atomically so the machine survives app kill and runs in a lifecycle-independent Android component (today the countdown is React state, `sos.tsx:45–52`); per-contact `DeliveryRow` states `queued|sent|delivered|read(WhatsApp, removed)|failed|undeliverable|unknown`, and acknowledgement as a separate flag (a person acting, distinct from delivery; matches the `delivery_attempts` and `acknowledgements` tables and openapi); retraction message. Opening an SMS composer is `unknown`, never `sent` (astra C2). Watch ACK cancel is disabled until authenticated and incident-bound (ADR-020). Today the incident-queue write to the unit is independent and never blocks SMS.
+
+One lock protects the transitions. A second trigger returns the active incident. Manual countdown is 10 s, others 30/45/60 s. Recovery uses elapsed time within a boot and the original wall deadline after reboot. More than 30 minutes late requires a driver decision before further initial submissions. Watch cancellation remains disabled (ADR-020).
+
+Dispatch freezes one GSM-7 body. Each recipient moves from QUEUED to durable SUBMITTING before the modem call. Missing evidence after restart means UNKNOWN with no automatic repeat. All parts require sent OK for SENT and successful delivery PDUs for DELIVERED. One persisted second attempt is allowed after explicit failure (30 s) or missing delivery after SENT (60 s). DISPATCHED alone proves no delivery. A composer remains UNKNOWN. Acknowledgements, coordinated cloud sends and retraction remain planned (ADR-013).
+
+Native cleanup removes contacts, coordinates and body at end + 24 h or first execution after a scheduling restriction. Delete all data clears the journal. See `app/docs/VALIDATION.md` for pending device evidence.
 
 ### 5.2 Pairing
 ```mermaid

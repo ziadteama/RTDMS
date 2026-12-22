@@ -1,3 +1,4 @@
+import { clearSos } from '@/services/sos-controller';
 import { reloadAppAsync } from 'expo';
 import { router } from 'expo-router';
 import { Alert } from 'react-native';
@@ -24,6 +25,7 @@ export function PrivacySection() {
         text: t('common.delete'),
         style: 'destructive',
         onPress: () => {
+          try { clearSos(); } catch { Alert.alert(t('sos.error')); return; }
           void relay.unregister().catch(() => {});
           db.wipe();
           useSecure.getState().wipe();

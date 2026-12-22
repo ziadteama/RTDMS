@@ -1,14 +1,11 @@
 package expo.modules.sahinative
 
 import android.Manifest
-import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -28,7 +25,6 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.provider.Settings
 import android.telecom.TelecomManager
-import android.telephony.SmsManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.Promise
@@ -53,65 +49,37 @@ class SahiNativeModule : Module() {
   private var sensorThread: HandlerThread? = null
   private var motionListener: SensorEventListener? = null
   private var wifiCallback: ConnectivityManager.NetworkCallback? = null
-  private var smsReceiver: BroadcastReceiver? = null
-  private var smsRequestCode = 1000
   private var alarm: CrashAlarm? = null
   private fun alarm() = alarm ?: CrashAlarm(context).also { alarm = it }
 
   override fun definition() = ModuleDefinition {
     Name("SahiNative")
 
-    Events("onMotion", "onSmsStatus")
+    Events("onMotion", "onSosChange")
 
     Function("hasTelephony") {
       context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
     }
 
-    AsyncFunction("sendSms") { numbers: List<String>, text: String ->
-      require(Manifest.permission.SEND_SMS)
-      ensureSmsReceiver()
-      val sms = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java)
-      else @Suppress("DEPRECATION") SmsManager.getDefault()
-      val parts = sms.divideMessage(text)
-      var sent = 0
-      val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-      else PendingIntent.FLAG_UPDATE_CURRENT
-      for (n in numbers) {
-        try {
-          val sentIntents = ArrayList<PendingIntent>(parts.size)
-          val deliveryIntents = ArrayList<PendingIntent>(parts.size)
-          for (i in parts.indices) {
-            val sIntent = PendingIntent.getBroadcast(
-              context, smsRequestCode++,
-              Intent(ACTION_SMS_SENT).apply {
-                setPackage(context.packageName)
-                putExtra("phone", n)
-              },
-              flags
-            )
-            val dIntent = PendingIntent.getBroadcast(
-              context, smsRequestCode++,
-              Intent(ACTION_SMS_DELIVERED).apply {
-                setPackage(context.packageName)
-                putExtra("phone", n)
-              },
-              flags
-            )
-            sentIntents.add(sIntent)
-            deliveryIntents.add(dIntent)
-          }
-          sms.sendMultipartTextMessage(n, null, parts, sentIntents, deliveryIntents)
-          sent++
-        } catch (_: Exception) {
-          sendEvent("onSmsStatus", mapOf("phone" to n, "status" to "failed"))
-        }
-      }
-      sent
+    OnCreate {
+      SosRuntime.get(context).changed = { sendEvent("onSosChange", emptyMap<String, Any>()) }
     }
+    Function("startSos") { input: String -> SosRuntime.get(context).start(input) }
+    Function("cancelSos") { uuid: String -> SosRuntime.get(context).command(uuid, true) }
+    Function("sendNow") { uuid: String -> SosRuntime.get(context).command(uuid, false) }
+    Function("currentSos") { SosRuntime.get(context).snapshot() }
+    Function("resumeSos") { SosRuntime.get(context).runCycle() }
+    Function("mirroredSos") { uuid: String -> SosRuntime.get(context).mirrored(uuid) }
+    Function("clearSos") { SosRuntime.get(context).clear() }
 
     // Through Telecom so the call can start on speaker (the driver may not reach the phone).
     AsyncFunction("call") { number: String, speaker: Boolean ->
       require(Manifest.permission.CALL_PHONE)
+      // FR-SOS-7. Fail closed on short codes, dial strings and emergency aliases.
+      if (!Regex("""\+?[0-9]{9,15}""").matches(number) ||
+          android.telephony.PhoneNumberUtils.isLocalEmergencyNumber(context, number)) {
+        throw CodedException("ERR_UNSAFE_CALL", "Automatic call refused", null)
+      }
       val uri = Uri.fromParts("tel", number, null)
       try {
         val extras = android.os.Bundle().apply { putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, speaker) }
@@ -216,38 +184,8 @@ class SahiNativeModule : Module() {
     OnDestroy {
       stopMotion()
       alarm?.stop(null)
-      smsReceiver?.let { runCatching { context.unregisterReceiver(it) } }
-      smsReceiver = null
+      appContext.reactContext?.let { SosRuntime.get(it).changed = null }
     }
-  }
-
-  private fun ensureSmsReceiver() {
-    if (smsReceiver != null) return
-    val receiver = object : BroadcastReceiver() {
-      override fun onReceive(c: Context?, intent: Intent?) {
-        val phone = intent?.getStringExtra("phone") ?: return
-        when (intent.action) {
-          ACTION_SMS_SENT -> {
-            val status = if (resultCode == Activity.RESULT_OK) "sent" else "failed"
-            sendEvent("onSmsStatus", mapOf("phone" to phone, "status" to status))
-          }
-          ACTION_SMS_DELIVERED -> {
-            val status = if (resultCode == Activity.RESULT_OK) "delivered" else "failed"
-            sendEvent("onSmsStatus", mapOf("phone" to phone, "status" to status))
-          }
-        }
-      }
-    }
-    val filter = IntentFilter().apply {
-      addAction(ACTION_SMS_SENT)
-      addAction(ACTION_SMS_DELIVERED)
-    }
-    if (Build.VERSION.SDK_INT >= 33) {
-      context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-    } else {
-      context.registerReceiver(receiver, filter)
-    }
-    smsReceiver = receiver
   }
 
   private fun require(permission: String) {
@@ -260,6 +198,7 @@ class SahiNativeModule : Module() {
     context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
   private fun ensureChannels() {
+    if (Build.VERSION.SDK_INT < 26) return
     val nm = notificationManager()
     if (nm.getNotificationChannel(CHANNEL_ALERTS) == null) {
       nm.createNotificationChannel(
@@ -375,7 +314,5 @@ class SahiNativeModule : Module() {
     // v2: notification sound attached (Android never mutates an existing channel id).
     const val CHANNEL_ALERTS = "alerts_v2"
     const val CHANNEL_SOS = "sos"
-    const val ACTION_SMS_SENT = "edu.aast.rtdms.sahi.SMS_SENT"
-    const val ACTION_SMS_DELIVERED = "edu.aast.rtdms.sahi.SMS_DELIVERED"
   }
 }

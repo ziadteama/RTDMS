@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
@@ -6,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Text } from '@/components/text';
 import { useT } from '@/i18n';
 import { dx } from '@/i18n/diagnostics';
+import { observeEmergencies } from '@/services/emergency';
 import { useRuntime } from '@/services/runtime';
 import { useSettings } from '@/state/settings';
 import { stackOptions, ThemeProvider, useTheme } from '@/theme';
@@ -15,6 +17,7 @@ function Navigator() {
   const t = useT();
   const { scheme, colors } = useTheme();
   const onboarded = useSettings((s) => s.onboarded);
+  useEffect(observeEmergencies, []);
   useRuntime();
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
   return (

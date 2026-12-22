@@ -1,0 +1,54 @@
+import { Linking } from 'react-native';
+import { clearSos, command, snapshots, startSos, watchSos } from './sos-controller';
+
+jest.mock('@modules/sahi-native', () => ({ __esModule: true, default: null }));
+const input = { id: 1, uuid: 'one', kind: 'manual' as const, seconds: 30,
+  contacts: [{ id: 'a', phone: '000000000', name: '' }], fix: null };
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.spyOn(Linking, 'openURL').mockClear().mockResolvedValue(undefined);
+});
+afterEach(() => {
+  clearSos();
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+test('composer launch is unknown, Send now and expiry run once', () => {
+  const seen = jest.fn();
+  const stop = watchSos(seen);
+  startSos(input, false);
+  expect(startSos({ ...input, uuid: 'two' }, false).uuid).toBe('one');
+  command('one', false);
+  jest.advanceTimersByTime(10000);
+  expect(Linking.openURL).toHaveBeenCalledTimes(1);
+  expect(snapshots()[0]?.contacts[0]?.state).toBe('UNKNOWN');
+  expect(seen).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+test('cancel wins, stale commands cannot send', () => {
+  startSos(input, false);
+  command('one', true);
+  command('one', false);
+  jest.advanceTimersByTime(20000);
+  expect(snapshots()[0]?.stage).toBe('CANCELLED');
+  expect(Linking.openURL).not.toHaveBeenCalled();
+});
+
+test('demo counts down ten seconds without a real send', () => {
+  startSos(input, true);
+  jest.advanceTimersByTime(9999);
+  expect(snapshots()[0]?.remaining).toBe(1);
+  jest.advanceTimersByTime(1);
+  expect(snapshots()[0]?.stage).toBe('DISPATCHED');
+  expect(Linking.openURL).not.toHaveBeenCalled();
+});
+
+test('empty unresponsive countdown uses configured delay', () => {
+  startSos({ ...input, contacts: [], kind: 'unresponsive', seconds: 45 }, false);
+  jest.advanceTimersByTime(45000);
+  expect(snapshots()[0]?.contacts).toEqual([]);
+  expect(Linking.openURL).not.toHaveBeenCalled();
+});

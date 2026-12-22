@@ -61,7 +61,7 @@ flowchart LR
   LIVE --> UI[screens<br/>narrow selectors]
   LIVE --> ALERT[alert engine<br/>notify · voice · haptics]
   LIVE --> TRIPS[trip recorder] --> DB[(SQLite)]
-  SOS -->|30 s (configurable), no "I'm OK"| SMS[SMS to contacts<br/>then call emergency number]
+  SOS -->|30 s (configurable), no "I'm OK"| SMS[SMS to contacts<br/>optional first-contact call]
 ```
 
 ## The polling loop (`services/poller.ts`)
@@ -115,31 +115,15 @@ Pure-core queue with injected sender and clock:
 - Persisted via KV storage (`sahi.incident-queue`), surviving app restarts.
 - `emergency.ts` queues `POST /incident` after SOS decision; delivery failure never blocks SMS or call.
 
-## Emergency SOS & dispatch (`services/emergency.ts`, `services/sos-channels.ts`, `app/sos.tsx`)
+## Emergency SOS and dispatch (SAH-7, FR-SOS-1/2/4/5/7)
 
-- Configurable countdown: `sosCountdownSeconds` setting (30 | 45 | 60 s, default 30 s per Flow 5; manual SOS uses 10 s).
-- Configurable number: `emergencyNumber` setting (default '123', presets '123' | '112' | custom 3–15 digits).
-- Two-stage flow: on expiry/send, dispatches parallel channels without blocking:
-  - **WhatsApp relay**: `POST /v1/sos` (idempotent `client_id` UUID) via the dedicated relay service, authenticated by Bearer API key and `X-Install-Id` UUID v4 (persisted in Keystore). Polled via `GET /v1/sos/{client_id}` every 5 s up to 3 min for delivery receipts (`queued`, `sent`, `delivered`, `read`, `failed`, `opted_out`).
-  - **Link-free SMS**: ASCII-only GSM-7 text with 5-decimal coordinates (`Location (paste in Maps): {lat},{lon}`) without URLs, avoiding carrier filtering. Uses Android delivery reports (`sentIntent` + `deliveryIntent` in `sahi-native`), with a single automatic retry after ~60 s if no delivery report is received.
-- Real-time status model: per contact and per channel (`queued` | `sent` | `delivered` | `read` | `failed` | `opted_out` | `unknown`). "Delivered" is never shown unless explicitly confirmed by a delivery report.
-- Stage 2 emergency call (dropped for the 24 Nov demo, restored 2 Dec): `callTarget` setting
-  `contact` (default: first contact, else the emergency number) | `ambulance` | `off`. 15 s window
-  with **Cancel call** (the messages stand), then the call **on speakerphone**
-  (`TelecomManager.placeCall` + `EXTRA_START_CALL_WITH_SPEAKERPHONE`); reports "Calling X",
-  "Calling X" after dial returns, "Call failed" or "Call cancelled". Demo mode never calls.
-- **Crash alarm** (`services/crash-alarm.ts`, native `CrashAlarm.kt`), crash and unresponsive
-  countdowns only, setting `crashAlarm` (default on):
-  - siren (a generated 650–1500 Hz wail) on the **alarm stream at full volume**, so it sounds in
-    silent mode; the previous alarm volume is put back after;
-  - torch strobe; the activity shows over the lock screen and keeps the screen on (Android 14+
-    needs the user's "full-screen notifications" grant: Settings shows an **Allow** row);
-  - **voice check** (setting `voiceCheck`, needs the microphone): after 3 s the siren pauses, the
-    phone says "Are you OK? Say I am OK to cancel. Sending help in N seconds." on the alarm
-    stream, listens 4 s (on-device recognizer where Android has one), and the siren resumes for
-    8 s. `services/voice-ok.ts` accepts only short answers (≤ 5 words) with an OK word in English
-    or Egyptian Arabic; "اه" (a moan) never counts;
-  - with the alarm on, the old spoken countdown (media volume) is skipped.
+`emergency.ts` supplies one UUID, local id, contacts and latest timestamped fix to `SosEngine` before SQLite, navigation or unit delivery. Android atomically replaces a synced file outside backup. The service runs for the 10 s manual or configured 30/45/60 s crash or unresponsive countdown. The screen renders remaining elapsed time, handles phone cancellation and Send now, and retains the crash alarm and voice check (ADR-020). An optional cancellable first-contact call requires a live JS session. It is off by default and is never replayed after process death.
+
+`SosAndroid.kt` uses a bounded wake lock and Android [shortService](https://developer.android.com/develop/background-work/services/fgs/service-types) with no background location entitlement. A permitted single fix runs alongside the countdown for up to 5 s. Dispatch uses the available fix immediately, labels fixes older than two minutes and freezes one link-free body. Boot recovery after unlock runs in the receiver and schedules alarms or dispatches due work without starting a foreground service from boot.
+
+An [idle-capable alarm](https://developer.android.com/develop/background-work/services/alarms/schedule) backs up the service. A separate inexact alarm remains armed even with exact access. Service denial and inexact scheduling warn the driver. Doze quotas, OEM restrictions and blocked notifications can delay or hide recovery. Force-stop requires launch. Original elapsed deadlines survive wall-clock changes within a boot. Reboot uses the original wall deadline. Beyond 30 minutes the driver must decide. Cleanup is due 24 h after cancellation or dispatch and runs on the next permitted wake if delayed. Delete all data clears the journal immediately.
+
+Explicit private result receivers correlate UUID, recipient, attempt and part. Recovery of SUBMITTING yields UNKNOWN. All sent results must succeed, then all delivery reports must confirm receipt. Missing or unsupported PDUs give no delivery evidence. One retry follows explicit failure after 30 s or missing delivery after SENT after 60 s. A carrier may still deliver both attempts. The app mirrors evidence on change and resume. Demo uses an isolated JS timer. Non-Android composer results remain unknown. Coordinated cloud SMS and push are future work (ADR-013). Device tests remain open.
 
 ## Foreground service and background sensing
 
@@ -154,7 +138,7 @@ Pure-core queue with injected sender and clock:
 
 | Function | Android API | Why native |
 |---|---|---|
-| `sendSms(numbers, text)` | `SmsManager.sendMultipartTextMessage` | send without a tap (needs `SEND_SMS`) |
+| `startSos / cancelSos / sendNow / currentSos / resumeSos` | `SmsManager.sendMultipartTextMessage` | send without a tap (needs `SEND_SMS`) |
 | `call(number, speaker)` | `TelecomManager.placeCall` (fallback `Intent.ACTION_CALL`) | call without a tap, on speaker (needs `CALL_PHONE`) |
 | `startCrashAlarm()` / `setSiren(on)` / `stopCrashAlarm()` | `AudioTrack` (`USAGE_ALARM`), `CameraManager.setTorchMode`, `setShowWhenLocked` | siren in silent mode, strobe, over the lock screen |
 | `sayAlarm(text)` / `listenForOk(ms)` | `TextToSpeech` on the alarm stream, `SpeechRecognizer` (on-device when available) | the "Are you OK?" voice check |
@@ -176,9 +160,9 @@ web the module is `null` and callers fall back (open the SMS composer / dialer, 
 | Bad JSON / missing fields | parser returns `null` (or a `null` field); UI shows "—", never 0 |
 | GPS lost (no fix 10 s) | banner "No GPS: crash detection is off"; the detector cannot arm or confirm; manual SOS still works |
 | Location permission denied | as GPS lost; SOS SMS says "location unknown" |
-| SMS / phone permission denied | SOS opens the SMS composer and the dialer (needs a tap) |
+| SMS / phone permission denied | Android reports failure for the blocked operation |
 | Notifications denied | voice + haptics still work while the app is open |
-| No emergency contacts | SOS skips SMS and calls the configured emergency number (default 123) |
+| No emergency contacts | Countdown completes and reports nobody messaged. No call |
 | Crash while the app is in the background | `sos` notification with a full-screen intent opens the countdown |
 | App killed mid-trip | the open trip is closed at its last recorded moment on next start |
 | Monitoring paused | poller, trips, alerts and crash detection all stop; the unit keeps buzzing |
