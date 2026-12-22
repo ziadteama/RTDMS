@@ -37,6 +37,13 @@
     "clip_ready": {
       "type": "boolean"
     },
+    "clip_state": {
+      "enum": [
+        "pending",
+        "ready",
+        "unavailable"
+      ]
+    },
     "size_bytes": {
       "type": "integer",
       "minimum": 0

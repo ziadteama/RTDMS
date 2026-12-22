@@ -265,7 +265,10 @@ the mock Pi, with the same payloads as their BLE counterparts; the app uses BLE 
 `Content-Range: bytes */<size>` (also for several ranges). Resume with `Range: bytes=<have>-` and
 `If-Range: <etag>`; if the clip changed the answer is `200` with the whole file, so restart it.
 `incident_item` adds `size_bytes` (when `clip_ready`) and `expires_at_ms` (phone-time epoch ms,
-only when known; today retention is by count, so it is normally absent).
+only when known; today retention is by count, so it is normally absent). `clip_state` is
+`pending` (being recorded or converted: ask again later), `ready`, or `unavailable` (there will
+never be a video, for example no camera frames). Without it, an older unit's `clip_ready: false`
+means "not known".
 
 ## Version history
 
