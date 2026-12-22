@@ -1,3 +1,7 @@
+import { INVITE_WINDOW, inviteBudget } from "../domain/limiter.ts";
+import { DAY } from "./Store.ts";
+import { fail } from "../http/problem.ts";
+import { optOutInProfile, unlinkInstall } from "../service/relationships.ts";
 import type { Pool, PoolClient } from "pg";
 import type { Store, Install, Job, Emergency, Changes } from "./Store.ts";
 import { transaction } from "./migrate.ts";
@@ -12,7 +16,9 @@ async function enqueue(db: PoolClient, jobs: Job[]) {
 }
 
 async function lockInstall(db: PoolClient, id: string): Promise<Install> {
-  return (await db.query("SELECT profile FROM installations WHERE id=$1 FOR UPDATE", [id])).rows[0].profile;
+  const row = (await db.query<{ profile: Install }>("SELECT profile FROM installations WHERE id=$1 FOR UPDATE", [id])).rows[0];
+  if (!row) fail(404, "not_found");
+  return row.profile;
 }
 
 export class PgStore implements Store {
@@ -26,14 +32,12 @@ export class PgStore implements Store {
   async remove(id: string) {
     await transaction(this.pool, async db => {
       await db.query("DELETE FROM installations WHERE id=$1", [id]);
+      await db.query("DELETE FROM invite_attempts WHERE key=$1", ["install:" + id]);
       const drivers = await db.query<{ profile: Install }>(
-        "SELECT profile FROM installations WHERE profile->'contacts' @> $1 ORDER BY id FOR UPDATE",
+        "SELECT profile FROM installations WHERE profile->'contacts' @> $1 OR profile->'archived' @> $1 ORDER BY id FOR UPDATE",
         [JSON.stringify([{ member: id }])]);
       for (const { profile } of drivers.rows) {
-        for (const c of profile.contacts) if (c.member === id) {
-          delete c.member;
-          c.status = "invited";
-        }
+        unlinkInstall(profile, id);
         await db.query("UPDATE installations SET profile=$2 WHERE id=$1", [profile.id, profile]);
       }
     });
@@ -44,6 +48,35 @@ export class PgStore implements Store {
   async invited(hash: string): Promise<string | undefined> {
     return (await this.pool.query("SELECT id FROM installations WHERE profile->'contacts' @> $1",
       [JSON.stringify([{ invite: hash }])])).rows[0]?.id;
+  }
+  async inviteAttempt(install: string, source: string, now: number) {
+    return transaction(this.pool, async db => {
+      const keys = ["install:" + install, "ip:" + source];
+      const histories = [];
+      for (const key of keys) {
+        const { rows } = await db.query<{ attempts: number[] }>(
+          "INSERT INTO invite_attempts(key) VALUES ($1) ON CONFLICT (key) DO UPDATE SET key=EXCLUDED.key RETURNING attempts", [key]);
+        histories.push(rows[0]!.attempts);
+      }
+      const result = inviteBudget(histories[0]!, histories[1]!, now);
+      if (result.retry) return result.retry;
+      await db.query("UPDATE invite_attempts SET attempts=$2 WHERE key=$1", [keys[0], JSON.stringify(result.perInstall)]);
+      await db.query("UPDATE invite_attempts SET attempts=$2 WHERE key=$1", [keys[1], JSON.stringify(result.perIp)]);
+    });
+  }
+  async optOut(phone: string, driver?: string) {
+    return transaction(this.pool, async db => {
+      const drivers = await db.query<{ profile: Install }>(`
+        SELECT profile FROM installations
+        WHERE ($2::uuid IS NULL OR id=$2)
+        AND (profile->'contacts' @> $1 OR profile->'archived' @> $1)
+        ORDER BY id FOR UPDATE`, [JSON.stringify([{ phone }]), driver ?? null]);
+      for (const { profile } of drivers.rows) {
+        optOutInProfile(profile, phone);
+        await db.query("UPDATE installations SET profile=$2 WHERE id=$1", [profile.id, profile]);
+      }
+      return drivers.rows.length > 0;
+    });
   }
   async update<T>(id: string, edit: (i: Install) => T) {
     return transaction(this.pool, async db => {
@@ -83,7 +116,7 @@ export class PgStore implements Store {
         [finish.id, finish.attempts])).rowCount) return;
       if (cancel) await db.query("DELETE FROM outbox WHERE event=$1", [id]);
       await enqueue(db, add ?? []);
-      await db.query("UPDATE emergencies SET details=$2::jsonb - 'location' WHERE client_id=$1", [id, event]);
+      await db.query("UPDATE emergencies SET details=$2::jsonb - 'location', location=$3 WHERE client_id=$1", [id, event, event.location]);
       return event;
     });
   }
@@ -97,5 +130,10 @@ export class PgStore implements Store {
   async purge(coords: number, metadata: number) {
     await this.pool.query("UPDATE emergencies SET location=NULL WHERE created <= $1 AND location IS NOT NULL", [coords]);
     await this.pool.query("DELETE FROM emergencies WHERE created <= $1", [metadata]);
+    await this.pool.query(`
+      DELETE FROM invite_attempts WHERE key IN (
+        SELECT key FROM invite_attempts WHERE (attempts->>-1)::bigint <= $1 OR attempts = '[]'::jsonb
+        FOR UPDATE SKIP LOCKED
+      )`, [metadata + 30 * DAY - INVITE_WINDOW]);
   }
 }

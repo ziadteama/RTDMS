@@ -10,12 +10,15 @@ export interface Contact extends ValidContact {
   invite: string;
   expires: number;
   member?: string;
+  revoked?: boolean;
 }
 export interface Install {
   id: string;
   hash: string;
   driver: string;
   contacts: Contact[];
+  archived?: Contact[];
+  driverPhone?: string;
   token?: string;
   otp?: { phone: string; digest: string; expires: number; attempts: number };
   verified?: string;
@@ -29,16 +32,24 @@ export interface Input {
   channels: Channel[];
   location: { lat: number; lon: number; accuracy_m?: number; fix_at?: number } | null;
 }
+export type PhoneState = "not_applicable" | "sent" | "delivered" | "failed" | "unknown";
+
 export interface Recipient {
   contact_id: string;
   phone: string;
   member?: string;
   sms: { state: State };
+  smsUncertain?: boolean;
+  phone_sms?: PhoneState;
+  phone_all_clear?: PhoneState;
   push: { state: State };
+  pushUncertain?: boolean;
   acknowledgements: { kind: Action; at: string }[];
 }
 export interface Emergency extends Input {
   owner: string;
+  locationAdded?: boolean;
+  retractedAt?: number;
   driver_name: string;
   created: number;
   status: "active" | "resolved" | "retracted";
@@ -66,6 +77,8 @@ export interface Store {
   remove(id: string): Promise<void>;
   install(id: string): Promise<Install | undefined>;
   invited(digest: string): Promise<string | undefined>;
+  inviteAttempt(install: string, source: string, now: number): Promise<number | undefined>;
+  optOut(phone: string, driver?: string): Promise<boolean>;
   update<T>(id: string, edit: (install: Install) => T): Promise<T>;
   create(owner: string, id: string, build: (driver: Install) => { event: Emergency; jobs: Job[] }): Promise<{ event: Emergency; fresh: boolean }>;
   get(id: string): Promise<Emergency | undefined>;

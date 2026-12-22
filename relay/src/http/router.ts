@@ -4,8 +4,8 @@ import { DAY, type Install, type Store, type Emergency } from "../store/Store.ts
 import type { SmsProvider } from "../transport/channels.ts";
 import type { RateLimiter } from "../domain/limiter.ts";
 import { emergency, isValidUuid } from "../domain/validate.ts";
-import { buildEmergency, present, stop } from "../service/emergencies.ts";
-import { accept, canRead, otp, replace, verified, verify } from "../service/contacts.ts";
+import { applyFacts, buildEmergency, present, stop } from "../service/emergencies.ts";
+import { answerInvite, contactDriver, otp, replace, revoke, verified, verify } from "../service/contacts.ts";
 import { retention } from "../service/retention.ts";
 import { parseJsonBody } from "./bodyParser.ts";
 import { authenticate, digest, matches } from "./auth.ts";
@@ -51,7 +51,7 @@ async function register(req: IncomingMessage, d: RouterDependencies) {
 
 function contactAllowed(route: string) {
   return route === "GET /v2/inbox" || route === "PUT /v2/device-tokens"
-    || route.startsWith("POST /v2/contacts/invites/") || route.startsWith("GET /v2/emergencies/")
+    || route === "POST /v2/contacts/opt-out" || route.startsWith("POST /v2/contacts/invites/") || route.startsWith("GET /v2/emergencies/")
     || route.endsWith("/acknowledgements");
 }
 
@@ -90,13 +90,18 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, d: RouterDepe
     limit(d, "contacts-ip:" + ip, 30);
     return sendJson(res, 200, await replace(store, sms, i.id, await body(req), clock()));
   }
+  const revocation = /^POST \/v2\/contacts\/([^/]+)\/revoke$/.exec(route);
+  if (revocation) {
+    if (!isValidUuid(revocation[1])) fail(404, "not_found");
+    return sendJson(res, 200, await revoke(store, i.id, revocation[1].toLowerCase(), clock()));
+  }
   if (route === "PUT /v2/device-tokens") {
     const { platform, fcm_token } = await body(req);
     if (platform !== "android" || typeof fcm_token !== "string" || !fcm_token) fail(400, "invalid_token");
     await store.update(i.id, install => { install.token = fcm_token; });
     return sendJson(res, 204);
   }
-  if (route.startsWith("POST /v2/identity/") || path.startsWith("/v2/contacts/invites/") || route === "GET /v2/inbox")
+  if (route.startsWith("POST /v2/identity/") || path.startsWith("/v2/contacts/invites/") || route === "GET /v2/inbox" || route === "POST /v2/contacts/opt-out")
     return contactRoutes(req, res, d, i, route);
   return emergencyRoutes(req, res, d, i, route, auth.contactOnly);
 }
@@ -112,13 +117,28 @@ async function contactRoutes(req: IncomingMessage, res: ServerResponse, d: Route
     const { phone, code } = await body(req);
     return sendJson(res, 200, await verify(store, i.id, phone, code, clock()));
   }
-  const invite = /^POST \/v2\/contacts\/invites\/([^/]+)\/accept$/.exec(route);
-  if (invite) return sendJson(res, 200, await accept(store, i, invite[1]!, clock()));
+  const invite = /^POST \/v2\/contacts\/invites\/([^/]+)\/(accept|decline)$/.exec(route);
+  if (invite) {
+    if (!verified(i, clock())) fail(401, "unauthorized");
+    const retry = await store.inviteAttempt(i.id, digest(req.socket.remoteAddress ?? "unknown"), clock());
+    if (retry) throw new Problem(429, "rate_limited", retry);
+    return sendJson(res, 200, await answerInvite(store, i, invite[1]!, invite[2] === "decline", clock()));
+  }
+  if (route === "POST /v2/contacts/opt-out") {
+    if (!verified(i, clock())) fail(401, "unauthorized");
+    const { driver_id } = await body(req);
+    if (driver_id !== undefined && !isValidUuid(driver_id)) fail(400, "invalid_driver_id");
+    const found = await store.optOut(i.verified!, driver_id?.toLowerCase());
+    if (!found && driver_id) fail(404, "not_found");
+    return sendJson(res, 204);
+  }
   if (route !== "GET /v2/inbox") fail(404, "not_found");
   if (!verified(i, clock())) fail(401, "unauthorized");
   const emergencies = [];
   for (const e of await store.inbox(i.id, clock() - DAY)) {
-    if (e.status === "active" && await canRead(store, i, e, clock())) emergencies.push(present(e, i.id, clock()));
+    if (e.status !== "active") continue;
+    const driver = await contactDriver(store, i, e, clock());
+    if (driver) emergencies.push(present(e, i.id, clock(), driver));
   }
   sendJson(res, 200, { emergencies });
 }
@@ -138,13 +158,15 @@ async function emergencyRoutes(req: IncomingMessage, res: ServerResponse, d: Rou
     if (event.owner !== i.id) fail(404, "not_found");
     return sendJson(res, fresh ? 201 : 200, present(event, i.id, clock()));
   }
-  const match = /^(GET|POST) \/v2\/emergencies\/([^/]+)(?:\/(cancel|retract|acknowledgements))?$/.exec(route);
+  const match = /^(GET|POST) \/v2\/emergencies\/([^/]+)(?:\/(cancel|retract|facts|acknowledgements))?$/.exec(route);
   const id = match?.[2]?.toLowerCase();
   const action = match?.[3];
   if (!isValidUuid(id) || !!action !== (req.method === "POST")) fail(404, "not_found");
   const e = await store.get(id);
-  if (!e || (contactOnly && e.owner === i.id) || !await canRead(store, i, e, clock())) fail(404, "not_found");
-  if (!action) return sendJson(res, 200, present(e, i.id, clock()));
+  if (!e || e.created + 30 * DAY <= clock() || (contactOnly && e.owner === i.id)) fail(404, "not_found");
+  const driver = e.owner === i.id ? undefined : await contactDriver(store, i, e, clock());
+  if (e.owner !== i.id && !driver) fail(404, "not_found");
+  if (!action) return sendJson(res, 200, present(e, i.id, clock(), driver));
   if (action === "acknowledgements") {
     if (!verified(i, clock())) fail(401, "unauthorized");
     const { kind } = await body(req);
@@ -155,12 +177,19 @@ async function emergencyRoutes(req: IncomingMessage, res: ServerResponse, d: Rou
     return sendJson(res, 201, { kind, at });
   }
   if (i.id !== e.owner) fail(404, "not_found");
-  if (Number(req.headers["content-length"]) || req.headers["transfer-encoding"]) {
-    const { reason } = await body(req);
+  const data = action === "facts" || Number(req.headers["content-length"]) || req.headers["transfer-encoding"]
+    ? await body(req) : {};
+  if (action !== "facts") {
+    const { reason } = data;
     if (reason !== undefined && reason !== "driver_ok" && reason !== "false_alarm" && reason !== "test")
       fail(400, "invalid_reason");
   }
-  const result = await store.edit(id, event => stop(event, action === "retract", clock()));
+  const result = await store.edit(id, event => {
+    const now = clock();
+    if (event.created + 30 * DAY <= now) fail(404, "not_found");
+    if (action !== "cancel") applyFacts(event, data, now);
+    return action === "facts" ? {} : stop(event, action === "retract", now);
+  });
   if (!result) fail(404, "not_found");
   sendJson(res, 200, present(result, i.id, clock()));
 }

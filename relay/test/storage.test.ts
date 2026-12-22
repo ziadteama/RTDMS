@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { createConsoleLogger } from "../src/log/Logger.ts";
 
@@ -14,9 +14,10 @@ test("log boundary drops arbitrary text, names, numbers and nested coordinates",
 });
 
 test("migration defines every table referenced in PgStore", () => {
-  const sql = readFileSync("migrations/001_init.sql", "utf8");
+  const sql = readdirSync("migrations").filter(file => file.endsWith(".sql"))
+    .map(file => readFileSync("migrations/" + file, "utf8")).join("\n");
   const source = readFileSync("src/store/PgStore.ts", "utf8");
   const tables = new Set([...source.matchAll(/\b(?:FROM|INTO|UPDATE|JOIN)\s+([a-z_]+)/g)].map(m => m[1]));
-  expect(tables).toEqual(new Set(["installations", "emergencies", "outbox"]));
+  expect(tables).toEqual(new Set(["installations", "emergencies", "outbox", "invite_attempts"]));
   for (const table of tables) expect(sql).toMatch(new RegExp("CREATE TABLE " + table + " \\([\\s\\S]+?\\);", "i"));
 });
