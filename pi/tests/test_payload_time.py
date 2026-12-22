@@ -65,7 +65,7 @@ def test_ble_http_times(service, clock, synced) -> None:
             assert http["t"] == expected[name]
             assert http["t_src"] == ("phone" if synced else "pi")
             assert (
-                not {"motion", "wrist_still_s", "ack_age_s", "echo_seq", "fatigue_probability"}
+                not {"motion", "wrist_still_s", "echo_seq", "fatigue_probability"}
                 & http.keys()
             )
         service.state.set_decision(FusionDecision(AlertPattern.MAX, []))

@@ -68,6 +68,7 @@ describe('BLE wire codec', () => {
       'alert',
       'auth',
       'clock',
+      'speed',
       'command',
       'command_result',
       'health',

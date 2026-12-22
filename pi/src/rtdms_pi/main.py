@@ -76,6 +76,7 @@ def build_runtime(
         settings_provider=settings_provider,
         safety=Safety(config.repo_root / SHADOW_MODEL),
         watch_alert=WatchAlert(),
+        parked_quiet=config.parked_quiet,
     )
 
 
@@ -84,6 +85,7 @@ def main() -> None:
     os.environ["OMP_NUM_THREADS"] = "1"
     from .config import RuntimeConfig
     from .health import HealthProbe
+    from .health_log import HealthLog
     from .http_debug import DebugServer
     from .incidents.http_server import serve as serve_incidents
     from .incidents.ring import Entry, FrameRing
@@ -135,6 +137,7 @@ def main() -> None:
 
     runtime.frame_source.start = start_with_ring  # type: ignore[method-assign]
 
+    health_log: HealthLog | None = None
     debug_server: DebugServer | None = None
     incident_server = None
     try:
@@ -146,6 +149,13 @@ def main() -> None:
             state_dir=config.state_dir,
             extra_diag=runtime.diagnostics,
         )
+        if not config.no_camera:
+            # Its own probe: cpu_pct is a difference between two calls of the same probe.
+            health_log = HealthLog(
+                config.state_dir / "health.csv",
+                HealthProbe(state=runtime.state, config=config, state_dir=config.state_dir).probe,
+            )
+            health_log.start()
         debug_server = DebugServer(
             runtime.state,
             runtime.player,
@@ -168,6 +178,8 @@ def main() -> None:
         else:
             runtime.run_forever()
     finally:
+        if health_log:
+            health_log.stop()
         if incident_server:
             incident_server.stop()
         if debug_server:

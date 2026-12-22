@@ -15,7 +15,9 @@ test('contract status populates HTTP-shaped drowsiness and phone fields', () => 
 });
 
 test('contract physio preserves v2 fields', () => {
-  expect(parsePhysio(adaptPhysio(fixture('physio')))).toEqual(fixture('physio'));
+  const sent = fixture('physio') as object;
+  expect(parsePhysio(adaptPhysio(sent))).toEqual({ ...sent, ack_age_s: null });
+  expect(parsePhysio(adaptPhysio({ ...sent, ack_age_s: 0.4 }))?.ack_age_s).toBe(0.4); // watch "I'm OK"
 });
 
 test('contract alert already matches the HTTP shape', () => {

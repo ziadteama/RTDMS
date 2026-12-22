@@ -193,6 +193,7 @@ def test_all_fixtures(name: str) -> None:
         (Char.COMMAND, "command"),
         (Char.INCIDENT, "incident_request"),
         (Char.CLOCK, "clock"),
+        (Char.SPEED, "speed"),
     ],
 )
 def test_write_fixtures(service: PhoneService, char: Char, name: str) -> None:
@@ -215,7 +216,7 @@ async def test_disconnect_and_subscribe(service: PhoneService) -> None:
     port.connect()
     with pytest.raises(GattWriteRejected):
         write(service, Char.CLOCK, fixture("clock"))
-    assert len(port.characteristics) == 12
+    assert len(port.characteristics) == 13
     assert port.characteristics[GARMIN_CHAR_UUID].props == {"write", "write_no_response"}
     await port.stop()
 

@@ -12,7 +12,8 @@ Needs the face venv (mediapipe), not the CARLA venv:
 
 The first run calibrates (10 s eyes open looking at the road, then 3 s eyes closed) and saves the
 profile in models/face/profiles/. The phone is not detected from the webcam: F2 call, F3 texting,
-F7/F8 watch still come from the sim's keys. Your real eyes override F1/F4/F5/F6.
+F9 eating / drinking, F7/F8 watch still come from the sim's keys. Your real eyes override
+F1/F4/F5/F6.
 """
 
 from __future__ import annotations

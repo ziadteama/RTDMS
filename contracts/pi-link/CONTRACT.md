@@ -1,4 +1,4 @@
-# Pi ↔ phone link contract (version 1.6)
+# Pi ↔ phone link contract (version 1.8)
 
 Single source of truth for the Sahi app (`app/`) and the Pi runtime (`pi/`). Design rationale:
 `Subsystems/Phone-Pi Link.md`. **Owner: the coordinator.** Neither side edits this directory
@@ -46,6 +46,7 @@ Phone characteristics: base `1375193a-7edb-4a34-b3f2-1813023900NN` (NN below). N
 | 09 | `auth` | write | `auth` | first write after connecting; all other writes are rejected until accepted |
 | 0a | `health` | read | `health` | long read (≤ 512 B) |
 | 0b | `watch_alert` | notify, read | 2 bytes binary (not JSON): `[pattern index 0–4 in AlertPattern order, uint8 seq]` | for the **Garmin watch**, not the phone: on change plus a 5 s keep-alive (v1.3) |
+| 0c | `speed` | write | `speed` | the car's speed from the phone's GPS, about 1 Hz while driving (v1.7) |
 
 Rules:
 - Notify payloads (`alert`, `status`, `physio`) stay ≤ **240 bytes** (MTU 247 − 3 B header,
@@ -75,6 +76,18 @@ Two clocks, two jobs:
   and, once per boot, sets its system clock from the phone if it is off by more than 2 s.
 - The phone uses payload `t`, not its own arrival time, for trip events, heart-rate samples and
   incident alignment.
+
+## Speed (v1.7)
+
+- The phone writes `speed` only from a GPS fix that is at most 3 s old and accurate to 25 m, and only when
+  the change in position agrees with it. Android reports 0 when it has **no** speed, so a bare 0 is never
+  sent. Unknown speed means no write.
+- The Pi keeps the last value in memory for 5 s and never stores it. No recent value means "unknown", and
+  the Pi then behaves exactly as if this characteristic did not exist.
+- With `--parked-quiet` (off by default) the Pi calls the car parked after 5 s below 10 km/h, and then drops
+  phone, eating / drinking and looking-away inputs. It never drops closed eyes, drowsiness or an
+  emergency. One write at 10 km/h or more ends it at once.
+- A phone without this characteristic writes nothing; a unit without it is left alone by the phone.
 
 ## Pairing
 
@@ -155,6 +168,8 @@ payloads as their BLE counterparts, but the app uses BLE for them once the BLE t
 | 1.4 | 2026-11-23 | Additive (CR-CALIB-STEP): `status.calibration_step` (`waiting_face` / `countdown_open` / `open` / `countdown_closed` / `closed`) and `calibration_left_s` while the unit calibrates, so the phone follows the unit's run instead of its own timers |
 | 1.5 | 2026-11-23 | Additive (CR-ALERT-POLICY): `alert.episode` — the Pi's alert policy turns per-frame decisions into stable episodes (one alert at a time by priority, held 3 s after its cause clears, cooldown before the same alert restarts, silent while calibrating). Phone and watch start sound / voice / vibration once per episode or escalation, never per notify |
 | 1.6 | 2026-12-02 | Additive (CR-VEHICLE-CRASH, user-approved 2026-12-02): `alert.emergency` may be `"crash"` — a collision reported by the vehicle side (`POST /vehicle` with `"crash": true`; the CARLA simulator today) makes fusion raise `max` with `emergency: "crash"` while the report is fresh (3 s). The phone starts its crash SOS (countdown, then WhatsApp relay + SMS) once per emergency episode, as for `"unresponsive"`. Older apps ignore the unknown value. `health.contract` stays 1 (no layout change) |
+| 1.7 | 2026-12-22 | Additive (CR-SPEED, user-approved 2026-12-22): characteristic 0c `speed`, written by the phone (§Speed). `health.contract` stays 1: either side works without it |
+| 1.8 | 2026-12-22 | Fix (CR-WATCH-ACK, user-approved 2026-12-22): `physio.ack_age_s`, seconds since "I'm OK" was pressed on the watch, sent for 10 s after a press and absent otherwise (240-byte budget). Both sides already used it, but the schema did not list it, so the Pi removed it before sending. The phone cancels a pending SOS countdown when it is ≤ 2 |
 
 ## Open questions for the spike (P1) and first integration
 

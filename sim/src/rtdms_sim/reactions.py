@@ -1,9 +1,10 @@
 """What the car does about the Pi's alert. Pure state over injected time (no CARLA, no pygame).
 
 Reaction ladder (plan note, "Reaction ladder"):
-  none / short_beep      -> NORMAL     driver drives
-  repeated               -> CAPPED     speed limited to 80 km/h + lane-keep assist
-  continuous             -> CAPPED     speed limited to 60 km/h + lane-keep assist
+  none / short_beep      -> NORMAL     driver drives (looking away: buzzer + voice only)
+  repeated               -> CAPPED     drowsy, eating / drinking: speed limited to 80 km/h, the
+                                       car moves to the rightmost lane and lane-keep assist holds it
+  continuous             -> CAPPED     phone call / texting: the same at 60 km/h
   max (eyes shut 8 s)    -> PULLOVER   car moves to the rightmost lane and stops, hazards on
                                        (the SOS still waits for fusion's EMERGENCY, 10-20 s later)
   pull-over finished     -> STOPPED    park brake, hazards, doors unlocked
@@ -24,8 +25,11 @@ Rules:
 - After a takeover, the alert episode that caused it may not take control again; a new episode
   (e.g. the escalation to emergency) can.
 - Lane-keep assist (CAPPED): when the driver's hands are off the stick the car holds the lane;
-  any real steering input wins. Without it, a driver whose eyes shut drifts unsteered for the
-  8 s it takes to reach WAITING; at 100 km/h that left the lane in the scenario runs.
+  any real steering input wins. Hands off, the assist also signals and changes lanes right, one
+  lane at a time when the next lane is clear, until the rightmost lane (user request 2026-12-16:
+  a drowsy, eating or phoning driver should be kept right and slow, not only capped). Without
+  it, a driver whose eyes shut drifts unsteered for the 8 s it takes to reach WAITING; at
+  100 km/h that left the lane in the scenario runs.
 """
 
 from __future__ import annotations
@@ -66,6 +70,7 @@ class Reaction:
     car_steers: bool = False
     hand_brake: bool = False
     lane_assist: bool = False  # hands off the stick → the car holds the lane
+    keep_right: bool = False  # lane assist also moves the car to the rightmost lane
     took_over: bool = False  # True on the update where the driver took the car back
 
 
@@ -137,6 +142,7 @@ class ReactionMachine:
                 m,
                 speed_cap_kmh=self.config.caps_kmh[pi.pattern],
                 lane_assist=True,
+                keep_right=True,
                 took_over=took_over,
             )
         if m is Mode.WAITING:

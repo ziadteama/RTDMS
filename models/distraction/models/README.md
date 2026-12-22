@@ -88,6 +88,7 @@ decision: [../action_v1/](../action_v1/) (`REPORT.md`, `REPORT_v2.md`, `DECISION
 
 | File | SHA-256 | Size |
 |---|---|---|
+| `held_v1/held_cup_ir4.onnx` (drinking check, `--held`; file name and threshold in `held_v1/held_params.json`) | `0588f547727c4710` | 5.9 MB |
 | `det_v2d_ir_512_ncnn_model/model.ncnn.bin` | `cee9ec6101d22110` | 9.2 MB |
 | `det_v2d_ir_512_ncnn_model/model.ncnn.param` | `b0e012bfe79c8e96` | 28 KB |
 | `det_v2d_ir_512_det_aciq_mixed_ncnn_model/model.ncnn.bin` | `2fb0b346510bfa50` | 2.7 MB |

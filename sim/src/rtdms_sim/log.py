@@ -35,6 +35,7 @@ FIELDS = [
     "lane_offset_m",
     "heading_err_deg",
     "pullover_phase",
+    "move_phase",
     "hazards",
     "took_over",
     "v_quality",

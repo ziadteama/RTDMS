@@ -44,6 +44,8 @@ export interface BleLink {
   command(body: unknown, timeoutMs?: number): Promise<unknown>;
   /** Write 07 incident_request and resolve with the next 06 incident_response; same rules as command(). */
   incident(body: unknown, timeoutMs?: number): Promise<unknown>;
+  /** Write 0c speed (km/h). Best effort: does nothing when offline, busy or on a unit without it. */
+  writeSpeed(kmh: number): Promise<void>;
   /** One-shot scan for units advertising `name`, strongest first. Does not touch the running link. */
   scan(name: string, ms?: number): Promise<BleUnit[]>;
   /** Signal strength of the connected peripheral in dBm, or null. */

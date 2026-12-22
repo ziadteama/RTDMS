@@ -25,7 +25,7 @@ def test_ladder() -> None:
     assert m.update(0, pi("none"), 0).mode is Mode.NORMAL
     assert m.update(1, pi("short_beep"), 0).mode is Mode.NORMAL
     r = m.update(2, pi("repeated"), 0)
-    assert r.mode is Mode.CAPPED and r.speed_cap_kmh == 80 and r.lane_assist
+    assert r.mode is Mode.CAPPED and r.speed_cap_kmh == 80 and r.lane_assist and r.keep_right
     assert not r.car_steers and not r.hazards
     r = m.update(3, pi("continuous"), 0)
     assert r.mode is Mode.CAPPED and r.speed_cap_kmh == 60

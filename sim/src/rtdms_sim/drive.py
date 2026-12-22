@@ -23,13 +23,32 @@ from .bridge import PiBridge, PiState
 from .controller import Controls, InputShaper, RawInput, deadzone
 from .driving_metrics import DrivingMetrics, Sample, VehicleReport
 from .log import SessionLog
-from .pullover import PulloverCommand, PulloverInputs, PulloverPlanner, ramp
+from .pullover import (
+    MoveCommand,
+    PulloverCommand,
+    PulloverInputs,
+    PulloverPlanner,
+    RightLaneMover,
+    ramp,
+)
 from .reactions import Mode, Reaction, ReactionMachine
 from .world_extras import clear_leftovers
 
 CAMERAS = {  # relative to the car; y < 0 = left seat (left-hand drive)
     "cockpit": carla.Transform(carla.Location(x=0.15, y=-0.36, z=1.25), carla.Rotation(pitch=-4)),
     "chase": carla.Transform(carla.Location(x=-6.5, z=2.6), carla.Rotation(pitch=-12)),
+}
+DASHCAMS = {  # name: (mount, image size, fov) - a dual dash cam, rendered after the drive
+    "front": (
+        carla.Transform(carla.Location(x=0.55, z=1.42), carla.Rotation(pitch=2)),
+        (1280, 720),
+        120,
+    ),
+    "rear": (
+        carla.Transform(carla.Location(x=-1.9, z=1.3), carla.Rotation(yaw=180, pitch=-2)),
+        (960, 540),
+        120,
+    ),
 }
 WAITING_DECEL = 1.0  # m/s², easing to the WAITING speed
 LANE_ASSIST_HANDS_OFF = 0.15  # |stick| below this = hands off (after the deadzone)
@@ -165,6 +184,7 @@ class StepOut:
     assisting: bool = False  # lane-keep assist steered this tick
     vehicle: VehicleReport | None = None  # latest driving-behaviour report
     new_vehicle_report: bool = False  # a fresh report was made this tick
+    move: MoveCommand | None = None  # keep-right progress (CAPPED)
 
 
 def log_row(out: StepOut) -> dict[str, Any]:
@@ -192,6 +212,7 @@ def log_row(out: StepOut) -> dict[str, Any]:
         "lane_offset_m": out.lane.offset_m,
         "heading_err_deg": out.lane.heading_err_deg,
         "pullover_phase": out.pullover.phase.value if out.pullover else None,
+        "move_phase": out.move.phase.value if out.move else None,
         "hazards": int(r.hazards),
         "took_over": int(r.took_over),
     }
@@ -219,6 +240,7 @@ class Drive:
         self.shaper = InputShaper()
         self.machine = ReactionMachine()
         self.planner = PulloverPlanner()
+        self.mover = RightLaneMover()
         self.auto = AutoDriver(sim.world, sim.car)
         self.lights = Lights(sim.car)
         self._mode = Mode.NORMAL
@@ -251,9 +273,12 @@ class Drive:
                 self._pull_done = False
             elif r.mode is Mode.WAITING:
                 self._wait_v = v
+            elif r.mode is Mode.CAPPED:
+                self.mover.start(now)
             self._mode = r.mode
 
         cmd: PulloverCommand | None = None
+        move: MoveCommand | None = None
         right_blinker = False
         if r.mode is Mode.PULLOVER:
             cmd = self.planner.update(
@@ -286,9 +311,13 @@ class Drive:
             else:
                 driver_brake = driver.brake
             steer = driver.steer
+            if r.keep_right:
+                clear = lane.lanes_to_right > 0 and self.auto.right_lane_clear(lane)
+                move = self.mover.update(now, lane.lanes_to_right, clear)
+                right_blinker = move.right_blinker
             self.assisting = r.lane_assist and abs(stick) < LANE_ASSIST_HANDS_OFF and not reverse
-            if self.assisting:  # hands off during an alert: the car holds the lane
-                steer = self.auto.lane_steer(0, 0.0, v)
+            if self.assisting:  # hands off during an alert: the car holds (or moves right) the lane
+                steer = self.auto.lane_steer(move.lane_shift if move else 0, 0.0, v)
             ctrl = carla.VehicleControl(
                 throttle=throttle, steer=steer, brake=driver_brake, reverse=reverse
             )
@@ -323,6 +352,7 @@ class Drive:
             self.assisting,
             self.metrics.report,
             report is not None,
+            move,
         )
         if self.log is not None:
             self.log.row(log_row(out))

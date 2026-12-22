@@ -46,6 +46,7 @@ class Driver:
     distracted: bool = False  # looking away
     call: bool = False
     texting: bool = False
+    eating: bool = False  # eating or drinking (the IR camera's held-object check)
     worn: bool | None = None  # Garmin watch worn: shortens the emergency wait
 
 
@@ -68,6 +69,7 @@ SCENARIOS: dict[str, list[tuple[float, dict[str, Any]]]] = {
         (35.0, {"texting": True}),
         (50.0, {"texting": False}),
     ],
+    "eating": [(10.0, {"eating": True}), (30.0, {"eating": False})],
     "late_drowsy": [(230.0, {"drowsy": True})],  # after a driving baseline (runner)
 }
 
@@ -135,7 +137,7 @@ class FakePi:
                 kwargs["vehicle"] = self.vehicle[1]
             raw = decide(
                 face={"state": state} if d.face else None,
-                phone={"call": d.call, "texting": d.texting},
+                phone={"call": d.call, "texting": d.texting, "eating_drinking": d.eating},
                 emergency=status,
                 break_due=self.reminder.due(now, d.face),
                 **kwargs,

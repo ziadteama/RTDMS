@@ -13,6 +13,7 @@ import { armState, gpsLost } from '@/crash/arm-state';
 import { CrashMonitor, synthesizeCrash, unpackMotion, type CrashExtras } from '@/crash/detector';
 import { speedAt } from '@/demo/scenario';
 import { t } from '@/i18n';
+import { getBleLink } from '@/pi/ble';
 import { DemoTransport } from '@/pi/transport';
 import { payloadTime } from '@/pi/time';
 import { setLive, useLive } from '@/state/live';
@@ -20,6 +21,7 @@ import { useSettings } from '@/state/settings';
 
 import { triggerSos } from './emergency';
 import { pi } from './pi';
+import { UnitSpeed } from './unit-speed';
 import { startUnresponsiveMonitor } from './unresponsive';
 import { startWatchAckCancel } from './watch-ack-cancel';
 
@@ -33,6 +35,7 @@ const crash = new CrashMonitor();
 const faceLost: number[] = [];
 const hr: { t: number; bpm: number }[] = [];
 const recentSpeeds: { t: number; kmh: number }[] = [];
+const unitSpeed = new UnitSpeed();
 
 function onFix(loc: Location.LocationObject): void {
   const kmh = loc.coords.speed != null && loc.coords.speed >= 0 ? loc.coords.speed * 3.6 : null;
@@ -46,6 +49,9 @@ function onFix(loc: Location.LocationObject): void {
     gpsAt: loc.timestamp,
     location: { lat: loc.coords.latitude, lon: loc.coords.longitude, at: loc.timestamp },
   });
+  const { latitude: lat, longitude: lon, accuracy, speed } = loc.coords;
+  const sure = unitSpeed.next({ at: loc.timestamp, lat, lon, accuracy, speed }, Date.now());
+  if (sure !== null) void getBleLink().writeSpeed(sure);
 }
 
 function recordSpeed(at: number, kmh: number | null): void {

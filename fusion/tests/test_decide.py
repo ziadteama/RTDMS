@@ -45,7 +45,16 @@ def test_phone_flag_plus_physio_stays_continuous():
     assert d.pattern is AlertPattern.CONTINUOUS
 
 
-def test_eating_and_drinking_never_alert():
+def test_raw_eating_and_drinking_scores_never_alert():
     d = decide(phone={"eating": True, "drinking": True, "food_p": 0.95, "call": False})
     assert d.pattern is AlertPattern.NONE
     assert d.reasons == []
+
+
+def test_debounced_eating_drinking_alerts_at_drowsy_level():
+    d = decide(phone={"eating_drinking": True, "call": False})
+    assert d.pattern is AlertPattern.REPEATED
+    assert d.reasons == ["eating or drinking"]
+    both = decide(phone={"eating_drinking": True, "call": True})
+    assert both.pattern is AlertPattern.CONTINUOUS
+    assert both.reasons == ["phone call", "eating or drinking"]

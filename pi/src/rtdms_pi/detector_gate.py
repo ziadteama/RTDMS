@@ -10,6 +10,15 @@ T2 = TypeVar("T2")
 T3 = TypeVar("T3")
 
 
+def quiet_when_parked(
+    face: dict[str, object] | None, phone: dict[str, object] | None
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """A parked driver may use the phone or look around. Drowsiness always passes."""
+    if face is not None and face.get("state") == "distracted":
+        face = {**face, "state": "alert"}
+    return face, None
+
+
 def apply_settings(
     settings: Mapping[str, Any] | None,
     face: T1,

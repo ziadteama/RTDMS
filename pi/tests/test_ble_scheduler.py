@@ -19,7 +19,7 @@ from rtdms_pi.ble.phone_service import PhoneService
 from rtdms_pi.ble.throttle import GarminLossMonitor
 from rtdms_pi.ble.uuids import GARMIN_CHAR_UUID, Char
 from rtdms_pi.payloads import to_json_bytes
-from rtdms_pi.state import RuntimeState
+from rtdms_pi.state import PhysioReport, RuntimeState
 
 
 @pytest.mark.parametrize("factor,counts", [(1, (11, 3, 3)), (0.5, (11, 2, 2))])
@@ -83,6 +83,22 @@ def test_garmin_before_pending_notifications(service: PhoneService) -> None:
     service.port.write(GARMIN_CHAR_UUID, encode(RrPacket(8, 8000, 72, (830,))))
     assert service.notifier.factor == 0.5
     assert not service.auth.authed
+
+
+def test_watch_im_ok_reaches_the_phone(service: PhoneService, clock: Clock) -> None:
+    """The phone cancels its SOS countdown on this field, so it must survive the schema filter."""
+    service.port.write(GARMIN_CHAR_UUID, encode(RrPacket(1, 1000, 72, (830,), version=2, ack=True)))
+    report = service.garmin.latest()  # on the real clock; the service runs on the fake one
+    assert report is not None
+    service.state.update_physio(PhysioReport(dict(report.raw), clock()))
+    service.notifier.step()
+    sent = [json.loads(d) for u, d in service.port.notifications if u == Char.PHYSIO.uuid]
+    assert sent and 0 <= sent[-1]["ack_age_s"] <= 2
+    raw = dict(report.raw) | {"ack_age_s": 10.1}
+    service.state.update_physio(PhysioReport(raw, clock()))
+    clock.advance(1.0)
+    service.notifier.step()
+    assert "ack_age_s" not in json.loads(service.port.notifications[-1][1])
 
 
 @pytest.mark.asyncio

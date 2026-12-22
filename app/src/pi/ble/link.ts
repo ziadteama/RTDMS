@@ -27,6 +27,8 @@ export class PlxBleLink implements BleLink {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private scanTimer: ReturnType<typeof setTimeout> | null = null;
   private clockTimer: ReturnType<typeof setInterval> | null = null;
+  /** 'off' once this unit refused the speed write (older unit software); retried after a reconnect. */
+  private speedWrite: 'idle' | 'busy' | 'off' = 'idle';
   private onlineSince: number | null = null;
   private btStateSub: Subscription | null = null;
 
@@ -174,6 +176,7 @@ export class PlxBleLink implements BleLink {
     this.deviceId = device.id;
     this.onlineSince = Date.now();
     this.lastError = null;
+    this.speedWrite = 'idle';
     this.clockTimer = setInterval(() => {
       if (!this.current(session) || this.state !== 'online') return;
       void device.writeCharacteristicWithResponseForService(SERVICE_UUID, CHAR_UUID.CLOCK, encode(clockPayload(Date.now())))
@@ -261,6 +264,17 @@ export class PlxBleLink implements BleLink {
 
   async writeSettings(body: unknown): Promise<void> {
     await this.needDevice().writeCharacteristicWithResponseForService(SERVICE_UUID, CHAR_UUID.SETTINGS, encode(body));
+  }
+
+  async writeSpeed(kmh: number): Promise<void> {
+    const dev = this.connectedDevice;
+    if (this.state !== 'online' || !dev || this.speedWrite !== 'idle') return;
+    const session = this.session;
+    this.speedWrite = 'busy';
+    const ok = await dev
+      .writeCharacteristicWithResponseForService(SERVICE_UUID, CHAR_UUID.SPEED, encode({ speed_kmh: kmh }))
+      .then(() => true, () => false);
+    if (this.current(session) && this.connectedDevice === dev) this.speedWrite = ok ? 'idle' : 'off';
   }
 
   private async request(kind: 'command' | 'incident', body: unknown, timeoutMs: number): Promise<unknown> {

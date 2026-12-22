@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "speed",
+  "type": "object",
+  "required": [
+    "speed_kmh"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "speed_kmh": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 400,
+      "description": "phone GPS speed now, checked by the phone; not written at all when unknown"
+    }
+  }
+}

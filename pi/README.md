@@ -2,6 +2,10 @@
 
 `rtdms-pi` connects immutable model reports to `dms_fusion` and plays its decisions.
 A watchdog drops stale camera reports after 2 seconds and watch reports after 10 seconds.
+If the vision pipeline dies it is restarted in place (Bluetooth and the watch stay up, the phone sees
+"camera lost"); the process exits for systemd only after 5 failed starts in a row or 60 s without a
+frame. With `--camera`, board health (temperature, supply voltage, throttle flags, fps) is appended to
+`<state-dir>/health.csv` every 10 s, so an unexpected reboot leaves evidence.
 There are no runtime risk thresholds. Garmin packets stay in memory; physiology runs
 in-process, so there is no separate `rtdms-physiology.service`. P3 will own the single
 GATT server and call `GarminPhysioSource.handle_write`.
@@ -22,6 +26,13 @@ Debug endpoints: GET `/alert`, `/status`, `/physio`, `/health`; POST `/test_aler
 with `{"pattern":"short_beep"}`. Test alerts last 2 seconds, then resume live output.
 HTTP defaults to `::`; use `--host 127.0.0.1` for local-only debugging. Authentication
 and BLE belong to P3; this debug server is intended for a trusted development network.
+With `--parked-quiet` (or `RTDMS_PARKED_QUIET=1`) the unit gives no phone, drinking or looking-away
+alerts while the phone's GPS says the car has been below 10 km/h for 5 s. Closed eyes, drowsiness and
+emergencies always alert. It is off by default: on a desk the phone never moves, so a demo would stay
+silent.
+With `--held-phone` (or `RTDMS_HELD_PHONE=1`) the unit also alerts when a phone is held in the hand for
+about 3 of the last 5 seconds, reported as `texting`. It runs the phone box detector 2.5 times a second,
+less when hot. Off by default until it has been checked on the Pi.
 Health `cpu_pct` measures process CPU time over server uptime.
 
 Use `--camera` to load the existing distraction pipeline, `--buzzer gpio`, optional

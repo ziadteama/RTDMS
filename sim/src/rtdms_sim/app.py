@@ -12,7 +12,7 @@ Pad (SDL game-controller layout, so DualShock 4 and DualSense read the same):
   R = reset, K = calibrate, V = save the dash cam's last 15 s, Esc = quit.
 Dash cam: a hard crash saves 15 s before + 5 s after to D:\\RTDMS-dashcam (--dashcam DIR).
 Fake-Pi driver keys: F1 eyes shut, F2 phone call, F3 texting, F4 drowsy, F5 looking away,
-  F6 face out of view, F7 watch "I'm OK", F8 watch worn.
+  F6 face out of view, F7 watch "I'm OK", F8 watch worn, F9 eating / drinking.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import argparse
 import json
 import threading
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
@@ -33,8 +34,11 @@ from .camera_view import DriverCam
 from .controller import RawInput
 from .dashcam import DashCam
 from .drive import Drive, Sim, StepOut
-from .hud import Banner, Hud, alert_banner
+from .explain import Announcer, Situation, actions, describe, known_phrases
+from .hud import Banner, Hud
 from .reactions import Mode
+from .replay_clips import Moment, render_clips
+from .sound import Sound
 from .world_extras import Collisions, geolocation, release_traffic, set_weather, spawn_traffic
 
 DRIVER_KEYS = {  # key → driver field toggled on the fake Pi ("ack" is a momentary press)
@@ -46,8 +50,8 @@ DRIVER_KEYS = {  # key → driver field toggled on the fake Pi ("ack" is a momen
     pygame.K_F6: "face",
     pygame.K_F7: "ack",
     pygame.K_F8: "worn",
+    pygame.K_F9: "eating",
 }
-RED = (200, 30, 30)
 CRASH_IMPULSE = 2000.0  # N·s; lighter scrapes do not raise the crash banner
 DEFAULT_LOG_DIR = Path(__file__).resolve().parents[2] / "sessions"
 DEFAULT_DASHCAM_DIR = Path("D:/RTDMS-dashcam")
@@ -80,6 +84,7 @@ class Args:
     fullscreen: bool
     no_cam: bool
     dashcam: str | None
+    no_sound: bool = False
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -156,10 +161,13 @@ def parse_args(argv: list[str] | None = None) -> Args:
         "--dashcam",
         default=str(DEFAULT_DASHCAM_DIR),
         metavar="DIR",
-        help="dash cam: on a crash (or V) save the last 15 s of the window here"
+        help="dash cam (front + rear): on a crash (or V) save the last 15 s here"
         f" (default {DEFAULT_DASHCAM_DIR})",
     )
     p.add_argument("--no-dashcam", action="store_true", help="no dash cam")
+    p.add_argument(
+        "--no-sound", action="store_true", help="no buzzer or voice on the laptop speakers"
+    )
     a = p.parse_args(argv)
     w, h = (int(v) for v in a.res.lower().split("x"))
     if a.scripted_driver and a.fake_pi is None:
@@ -190,6 +198,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
         a.fullscreen,
         a.no_cam,
         None if a.no_dashcam else a.dashcam,
+        a.no_sound,
     )
 
 
@@ -287,51 +296,24 @@ def vehicle_line(out: StepOut) -> str:
     )
 
 
-def car_banner(out: StepOut, took_over_until: float, sim: Sim | None = None) -> Banner | None:
-    """The car's own banner; falls back to the Pi's alert banner."""
-    r, pi = out.reaction, out.pi
-    offline = "" if pi is not None and pi.online else "  (DMS offline)"
-    if r.mode is Mode.WAITING:
-        return Banner(
-            "Driver not responding - car is holding the lane",
-            "Hazards on, slowing to 50 km/h. Open your eyes and steer to take over." + offline,
-            RED,
-        )
-    if r.mode is Mode.PULLOVER:
-        phase = out.pullover.phase.value if out.pullover else ""
-        if pi is not None and pi.emergency:
-            return Banner(
-                "EMERGENCY - car is stopping in the rightmost lane",
-                f"{phase} | SOS is being sent from the phone{offline}",
-                RED,
-            )
-        return Banner(
-            "Driver not responding - car is stopping in the rightmost lane",
-            f"{phase} | Open your eyes and steer to take over. No response: SOS next.{offline}",
-            RED,
-        )
-    if r.mode is Mode.STOPPED:
-        where = ""
-        if sim is not None:
-            lat, lon = geolocation(sim.map, sim.car.get_location())
-            where = f" Position {lat:.5f}, {lon:.5f} goes with the SOS."
-        return Banner(
-            "Car stopped safely - hazards on, park brake set, doors unlocked",
-            "Steer with eyes open to drive on." + where + offline,
-            RED,
-        )
-    if out.t < took_over_until:
-        return Banner("Driver took over", "Car control handed back", (40, 140, 70))
-    if pi is not None and pi.online and "break reminder" in pi.reasons:
-        return Banner(
-            "Time for a break",
-            "You have been driving for a long time. Take the next exit and rest.",
-            (230, 200, 40),
-        )
-    b = alert_banner(pi) if pi is not None else None
-    if b is not None and r.speed_cap_kmh is not None:
-        return Banner(b.title, f"{b.detail} | speed limited to {r.speed_cap_kmh:.0f} km/h", b.color)
-    return b
+def situation_now(
+    out: StepOut, took_over_until: float, crash: str | None, sim: Sim | None = None
+) -> Situation | None:
+    """What to tell the driver this tick (banner, voice, gaze warning)."""
+    position = ""
+    if out.reaction.mode is Mode.STOPPED and sim is not None:
+        lat, lon = geolocation(sim.map, sim.car.get_location())
+        position = f" Position {lat:.5f}, {lon:.5f} goes with the SOS."
+    return describe(
+        out.reaction,
+        out.pi,
+        out.move,
+        out.pullover.phase.value if out.pullover else "",
+        out.assisting,
+        out.t < took_over_until,
+        crash,
+        position,
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -367,8 +349,12 @@ def main(argv: list[str] | None = None) -> None:
         a = replace(a, width=info.current_w, height=info.current_h)
         flags |= pygame.FULLSCREEN
     screen = pygame.display.set_mode((a.width, a.height), flags)
+    # Full screen can come out at another size than asked (display scaling): the camera must match.
+    a = replace(a, width=screen.get_width(), height=screen.get_height())
     pygame.display.set_caption("RTDMS driving sim")
     pad, hud, clock = Pad(), Hud(), pygame.time.Clock()
+    sound, announcer = Sound(not a.no_sound), Announcer()
+    sound.prepare(known_phrases())
     pygame.mouse.set_visible(True)  # the driver-cam buttons are clickable
     sim = Sim(a.host, a.port, a.map, a.hz, a.spawn, a.vehicle, (a.width, a.height))
     try:  # any setup failure must still hand the server back unfrozen and empty
@@ -379,8 +365,15 @@ def main(argv: list[str] | None = None) -> None:
             sim.tick()
         collisions = Collisions()
         sim.extra_actors.append(collisions.attach(sim.world, sim.car))
-        if a.record:
-            print("CARLA recorder:", sim.client.start_recorder(a.record, True))
+        # The recorder logs every actor each tick: the road dash cam clips are rendered from it
+        # after the drive, so no camera films the road while you drive.
+        rec_path = Path(a.record) if a.record else None
+        if rec_path is None and a.dashcam:
+            Path(a.dashcam).mkdir(parents=True, exist_ok=True)
+            rec_path = Path(a.dashcam).resolve() / f"drive_{datetime.now():%Y%m%d-%H%M%S}.log"
+        rec_t0 = sim.sim_time
+        if rec_path is not None:
+            print("CARLA recorder:", sim.client.start_recorder(str(rec_path), True))
     except BaseException:
         if a.traffic:
             release_traffic(sim.client)
@@ -406,6 +399,15 @@ def main(argv: list[str] | None = None) -> None:
         base = bridge.camera_url.rsplit("/", 1)[0]
         cam = DriverCam(f"{base}/stream.mjpg", f"{base}/calibrate", reset_all)
     dashcam = DashCam(Path(a.dashcam)) if a.dashcam else None
+    moments: list[Moment] = []  # road clips to render from the recorder log when the drive ends
+
+    def mark(label: str) -> None:
+        when = dashcam.trigger(label) if dashcam is not None else None
+        if when is not None:
+            moments.append(Moment(sim.sim_time - rec_t0, label, when))
+
+    if dashcam is not None and cam is not None and cam.reader is not None:
+        cam.reader.on_frame = lambda jpeg: dashcam.keep_jpeg("driver", jpeg)  # kept as it comes
     log_meta = {"pad": pad.name, "fake_pi": a.fake_pi, "pi": a.pi or a.alert_url}
 
     def toggle_log() -> None:
@@ -441,7 +443,7 @@ def main(argv: list[str] | None = None) -> None:
                 elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and cam is not None:
                     cam.click(e.pos)
                 elif key == pygame.K_v and dashcam is not None:
-                    dashcam.trigger("manual")
+                    mark("manual")
                 elif pad_btn == pygame.CONTROLLER_BUTTON_BACK or key == pygame.K_l:
                     toggle_log()
                 elif key in DRIVER_KEYS:
@@ -458,12 +460,22 @@ def main(argv: list[str] | None = None) -> None:
                 seen_crashes = len(collisions.events)
                 if collisions.events[-1][2] > CRASH_IMPULSE:
                     crash_until = out.t + 5.0
-                    if dashcam is not None:
-                        dashcam.trigger("crash")
+                    mark("crash")
                     if bridge is not None:
                         bridge.report_crash()  # Pi: crash emergency -> the phone's crash SOS
             if out.frame is not None:
                 pygame.surfarray.blit_array(screen, out.frame.swapaxes(0, 1))
+            crash = collisions.events[-1][1] if out.t < crash_until else None
+            sit = situation_now(out, took_over_until, crash, sim)
+            said = announcer.update(out.t, sit)
+            if said is not None:
+                sound.say(said[0], out.t, urgent=said[1])
+            pi = out.pi
+            sound.set_buzzer(pi.pattern if pi is not None and pi.online else "none")
+            sound.poll()
+            hud.right_panel_w = DriverCam.panel_width(screen.get_width()) if cam else 0
+            if sit is not None and sit.gaze:
+                hud.draw_gaze(screen, out.t)
             source = "scripted driver" if robot is not None else pad.name
             hud.draw_driving(
                 screen,
@@ -474,25 +486,33 @@ def main(argv: list[str] | None = None) -> None:
                 out.reaction.speed_cap_kmh,
                 out.reaction.mode.value + (" (assist)" if out.assisting else ""),
             )
+            hud.draw_actions(
+                screen,
+                actions(
+                    out.reaction,
+                    pi,
+                    out.speed_kmh,
+                    out.move,
+                    out.pullover.phase.value if out.pullover else "",
+                    out.assisting,
+                ),
+            )
             extra = [f"fake driver: {', '.join(driver.active()) or 'normal'}"] if fake else []
             extra.append(vehicle_line(out))
             if drive.log is not None:
                 extra.append(f"REC {drive.log.path.name}")
             hud.draw_status(screen, out.pi, clock.get_fps(), map_name, extra)
-            banner = car_banner(out, took_over_until, sim)
-            if out.t < crash_until:
-                banner = Banner(
-                    "Collision detected",
-                    f"Hit {collisions.events[-1][1]} - the phone's crash SOS takes over",
-                    RED,
-                )
-            hud.draw_banner(screen, banner)
+            hud.draw_banner(screen, Banner(sit.title, sit.detail, sit.color) if sit else None)
             if cam is not None:
                 cam.draw(screen, out.pi, bridge.camera_info if bridge is not None else {})
             if dashcam is not None:
-                dashcam.capture(screen)  # the clip shows everything drawn so far
                 dashcam.poll()
                 dashcam.draw(screen)
+            if (
+                sound.caption is not None
+                and out.t - sound.caption[0] < 4 + len(sound.caption[1]) / 14
+            ):
+                hud.draw_caption(screen, sound.caption[1])
             pygame.display.flip()
             clock.tick(a.hz)  # pace sim time to wall-clock time
 
@@ -504,6 +524,7 @@ def main(argv: list[str] | None = None) -> None:
             pygame.image.save(screen, a.screenshot)
         print(f"{n} frames, average {fps_sum / max(n, 1):.1f} fps at {a.width}x{a.height}")
     finally:
+        sound.close()
         if dashcam is not None:
             dashcam.close()
         if cam is not None:
@@ -511,12 +532,43 @@ def main(argv: list[str] | None = None) -> None:
         drive.stop_log()
         if bridge is not None:
             bridge.stop()
-        if a.record:
+        if rec_path is not None:
             sim.client.stop_recorder()
         if a.traffic:
             release_traffic(sim.client)
         sim.close()
+        if rec_path is not None and moments and dashcam is not None:
+            save_road_clips(
+                screen, sim.client, rec_path, moments, Path(a.dashcam or "."), a.weather
+            )
+        if rec_path is not None and not a.record:
+            rec_path.unlink(missing_ok=True)  # our own log: only needed for the clips
         pygame.quit()
+
+
+def save_road_clips(
+    screen: pygame.Surface,
+    client: Any,
+    rec_path: Path,
+    moments: list[Moment],
+    folder: Path,
+    weather: str | None,
+) -> None:
+    """Renders the front/rear clips after the drive, with a note on the screen meanwhile."""
+    font = pygame.font.SysFont("segoeui", 28, bold=True)
+
+    def show(i: int, n: int) -> None:
+        screen.fill((15, 17, 22))
+        text = f"Saving dash cam clips from the recording ({i} of {n})..."
+        label = font.render(text, True, (235, 235, 235))
+        screen.blit(label, label.get_rect(center=screen.get_rect().center))
+        pygame.display.flip()
+
+    try:
+        for p in render_clips(client, rec_path, moments, folder, weather, progress=show):
+            print(f"Dash cam saved: {p}")
+    except RuntimeError as e:  # CARLA gone: the driver clips are still there
+        print(f"Dash cam could not render the road clips: {e}")
 
 
 if __name__ == "__main__":

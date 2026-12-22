@@ -77,6 +77,20 @@ describe('PlxBleLink', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('writes speed while online and stops asking a unit that does not know it', async () => {
+    await link.writeSpeed(30); // offline: nothing
+    link.start(target);
+    await flushAsync();
+    const speeds = () => fakeDevice.writes.filter((w) => w.charUuid === CHAR_UUID.SPEED);
+    await link.writeSpeed(42.5);
+    expect(speeds().map((w) => decode(w.value))).toEqual([{ speed_kmh: 42.5 }]);
+    const write = jest.spyOn(fakeDevice, 'writeCharacteristicWithResponseForService').mockRejectedValue(new Error('not found'));
+    await link.writeSpeed(43);
+    await link.writeSpeed(44);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(link.state).toBe('online');
+  });
+
   it('connects with NO auth write when there is no token (DEV open mode)', async () => {
     link.start({ name: 'RTDMS-Pi' });
     await flushAsync();

@@ -10,7 +10,7 @@ aliases:
   - Pi Runtime
   - rtdms-pi
 status: ble-running-on-pi-camera-and-gpio-unverified
-updated: 2026-11-22
+updated: 2026-12-22
 ---
 
 # Pi Runtime — the `rtdms-pi` process
@@ -105,6 +105,52 @@ Goal: whenever the Pi has power, everything for the product or a presentation is
 - **Still dev:** BLE open mode stays on (no token) until pairing mode exists.
 - **Evidence:** one controlled reboot: camera 30 fps, BLE up, throttled 0x0, Wi-Fi back by itself.
 
+
+## Heat, frame rate and recovery (22 Dec)
+
+> [!warning] Not run on the Pi yet
+> Built and tested on the laptop, uncommitted. The Pi temperature and frame rate still have to be measured.
+
+- **Cause found:** the phone action classifier ran on every camera frame with 4 threads. On the laptop that cost 13.3 ms of CPU per run, against 3.9 ms with 1 thread, to finish 2 ms sooner.
+- **Now:** 1 thread, every 0.15 s (`models/distraction/scripts/hybrid.py`). The camera loop processes at most 20 frames per second (`--max-fps 20`) instead of the camera's 30.
+- **When hot** (`models/distraction/src/rtdms_distraction/thermal.py`), the unit sheds load in steps. It returns to the lower step 4 °C below each limit. `/status` reports the step as `load`.
+
+| Step | From | Frames/s, face on every one | Phone classifier | Pose (drinking) | Live view | Phone detector (`--held-phone`) |
+|---|---|---|---|---|---|---|
+| normal | | 20 | every 0.15 s | every 0.15 s | 10 fps | every 0.4 s |
+| warm | 72 °C | 18 | 0.20 s | 0.25 s | 6 fps | 0.6 s |
+| hot | 78 °C | 16 | 0.30 s | 0.40 s | 4 fps | 1.0 s |
+
+- **Measured on the laptop**, one 50 s public clip with two phone calls and the live view on: 292 % of a core before, 53 % after. Both calls still alerted, at 5.3 s and 40.4 s (before: 5.4 s and 40.4 s). The Pi has fewer resources and other jobs, so expect a different ratio there.
+- **Dead camera thread:** the pipeline restarts in place, so Bluetooth, the watch and a running emergency survive. The process exits for systemd after 5 failed starts in a row or 60 s without a frame.
+- **Evidence for reboots:** `~/.local/state/rtdms/health.csv` gets temperature, supply voltage, throttle flags, CPU, memory and fps every 10 s.
+
+## Held phone (`--held-phone`, 22 Dec)
+
+Off by default. Turn it on with `RTDMS_EXTRA_ARGS=--held-phone` in `~/.config/rtdms/deploy.env`; several
+flags go in the same variable, separated by spaces. It is sent as the existing `texting` flag, so fusion,
+the contract and the app did not change: the alert is continuous and the phone says "Put the phone down."
+How it works and how well: [[Distraction Subsystem]].
+
+## Car speed from the phone (22 Dec)
+
+> [!warning] Not run on the Pi or in a car yet
+> Unit-tested on the laptop, uncommitted. Contract v1.7 (CR-SPEED).
+
+- **Phone to unit:** the app writes its GPS speed about once a second (`speed`, characteristic 0c). It
+  sends only a speed it is sure of: fix at most 3 s old, accurate to 25 m, and a low speed only if the
+  position stayed put for 4 s (`app/src/services/unit-speed.ts`).
+- **Why the extra check:** `expo-location` on Android reports 0 km/h when the phone has no speed at all,
+  for example in a tunnel. Taken at face value, that would look like a parked car.
+- **Parked:** under 10 km/h for 5 s. The unit then ignores phone, eating / drinking and looking away.
+  Closed eyes, drowsiness and emergencies always alert. Reaching 10 km/h ends it at once. No speed for
+  5 s means unknown, and the unit behaves as before.
+- **Off by default.** Turn it on for the car with `RTDMS_EXTRA_ARGS=--parked-quiet` in
+  `~/.config/rtdms/deploy.env`. Leave it off for desk demos, where the phone never moves. A running
+  simulator also overrides it.
+- **Open:** a phone that keeps repeating its last position with good accuracy in a tunnel would still
+  look parked. Check this on a real drive before turning it on for good. A longer allowed look away at
+  low speed belongs to the postponed fusion rules.
 
 ## Incidents
 

@@ -1,4 +1,5 @@
-"""Heads-up display: speed and inputs, DMS link status, and the alert / car-action banner."""
+"""Heads-up display: speed and inputs, DMS link status, the banner, the car-actions list, the
+voice subtitle and the eyes-on-the-road warning."""
 
 from __future__ import annotations
 
@@ -10,18 +11,6 @@ from .bridge import PiState
 from .controller import Controls
 
 WHITE, GREY, DIM = (255, 255, 255), (200, 200, 200), (80, 80, 80)
-PATTERN_COLOR = {
-    "short_beep": (230, 200, 40),
-    "repeated": (240, 140, 30),
-    "continuous": (235, 90, 30),
-    "max": (215, 40, 40),
-}
-PATTERN_TEXT = {
-    "short_beep": "Attention",
-    "repeated": "Drowsiness alert",
-    "continuous": "Distraction alert",
-    "max": "Driver not responding",
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,19 +20,16 @@ class Banner:
     color: tuple[int, int, int]
 
 
-def alert_banner(pi: PiState) -> Banner | None:
-    """Banner for the Pi's alert alone (the car's own banner, when acting, takes priority)."""
-    if not pi.online or pi.pattern == "none":
-        return None
-    title = "EMERGENCY - driver unresponsive" if pi.emergency else PATTERN_TEXT[pi.pattern]
-    return Banner(title, ", ".join(pi.reasons), PATTERN_COLOR[pi.pattern])
-
-
 class Hud:
     def __init__(self) -> None:
         self.big = pygame.font.SysFont("consolas", 40, bold=True)
         self.mid = pygame.font.SysFont("consolas", 26, bold=True)
         self.small = pygame.font.SysFont("consolas", 18)
+        self.label = pygame.font.SysFont("segoeui", 19, bold=True)
+        self.value = pygame.font.SysFont("segoeui", 19)
+        self.caption = pygame.font.SysFont("segoeui", 26, bold=True)
+        self.huge = pygame.font.SysFont("segoeui", 64, bold=True)
+        self.right_panel_w = 0  # driver-cam panel width (0 = none), set by the app
 
     def text(
         self,
@@ -136,3 +122,74 @@ class Hud:
         self.text(surf, label, (x, y - 2))
         pygame.draw.rect(surf, DIM, (x + 40, y, 200, 12))
         pygame.draw.rect(surf, color, (x + 40, y, int(200 * max(0.0, min(1.0, v))), 12))
+
+    def draw_actions(
+        self, surf: pygame.Surface, items: list[tuple[str, str, tuple[int, int, int]]]
+    ) -> None:
+        """CAR ACTIONS: every system acting now, above the driving panel."""
+        if not items:
+            return
+        h = surf.get_height()
+        rows = 30 * len(items)
+        box = pygame.Rect(16, h - 186 - 16 - (44 + rows), 460, 44 + rows)
+        self.panel(surf, box, alpha=185)
+        pygame.draw.rect(surf, (240, 140, 30), (box.x, box.y, 5, box.h))
+        self.text(surf, "CAR ACTIONS", (box.x + 18, box.y + 10), self.label, WHITE)
+        for i, (what, state, color) in enumerate(items):
+            y = box.y + 42 + 30 * i
+            pygame.draw.circle(surf, color, (box.x + 24, y + 11), 6)
+            self.text(surf, what, (box.x + 38, y), self.label, WHITE)
+            self.text(surf, state, (box.x + 178, y), self.value, color)
+
+    def free_span(self, surf: pygame.Surface) -> tuple[int, int]:
+        """(left, right) of the road view between the left panels and the driver-cam panel."""
+        w = surf.get_width()
+        return 392, w - self.right_panel_w - 32 if self.right_panel_w else w - 16
+
+    def draw_caption(self, surf: pygame.Surface, text: str) -> None:
+        """What the voice is saying, as a subtitle at the bottom, between the side panels."""
+        h = surf.get_height()
+        left, right = self.free_span(surf)
+        width = right - left - 90
+        words, lines, line = text.split(), [], ""
+        for word in words:
+            trial = f"{line} {word}".strip()
+            if line and self.caption.size(trial)[0] > width:
+                lines.append(line)
+                line = word
+            else:
+                line = trial
+        lines.append(line)
+        rendered = [self.caption.render(ln, True, WHITE) for ln in lines]
+        bw = max(r.get_width() for r in rendered) + 90
+        bh = 34 * len(rendered) + 18
+        box = pygame.Rect((left + right - bw) // 2, h - 24 - bh, bw, bh)
+        self.panel(surf, box, alpha=200)
+        cx, cy = box.x + 32, box.y + bh // 2  # speaker icon
+        pygame.draw.rect(surf, WHITE, (cx - 12, cy - 6, 8, 12))
+        pygame.draw.polygon(
+            surf, WHITE, [(cx - 4, cy - 6), (cx + 6, cy - 14), (cx + 6, cy + 14), (cx - 4, cy + 6)]
+        )
+        for i, r in enumerate(rendered):
+            surf.blit(r, (box.x + 62, box.y + 9 + 34 * i))
+
+    def draw_gaze(self, surf: pygame.Surface, now: float) -> None:
+        """Looking away: a flashing amber frame and a big warning across the road view."""
+        w, h = surf.get_size()
+        on = int(now * 3) % 2 == 0
+        color = (255, 170, 0) if on else (200, 60, 20)
+        for i in range(4):  # 24 px frame
+            pygame.draw.rect(surf, color, (i * 6, i * 6, w - 12 * i, h - 12 * i), 6)
+        left, right = self.free_span(surf)
+        title = self.huge.render("LOOK AT THE ROAD", True, color)
+        if title.get_width() > right - left - 40:  # small window: shrink to the free road view
+            k = (right - left - 40) / title.get_width()
+            title = pygame.transform.smoothscale(
+                title, (int(title.get_width() * k), int(title.get_height() * k))
+            )
+        sub = self.label.render("You are looking away from the road", True, WHITE)
+        bw = max(title.get_width(), sub.get_width()) + 60
+        box = pygame.Rect((left + right - bw) // 2, int(h * 0.36), bw, title.get_height() + 56)
+        self.panel(surf, box, alpha=170)
+        surf.blit(title, title.get_rect(midtop=(box.centerx, box.y + 10)))
+        surf.blit(sub, sub.get_rect(midbottom=(box.centerx, box.bottom - 10)))

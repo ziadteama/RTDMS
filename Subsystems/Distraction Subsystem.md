@@ -60,8 +60,59 @@ reports: `models/distraction/action_v1/` (`REPORT_v2.md`, `DECISIONS.md`).
 Results against the release detector (same clips): SynDD test calls 37/39 vs 34/39, texting
 18/41 vs 14/41, 0 false alarms per hour for both; 3MDAD calls 30/30 vs 24/30, texting 24/30 vs
 17/30, false alarms 19.6 vs 14.2 per hour; DAD real IR calls 5/5 vs 4/5, false alarms **3.6 vs
-79.2 per hour**. The Pi stream runs without the box detector (`--no-detect`), so drinking and
-eating alerts are off there.
+79.2 per hour**. The Pi stream runs without the box detector (`--no-detect`). Drinking
+there comes from the hand-at-mouth check below.
+
+### Held phone (`--held-phone`, 22 Dec 2026)
+
+> [!warning] Off by default, not run on the Pi yet
+> Built and tested on the laptop only, uncommitted. The numbers come from the 10 SynDD development drivers that also chose the timing, so expect worse on our camera.
+
+`src/rtdms_distraction/held_phone.py` runs the phone box detector (`det_v2d`) 2.5 times a second beside the
+other checks, so `--no-detect` stays on. It alerts when a phone scores at least 0.50 in 60 % of the last
+5 s, and stops at 30 %. During a call alert it rests. A lost face gives false.
+
+| Detector runs every | Held-phone events caught | False starts in 47 min | Median delay |
+|---|---|---|---|
+| 0.2 s | 43 of 54 | 1 | 2.8 s |
+| **0.4 s (normal)** | 42 of 54 | 2 | 2.8 s |
+| 0.6 s (warm) | 42 of 54 | 1 | 3.0 s |
+| 1.0 s (hot) | 42 of 54 | 1 | 3.2 s |
+
+- **Why 0.4 s:** half the work of 0.2 s for one event fewer. One false start more or less is too few to rank the rows.
+- **Wrist rule:** a phone more than 1.5 box lengths from both visible wrists does not count. A hidden wrist never rejects it. It dropped 1.4 % of the detections and changed no event. SynDD has no phone lying on a seat or mount, so its benefit is unproven.
+- **Cost:** 61 ms per run was measured on the Pi earlier, alone. That is about 15 % of the camera loop's time. The 15 fps floor still has to be checked on the Pi.
+- **Known limit:** for the first seconds after start-up or a lost face the window is only half full, so about 2.5 s of phone is enough.
+
+### Drinking check (`--held`, 22 Dec 2026)
+
+> [!warning] Not run on the Pi yet
+> Changed and tested on the laptop only, uncommitted. Try the plastic bottle and the black flask on the Pi before relying on it.
+
+`models/distraction/scripts/held_live.py` finds a hand at the mouth, then asks a small cup model whether
+it holds a cup or bottle. On 22 Dec the model changed from `held_food3` to **IR-4** (`held_cup_ir4.onnx`,
+threshold 0.7), it now looks at two crops of the hand, and **only cups and bottles count**. Before, "food"
+counted too, and that caused most of the false alarms.
+
+Compared on 10 SynDD validation drivers (20 drinking clips, 20 eating clips, 1.09 h in all), pose about
+every 0.15 s as on the Pi, same 3-of-5 rule. The old and new settings were compared on the clips used to choose them, so expect
+somewhat worse results on new drivers.
+
+| Setting | Drinking caught | Eating caught | False alarms/h |
+|---|---|---|---|
+| Before: `held_food3`, cup + food ≥ 0.5, wide crop | 17 / 20 | 7 / 20 | 81.7 |
+| `held_food3`, cup only ≥ 0.5, wide crop | 15 / 20 | 1 / 20 | 11.0 |
+| `held_food3`, cup only ≥ 0.5, both crops | 20 / 20 | 2 / 20 | 14.7 |
+| IR-4 ≥ 0.7, wide crop | 12 / 20 | 0 / 20 | 3.7 |
+| **Now: IR-4 ≥ 0.7, both crops** | **19 / 20** | 0 / 20 | **4.6** |
+
+- **Eating is no longer detected.** The old check caught 7 of 20 at 82 false alarms per hour, which
+  is not usable. The fusion flag is still called `eating_drinking`.
+- **All 5 remaining false alarms came from one driver.** With so few clips, treat 4.6 as a rough figure.
+- **Both crops stay** because on the product camera the bottle fell outside the training crop (23 Nov).
+- **When the Pi is hot** the hand is checked less often ([[Pi Runtime]]), so 2 hits are enough instead of 3:
+  19 / 20 at 5.5 false alarms/h when warm, 15 / 20 at 3.7 when hot.
+- **Cost:** one extra small classifier run, and only while a hand is at the mouth.
 
 ## Release detector: what it detects (default `simple` mode)
 

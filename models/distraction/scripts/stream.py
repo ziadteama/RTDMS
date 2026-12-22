@@ -10,6 +10,8 @@
         # face mesh drawn on the view
     python scripts/stream.py --drowsiness --hybrid --held --no-detect --mesh
         # + drinking: hand at the mouth + cup (held_live.py). The phone path is unchanged.
+    python scripts/stream.py --drowsiness --hybrid --held --held-phone --no-detect --mesh
+        # + a phone held in the hand for about 3 s of the last 5 (held_phone.py)
 
 Open http://<pi address>:8080 on any computer on the same network: the camera view with the
 detector's boxes and the alert state, plus /status (JSON: fps, per-stage ms, CPU temperature,
@@ -36,6 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E40
 from pathlib import Path  # noqa: E402
 
 import cv2  # noqa: E402
+import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -51,6 +54,7 @@ from rtdms_distraction.config import (  # noqa: E402
 )
 from rtdms_distraction.eventlog import EventLog  # noqa: E402
 from rtdms_distraction.pipeline import DistractionPipeline  # noqa: E402
+from rtdms_distraction.thermal import LoadGovernor, Pacer  # noqa: E402
 from rtdms_distraction.viz import render  # noqa: E402
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>RTDMS driver monitor</title>
@@ -75,6 +79,8 @@ h+=`<tr><td>action</td><td>${y.action ?? '-'} ${y.p ?? ''}</td></tr>`+
 const g=s.held;if(g){h+=`<tr><td>DRINKING</td>`+
 `<td class="${g.eating_drinking&&g.kind==='drinking'?'alert':''}">${g.eating_drinking&&g.kind==='drinking'?'ALERT':'none'}</td></tr>`+
 `<tr><td>hand at mouth</td><td>${g.near?'yes':'no'}</td></tr>`;}
+const p=s.held_phone;if(p){h+=`<tr><td>PHONE IN HAND</td>`+
+`<td class="${p.on?'alert':''}">${p.on?'ALERT':'none'} ${p.p ?? ''}</td></tr>`;}
 const d=s.drowsiness;if(d){const c=d.state==='drowsy'?'alert':(d.state==='warning'?'warning':'');
 h+=`<tr><td>DROWSINESS</td><td class="${c}">${d.state.toUpperCase()}</td></tr>`+
 `<tr><td>PERCLOS</td><td>${d.perclos==null?'-':Math.round(d.perclos*100)+'%'}`+
@@ -133,8 +139,12 @@ class NullDetector:
 
 def draw_mesh(frame, lm) -> None:
     """Every face-mesh point as a small dot (the view sits at the frame's top-left)."""
-    for x, y in lm:
-        cv2.circle(frame, (int(x), int(y)), 1, (80, 220, 120), -1)
+    h, w = frame.shape[:2]
+    p = np.asarray(lm, np.float64)[:, :2].astype(int)
+    for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+        x, y = p[:, 0] + dx, p[:, 1] + dy
+        ok = (x >= 0) & (y >= 0) & (x < w) & (y < h)
+        frame[y[ok], x[ok]] = (80, 220, 120)
 
 
 def pipeline_loop(args, shared: Shared) -> None:
@@ -172,12 +182,24 @@ def pipeline_loop(args, shared: Shared) -> None:
         from held_live import HeldLive
 
         held = HeldLive(resolve_path(args.held_models), pcfg.pose.weights)
+    phone = None
+    if args.held_phone:
+        from rtdms_distraction.detector import make_detector
+        from rtdms_distraction.held_phone import HeldPhone
+
+        try:
+            phone = HeldPhone(make_detector(pcfg.detector))
+        except (FileNotFoundError, ImportError) as e:  # the eyes matter more than this check
+            print(f"[stream] held phone disabled: {e}", file=sys.stderr, flush=True)
     det_name = "off" if args.no_detect else pcfg.detector.weights
     print(f"[stream] {src.describe()} -> view {pipe.roi.out_w}x{pipe.roi.out_h}; "
           f"detector {det_name}; v2 phone {'on' if hybrid else 'off'}; "
           f"drowsiness {'on' if drowsy else 'off'}; drinking {'on' if held else 'off'}; "
+          f"held phone {'on' if phone else 'off'}; "
           f"texting rule {'on' if rcfg.simple.texting else 'off'}; log {log.path}", flush=True)
     n, fps, t0, last_enc = 0, 0.0, time.perf_counter(), 0.0
+    governor, pacer = LoadGovernor(), Pacer()
+    load = governor.update(cpu_temp())
     try:
         while shared.running:
             gray, t = src.read()
@@ -188,10 +210,22 @@ def pipeline_loop(args, shared: Shared) -> None:
                     src.start()
                     continue
                 break
+            if args.max_fps and not pacer.take(t, min(args.max_fps, load.max_fps)):
+                continue
             if args.rotate:
                 gray = cv2.rotate(gray, ROTATE[args.rotate])
             res = pipe.process(gray, t)
             n += 1
+            temp = cpu_temp() if n % 30 == 0 else shared.status.get("temp_c")
+            was, load = load, governor.update(temp)
+            if load is not was:
+                print(f"[stream] load {was.name} -> {load.name} at {temp} C", flush=True)
+            if hybrid is not None:
+                hybrid.dt = load.action_dt
+            if held is not None:
+                held.pose_dt = load.pose_dt
+            if phone is not None:
+                phone.dt = load.phone_dt
             dz = None
             if drowsy is not None:
                 if shared.calibrate:
@@ -230,6 +264,19 @@ def pipeline_loop(args, shared: Shared) -> None:
                                phone_on)
                 for a in hl["onsets"]:
                     print(f"[event] t={t:.2f} {a} ALERT", flush=True)
+            hp = None
+            if phone is not None:
+                hp = phone.state
+                # Never on the frame that just ran the pose model: two slow steps in a row would
+                # leave the eyes unwatched for longer.
+                if held is None or held.last_pose != t:
+                    v = res.view if res.view.ndim == 2 else \
+                        cv2.cvtColor(res.view, cv2.COLOR_BGR2GRAY)
+                    was_on, hp = hp["on"], phone.feed(
+                        t, v, res.face is not None, held.kp if held is not None else None,
+                        hy is not None and hy["call"])
+                    if hp["on"] and not was_on:
+                        print(f"[event] t={t:.2f} phone in hand ALERT", flush=True)
             if n % 15 == 0:
                 now = time.perf_counter()
                 fps, t0 = 15 / (now - t0), now
@@ -240,7 +287,7 @@ def pipeline_loop(args, shared: Shared) -> None:
                       "baseline": res.baseline["progress"],
                       "levels": {b: s["level"] for b, s in res.behaviours.items()},
                       "ms": {k: round(v, 1) for k, v in res.timings_ms.items()},
-                      "temp_c": cpu_temp() if n % 30 == 0 else shared.status.get("temp_c")}
+                      "temp_c": temp, "load": load.name}
             if dz is not None:
                 status["drowsiness"] = dz
                 status["ms"]["drowsiness"] = dz["ms"]
@@ -249,7 +296,7 @@ def pipeline_loop(args, shared: Shared) -> None:
                 res.behaviours = {}
                 phone_alert = hy is not None and (hy["call"] or hy["texting"])
                 held_alert = hl is not None and hl["eating_drinking"]
-                res.level = "alert" if phone_alert or held_alert else "none"
+                res.level = "alert" if phone_alert or held_alert or (hp and hp["on"]) else "none"
                 status["ms"].pop("detect", None)
             if hy is not None:
                 status["hybrid"] = {k: v for k, v in hy.items() if k not in ("onsets", "ms")}
@@ -257,9 +304,12 @@ def pipeline_loop(args, shared: Shared) -> None:
             if hl is not None:
                 status["held"] = {k: v for k, v in hl.items() if k not in ("onsets", "ms")}
                 status["ms"]["held"] = hl["ms"]
+            if hp is not None:
+                status["held_phone"] = {"on": hp["on"], "p": hp["p"]}
+                status["ms"]["held_phone"] = hp["ms"]
             jpeg = None
             now = time.perf_counter()
-            if shared.viewers and now - last_enc >= 1.0 / args.stream_fps:
+            if shared.viewers and now - last_enc >= 1.0 / min(args.stream_fps, load.stream_fps):
                 last_enc = now
                 info, banner = [], None
                 if dz is not None:
@@ -288,6 +338,11 @@ def pipeline_loop(args, shared: Shared) -> None:
                                 f"{'yes' if hl['near'] else 'no'}  object {obj} {hl['seen'] or ''}")
                     if hl["eating_drinking"]:
                         banner = (banner + "  |  " if banner else "") + alert
+                if hp is not None:
+                    info.append(f"PHONE IN HAND: {'ALERT' if hp['on'] else 'none'}  "
+                                f"{'-' if hp['p'] is None else hp['p']}")
+                    if hp["on"]:
+                        banner = (banner + "  |  " if banner else "") + "PHONE IN HAND ALERT"
                 frame = render(res, fps, rcfg.phone_in_hand.holder_zones, debug=args.debug,
                                info=None if args.no_panel else info, banner=banner,
                                panel=not args.no_panel)
@@ -417,6 +472,8 @@ def parse_args(argv=None):
     p.add_argument("--driver-side", choices=["right", "left"])
     p.add_argument("--weights", help="override detector.weights (e.g. the INT8 model)")
     p.add_argument("--detect-every", type=int, help="run the detector every Nth frame")
+    p.add_argument("--max-fps", type=float,
+                   help="process at most this many camera frames per second (less when hot)")
     p.add_argument("--debug", action="store_true", help="draw face mesh, zones and timings")
     p.add_argument("--no-panel", action="store_true",
                    help="omit the right-hand debug status column (presentation / dashboard)")
@@ -438,7 +495,10 @@ def parse_args(argv=None):
     p.add_argument("--held", action="store_true",
                    help="drinking: hand at the mouth + cup in hand (held_live.py); phone path unchanged")
     p.add_argument("--held-models", default="models/held_v1",
-                   help="folder with held_food3.onnx, yolo26n_coco_320.onnx, held_params.json, mouth_fit.json")
+                   help="folder with the cup model, held_params.json, mouth_fit.json")
+    p.add_argument("--held-phone", action="store_true",
+                   help="phone held in the hand: the box detector at 2.5 Hz over a 5 s window "
+                        "(held_phone.py); works with --no-detect")
     p.add_argument("--no-detect", action="store_true",
                    help="do not run the phone / drink / food box detector at all")
     p.add_argument("--mesh", action="store_true", help="draw every face-mesh point on the view")

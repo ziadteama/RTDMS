@@ -76,7 +76,7 @@ archived in [[Coordination Board 2026-11]].
 | D25 | 23 Nov | **Two clocks:** phone = what time it is (all payload `t` = UTC epoch ms in phone time), Pi monotonic = how long and which came first; watch samples timed from `watch_ms`, not arrival | Payload `t` used three clocks; buffered watch packets were stamped on arrival | [[Physiology New Approach]] |
 | D26 | 23 Nov | Pi saves no heart data (research CSV only with `--csv` / `RESEARCH_LOG=1`); phone keeps trip HR on the phone with an off switch and delete-with-trip | Report §4.3; user choice | [[Physiology New Approach]] |
 | D27 | 23 Nov | The Garmin FR265 replaces the MAX30102 bracelet and the vibration motor (wrist vibration + "I'm OK"); unresponsive-driver SOS in scope | User | [[Physiology New Approach]] |
-| D28 | 23 Nov | **The eating / drinking / food model is not part of fusion** until it is figured out and validated; `decide()` ignores those outputs (test) | User | `fusion/` |
+| D28 | 23 Nov | **The eating / drinking / food model is not part of fusion** until it is figured out and validated; `decide()` ignores those outputs (test). *Superseded 16 Dec by D52 for the debounced `eating_drinking` flag; raw scores still never alert.* | User | `fusion/` |
 | D29 | 23 Nov | **Live demo dashboard** is a separate `demo/dashboard/` server on the Pi (:8000); it reads the camera (:8080) and runtime (:8090) and changes neither | One screen for the audience; no risk to tested code the night before | [[Demo Prep 2026-11-23]] |
 | D30 | 23 Nov | The runtime-owned camera draws the face mesh (`--mesh`); no `--profile pi` (the Pi bundle's `pipeline.yaml` already picks LiteRT) | Mesh missing on the product unit; the Pi has no `configs/profiles/` | PR #94 |
 | D31 | 23 Nov | Face crop from the full-resolution frame on the Pi (`facemesh.hires_crop`) | Far driver: ~50 px face, 1-2 px eyes; calibration separation 0.054 -> 0.183 | [[Demo Prep 2026-11-23]] |
@@ -100,6 +100,12 @@ archived in [[Coordination Board 2026-11]].
 | D49 | 2 Dec | Sim dash cam: 15 s before + 5 s after a hard crash (or V) to `D:\RTDMS-dashcam`, MJPEG AVI written with the stdlib | User: "buffer the last 15 seconds … save it on D drive"; no OpenCV in the sim venv | [[CARLA Simulator Build Record]] §16.6 |
 | D50 | 2 Dec | Distraction `hybrid.py`: an empty eye / upper-body crop is skipped (unknown), not passed to `cv2.resize` | It killed the Pi's vision thread; the camera stayed dead with the service `active` | [[CARLA Simulator Build Record]] §16.5 |
 | D51 | 2 Dec | **Crash alarm** on the phone (crash / unresponsive countdowns): siren on the alarm stream at full volume, torch strobe, over the lock screen, spoken "Are you OK?" + on-device voice answer (short answers only; "اه" never counts); the **speakerphone call** after the messages is back (first contact by default, 123 or off), 15 s cancellable window | User picked "crash alarm batch" from the improvement list for the new Android phone; the call had been dropped only for the 24 Nov demo | `app/docs/ARCHITECTURE.md`, [[Mobile App]] |
+| D52 | 16 Dec | **Eating / drinking alerts** (the IR held-object check's debounced `eating_drinking`, at `repeated`, reason "eating or drinking"); in the sim `repeated` / `continuous` also **keep right** (signal, move lane by lane to the rightmost lane, lane assist holds it) at 80 / 60 km/h; looking away gets a buzzer + spoken "please look at the road" + a flashing frame; every action shown (CAR ACTIONS, subtitle) and spoken (Windows offline speech) | User: drowsy / eating / drinking / phone → right lane, lane assist, 80 or 60; looking away → buzzer and alarm; "audio and visuals … explaining everything" | `sim/README.md` "What the car does" |
+| D53 | 22 Dec | **Less heat on the Pi:** phone classifier on 1 thread every 0.15 s (was 4 threads, every frame), camera loop capped at 20 fps, load shed from 72 / 78 °C with the face model always at 16 fps or more; a dead camera thread restarts in place; board health logged to `health.csv` | User: fps is dropping and the Pi is getting hotter. Laptop replay: 292 % of a core before, 53 % after, same two call alerts. Not yet run on the Pi | [[Pi Runtime]] |
+| D54 | 22 Dec | **Drinking check uses the IR-4 cup model** (0.7, two crops of the hand) and counts only cups and bottles; food no longer triggers it, so **eating is not detected** (changes the eating half of D52) | SynDD validation: 82 false alarms/h before, 4.6 after; drinking 17/20 before, 19/20 after. Food output was not usable. Not yet run on the Pi | [[Distraction Subsystem]] |
+| D55 | 22 Dec | **The phone sends its GPS speed to the unit** (contract v1.7, characteristic 0c). With `--parked-quiet` a parked car gets no phone, drinking or looking-away alerts; closed eyes, drowsiness and emergencies always alert. Off by default | A parked driver may use the phone. Off because desk demos keep the phone still. Unknown speed changes nothing | [[Pi Runtime]], `contracts/pi-link/CONTRACT.md` |
+| D56 | 22 Dec | **Watch "I'm OK" now reaches the phone over Bluetooth** (contract v1.8, `physio.ack_age_s`), sent for 10 s after a press | The schema did not list the field, so the unit removed it and the watch could not cancel the phone's SOS countdown. Limited to 10 s because it would push the beat list out of the 240-byte message | `contracts/pi-link/CONTRACT.md` |
+| D57 | 22 Dec | **A phone held in the hand can alert the driver** (`--held-phone`): box detector every 0.4 s, 60 % of 5 s at 0.50, sent as `texting`. Off by default | Before, only calls alerted. Reusing `texting` avoids a fusion, contract or app change. Off until frame rate, heat and false alarms are checked on the Pi | [[Distraction Subsystem]] |
 
 ## Evidence collected
 
@@ -261,6 +267,12 @@ Lessons:
   driver-cam panel (D48). The Pi's camera turned out dead since 04:05 Pi time: an empty eye crop
   crashed its vision thread (D50). After the fix, the first drive against the real Pi with a PS4
   pad: a guardrail crash raised `max` on the Pi and the new dash cam (D49) saved the clip.
+- **16 Dec:** D52 built overnight while the user slept and checked on the Pi: the Pi runtime and
+  fusion pass `eating_drinking` on (4 files copied to `~/rtdms-pi`, backup `.bak-20261216-234734`);
+  the Pi's own IR pipeline fed a recorded eat/drink clip (no one sat at the camera) raised
+  "eating or drinking" and the sim kept right at 80 km/h end to end over Tailscale; the live IR
+  camera reached the sim too. 12/12 runnable CARLA scenarios pass; the 60-car one crashes CARLA's
+  tick on the old code as well. Nothing committed.
 - Full story with every number: [[CARLA Simulator Build Record]]. Plan and options:
   [[CARLA Driving Simulation Plan]].
 

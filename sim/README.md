@@ -1,8 +1,9 @@
 # sim — CARLA driver-in-the-loop simulator
 
 You drive a CARLA car with a PlayStation pad while the real RTDMS hardware watches you. The Pi's
-fusion decision drives the car: speed limits and lane-keep assist on drowsiness or phone use;
-when you stop responding (eyes shut 8 s) it pulls over into the rightmost lane and stops, and the
+fusion decision drives the car: on drowsiness, eating / drinking or phone use it limits the speed,
+moves to the rightmost lane and holds it with lane-keep assist; looking away gets a buzzer and a
+spoken "please look at the road"; when you stop responding (eyes shut 8 s) it pulls over into the rightmost lane and stops, and the
 SOS goes out on the emergency. Your own driving (lane wobble, steering) is measured and sent back to the Pi as a
 third input to fusion.
 
@@ -37,9 +38,11 @@ face / eyes / alert chips and an eyes-shut meter up to the 8 s pull-over, and ha
 (K, pad Square) and **Reset** (R, pad Options) buttons. It works with the real Pi, the webcam and
 the fake Pi; `--no-cam` hides it.
 
-**Dash cam:** the window's last 15 s are always kept in memory. A hard crash (or **V**) saves
-15 s before + 5 s after to `D:\RTDMS-dashcam\crash_<date>-<time>.avi` (MJPEG, plays in Windows
-Media Player / VLC). `--dashcam DIR` changes the folder, `--no-dashcam` turns it off. A hard
+**Dash cam:** like a dual dash cam, the car carries a front camera (windscreen, 1280x720) and a
+rear camera (rear window, 960x540), 15 fps each, stamped with the camera name, date and time,
+speed and GPS. Their last 15 s are always kept in memory. A hard crash (or **V**) saves 15 s
+before + 5 s after as two files, `D:\RTDMS-dashcam\crash_<date>-<time>_front.avi` and
+`..._rear.avi` (MJPEG, plays in Windows Media Player / VLC). `--dashcam DIR` changes the folder, `--no-dashcam` turns it off. A hard
 crash also reaches the Pi as `crash: true`, which raises the phone's crash SOS (contract 1.6).
 
 By hand: start the CARLA server, then the sim. Use `python -m`: Windows App Control blocks venv `.exe`
@@ -79,7 +82,7 @@ spectates; you drive in the `RTDMS driving sim` window.
 | — | Esc | quit |
 
 Fake-Pi driver keys (with `--fake-pi`): F1 eyes shut, F2 phone call, F3 texting, F4 drowsy,
-F5 looking away, F6 face out of view, F7 watch "I'm OK", F8 watch worn.
+F5 looking away, F6 face out of view, F7 watch "I'm OK", F8 watch worn, F9 eating / drinking.
 
 The pad is read through SDL's game-controller layer (DualShock 4 and DualSense, USB or
 Bluetooth, no mapping). If Steam or DS4Windows runs, it may add a second virtual pad: close it if
@@ -107,18 +110,27 @@ D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.app --pi 127.0.0.1 --driver-keys
 The first run calibrates in the webcam window: look at the screen 10 s with your eyes open, then
 close them for 3 s. The profile is saved as `models/face/profiles/webcam.json`; recalibrate with
 `c` in the window or `--calibrate`. The window shows the face mesh and the Pi's current alert.
-The phone is not detected from the webcam: F2 call, F3 texting, F7 / F8 watch still come from the
-sim's keys; your real eyes override F1 / F4 / F5 / F6. `--camera-index 1` picks another camera.
+The phone is not detected from the webcam: F2 call, F3 texting, F9 eating / drinking, F7 / F8 watch
+still come from the sim's keys; your real eyes override F1 / F4 / F5 / F6. `--camera-index 1` picks another camera.
 
 ## What the car does
 
 | Pi alert | Car |
 |---|---|
-| none / short beep | nothing (banner only) |
-| repeated (drowsy, or weaving) | 80 km/h limit + lane-keep assist when your hands are off |
-| continuous (phone, or drowsy + weaving) | 60 km/h limit + lane-keep assist |
+| none | nothing |
+| short beep, looking away | buzzer + "You are looking away. Please look at the road." (again every 6 s), flashing amber frame and LOOK AT THE ROAD on screen; the car does not act |
+| repeated (drowsy, eating / drinking, or weaving) | 80 km/h limit; hands off, the car signals and moves right one lane at a time (waits for a gap) to the rightmost lane and lane-keep assist holds it |
+| continuous (phone call / texting, or drowsy + weaving) | the same at 60 km/h |
 | max (eyes shut 8 s: not responding) | pulls over at once: signal, change lanes right (waits for gaps, yields to traffic), move to the lane edge, stop at 2 m/s², park brake, hazards |
 | max + emergency (10 s more with the watch, 20 s without) | the SOS goes out; the car is already stopping or stopped |
+
+Everything is explained on screen and out loud (laptop speakers): the banner says what was seen
+and what the car does, **CAR ACTIONS** lists every system acting (speed limit, lane assist, keep
+right with lanes to go, indicator, hazards, park brake, buzzer pattern, SOS), the voice says it
+once when it starts, once when the car reaches the right lane, as a reminder while it lasts, and
+"All clear" when the limit is lifted; a subtitle shows what the voice says. The buzzer copies the
+Pi's patterns (one beep / fast beeps / continuous / two-tone). The voice is Windows' offline
+speech, made once into `sim/voice_cache/` (gitignored); `--no-sound` turns sound off.
 
 Take the car back: **steer firmly (stick past ~38 %) for 0.4 s with your eyes open**. Braking
 alone does not. A DMS that goes offline never starts an action, and never hands the wheel back
@@ -166,11 +178,13 @@ Volunteer protocol (10–20 drivers, ~15 min each):
 | `driving_metrics.py` | pure: SDLP, reversals, line crossings, TLC, baseline, quality |
 | `autodrive.py` | CARLA: lane geometry (junction-safe), lane / gap checks, car following |
 | `drive.py` | one tick: Pi → reaction → control → CARLA → metrics → log |
-| `app.py`, `hud.py` | the window |
+| `app.py`, `hud.py` | the window (banner, CAR ACTIONS, subtitle, LOOK AT THE ROAD) |
+| `explain.py` | pure: what to show and say for the alert and the car's reaction, and when to say it |
+| `sound.py` | the Pi's buzzer patterns and the spoken explanations on the laptop speakers |
 | `fake_pi.py` | virtual driver through the real `dms_fusion` code, on the Pi's ports |
 | `webcam_pi.py` | laptop webcam → real `dms_face` model → the fake Pi (face venv) |
 | `camera_view.py` | the driver-cam panel (MJPEG reader, chips, Calibrate / Reset) |
-| `dashcam.py` | 15 s ring of the window; crash clip as an MJPEG AVI on `D:` |
+| `dashcam.py` | 15 s ring per dash cam (front, rear) with the stamp; crash clips as MJPEG AVIs on `D:` |
 | `runner.py`, `report.py`, `latency.py` | headless scenarios, results table, link latency |
 | `world_extras.py` | traffic, weather, GPS, collisions, leftover cleanup |
 | `log.py` | per-tick CSV session log |
@@ -192,5 +206,9 @@ Unit tests cover the pure modules and need no CARLA server; the runner is the CA
 - Vehicle thresholds in fusion are stubs derived from the scripted driver; calibrate them on the
   volunteer sessions.
 - Looking down at the keyboard can read as eyes closed in webcam mode.
+- Keep right (like the pull-over) takes the rightmost *driving* lane, which can be an exit lane;
+  it then follows the exit.
+- The 60-car `unresponsive_traffic` runner scenario crashes inside CARLA's `world.tick()` (stack
+  overflow) on 16 Dec, with the committed code too: not caused by keep right.
 - Not yet run with the real Pi, camera, watch or pad: everything above was checked against the
   fake Pi (real fusion code) and the real `rtdms_pi` runtime over local HTTP.

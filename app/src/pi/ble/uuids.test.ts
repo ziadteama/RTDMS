@@ -9,7 +9,7 @@ describe('BLE UUIDs', () => {
     expect(GARMIN_CHAR_UUID).toBe('1375193a-7edb-4a34-b3f2-18130239c8a8');
   });
 
-  it('defines the CHAR constant map from 1 to 10', () => {
+  it('defines the CHAR constant map', () => {
     expect(CHAR.ALERT).toBe(1);
     expect(CHAR.STATUS).toBe(2);
     expect(CHAR.PHYSIO).toBe(3);
@@ -20,6 +20,7 @@ describe('BLE UUIDs', () => {
     expect(CHAR.CLOCK).toBe(8);
     expect(CHAR.AUTH).toBe(9);
     expect(CHAR.HEALTH).toBe(10);
+    expect(CHAR.SPEED).toBe(12);
   });
 
   it('matches the literal UUID strings defined in CONTRACT.md', () => {
@@ -44,11 +45,12 @@ describe('BLE UUIDs', () => {
     expect(CHAR_UUID.CLOCK).toBe('1375193a-7edb-4a34-b3f2-181302390008');
     expect(CHAR_UUID.AUTH).toBe('1375193a-7edb-4a34-b3f2-181302390009');
     expect(CHAR_UUID.HEALTH).toBe('1375193a-7edb-4a34-b3f2-18130239000a');
+    expect(CHAR_UUID.SPEED).toBe('1375193a-7edb-4a34-b3f2-18130239000c');
   });
 
   it('throws on invalid characteristic numbers', () => {
     expect(() => phoneUuid(0)).toThrow('unknown phone characteristic');
-    expect(() => phoneUuid(11)).toThrow('unknown phone characteristic');
+    expect(() => phoneUuid(13)).toThrow('unknown phone characteristic');
     expect(() => phoneUuid(1.5)).toThrow('unknown phone characteristic');
   });
 });

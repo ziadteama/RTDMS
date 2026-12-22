@@ -4,6 +4,10 @@ import { parsePhysio } from '@/pi/parse';
 
 import { isWatchAckFresh, startWatchAckCancel, WATCH_ACK_FRESH_S } from './watch-ack-cancel';
 
+jest.mock('@/state/db', () => jest.requireActual('@/state/db.web'));
+jest.mock('expo-sqlite/kv-store', () => ({ Storage: {
+  getItemSync: () => null, setItemSync: jest.fn(), removeItemSync: jest.fn(),
+} }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() } }));
 jest.mock('./incident-delivery', () => ({
   incidentClientId: () => 'test',

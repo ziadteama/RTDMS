@@ -110,6 +110,10 @@ baseline/delta/trend are Diagnostics-only metrics. Trip heart-rate storage defau
 be turned off in Settings → Privacy. Deleting a trip removes its heart-rate samples too.
 The phone writes its clock on connect and every 60 seconds while Bluetooth is connected.
 
+It also writes its GPS speed about once a second (`speed`, contract v1.7), but only when it is sure of it
+(`src/services/unit-speed.ts`). `expo-location` on Android reports 0 when there is no speed, so a bare 0 is
+never trusted.
+
 ## `GET /settings`, `PUT /settings` (proposed)
 
 ```json

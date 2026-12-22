@@ -40,8 +40,10 @@ def decide(
     if phone:
         # The IR pipeline (models/distraction hybrid) already debounces: `call` / `texting` are
         # booleans that are true only after a sustained detection, so they alert directly.
-        # Eating / drinking / food outputs are deliberately ignored until that model is validated
-        # (decision D28): only the keys read below can raise an alert.
+        # Eating / drinking: only the debounced `eating_drinking` flag of the held-object check
+        # (hand at the mouth + cup or food, sustained) alerts, at the drowsy level. D28 kept it out
+        # until validated; the user asked for it on 2026-12-16 (the car slows and keeps right).
+        # Raw scores (`drinking`, `food_p`, ...) still never alert.
         for action in ("call", "texting"):
             if phone.get(action) is True:
                 pattern = AlertPattern.CONTINUOUS
@@ -51,6 +53,9 @@ def decide(
         if isinstance(phone_score, (int, float)) and phone_score >= 0.55 and sustained >= 300:
             pattern = AlertPattern.CONTINUOUS
             reasons.append("phone sustained")
+        if phone.get("eating_drinking") is True:
+            pattern = max_pattern(pattern, AlertPattern.REPEATED)
+            reasons.append("eating or drinking")
 
     state = str(face.get("state") or "") if face else ""
     if state == "drowsy":

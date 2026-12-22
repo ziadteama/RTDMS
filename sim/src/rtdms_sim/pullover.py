@@ -148,6 +148,75 @@ class PulloverPlanner:
         )
 
 
+class MovePhase(StrEnum):
+    SIGNAL = "signalling right"
+    CHANGE = "changing lane"
+    WAIT = "waiting for a gap"
+    DONE = "in the rightmost lane"
+
+
+@dataclass(frozen=True, slots=True)
+class MoveCommand:
+    phase: MovePhase
+    lane_shift: int  # 1 = steer into the lane on the right
+    right_blinker: bool
+    lanes_to_go: int
+
+
+class RightLaneMover:
+    """Keep-right under lane assist (CAPPED): the pull-over's lane-change rules (signal first, one
+    lane at a time when the right lane is clear, settle between changes, confirm the rightmost
+    lane) without the stop. DONE is kept until `start()`: a lane that appears on the right later
+    (an on-ramp) is not one to move into."""
+
+    def __init__(self, config: PulloverConfig | None = None) -> None:
+        self.config = config or PulloverConfig()
+        self.start(0.0)
+
+    def start(self, now: float) -> None:
+        self.phase = MovePhase.SIGNAL
+        self._t0 = self._settled_since = now
+        self._first = True
+        self._changing_from: int | None = None
+        self._zero_since: float | None = None
+
+    def update(self, now: float, lanes_to_right: int, right_lane_clear: bool) -> MoveCommand:
+        cfg = self.config
+        first, self._first = self._first, False
+        shift = 0
+        if self.phase is not MovePhase.DONE:
+            if first and lanes_to_right == 0:
+                self.phase = MovePhase.DONE  # already in the rightmost lane: nothing to signal
+            if self._changing_from is not None:
+                if lanes_to_right < self._changing_from:  # arrived in the next lane
+                    self._changing_from, self._settled_since = None, now
+                else:
+                    shift = 1
+            if self._changing_from is None and self.phase is not MovePhase.DONE:
+                if lanes_to_right == 0:  # must hold: map glitches at junctions read 0 briefly
+                    if self._zero_since is None:
+                        self._zero_since = now
+                    if now - self._zero_since >= cfg.rightmost_confirm_s:
+                        self.phase = MovePhase.DONE
+                else:
+                    self._zero_since = None
+                    if now - self._t0 < cfg.signal_s:
+                        self.phase = MovePhase.SIGNAL
+                    elif not right_lane_clear:
+                        self.phase = MovePhase.WAIT
+                    elif now - self._settled_since >= cfg.settle_s:
+                        self._changing_from, shift = lanes_to_right, 1
+                        self.phase = MovePhase.CHANGE
+            elif self._changing_from is not None:
+                self.phase = MovePhase.CHANGE
+        return MoveCommand(
+            self.phase,
+            shift,
+            self.phase is not MovePhase.DONE,
+            0 if self.phase is MovePhase.DONE else lanes_to_right,
+        )
+
+
 def pure_pursuit_steer(
     dx_fwd: float, dy_right: float, wheelbase_m: float, max_steer_rad: float
 ) -> float:

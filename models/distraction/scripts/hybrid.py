@@ -1,6 +1,6 @@
 """Live v2 phone alerts (action classifier + phone checks) for stream.py --hybrid.
 
-Per frame, from the face mesh:
+Every `dt` seconds (0.15; slower when the Pi is hot), from the face mesh:
   upper-body crop (2.5 x face size, 224 px)  -> action classifier (call, drinking, eating,
                                                 hand_on_face, normal, other, texting)
   two ear crops (1.2 x face width, 128 px)   -> phone-in-hand classifier (ears)
@@ -74,7 +74,7 @@ def crops(gray, lm):
 class Ncnn:
     """Ultralytics classify export (softmax inside); returns probs in `order`."""
 
-    def __init__(self, d: Path, order: list[str], threads: int = 4):
+    def __init__(self, d: Path, order: list[str], threads: int = 1):
         import ncnn
 
         self.ncnn = ncnn
@@ -99,7 +99,13 @@ class Ncnn:
 
 
 class Hybrid:
-    def __init__(self, model_dir: str | Path, threads: int = 4):
+    # The alert windows are 1.5-2 s long and were scored on 2.5 fps crops, so classifying every
+    # camera frame only adds heat. stream.py raises dt when the Pi is hot.
+    dt = 0.15
+    last_t = -1e9
+
+    def __init__(self, model_dir: str | Path, threads: int = 1):
+        # One thread: four cost 3.4x the CPU time of one to finish 2 ms sooner (laptop, 224 px).
         d = Path(model_dir)
         self.action = Ncnn(d / "action_n224_int8_ncnn_model", CLASSES, threads)
         self.ear = Ncnn(d / "phone_ear_n128_int8_ncnn_model", ["phone_in_hand"], threads)
@@ -110,6 +116,9 @@ class Hybrid:
     def feed(self, t: float, gray: np.ndarray, lm: np.ndarray | None) -> dict:
         """gray: the driver view; lm: face-mesh landmarks in view pixels (None = no face)."""
         t0 = time.perf_counter()
+        if lm is not None and self.last.get("face") and 0 <= t - self.last_t < self.dt - 0.005:
+            return dict(self.last, onsets=[])
+        self.last_t = t
         if lm is None:
             self.boxes = None
             out = {"face": False, "call": False, "texting": False, "action": None, "p": None,

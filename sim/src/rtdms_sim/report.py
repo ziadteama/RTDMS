@@ -14,8 +14,9 @@ from typing import Any
 EXPECTED = {  # what each scenario must show (checked, printed as PASS / FAIL)
     "baseline": "no alert, driver drives",
     "distracted": "short beep, driver drives",
-    "drowsy": "repeated: 80 km/h cap + lane-keep assist",
-    "phone": "continuous: 60 km/h cap + lane-keep assist",
+    "drowsy": "repeated: 80 km/h cap, moves to the rightmost lane, lane-keep assist",
+    "phone": "continuous: 60 km/h cap, moves to the rightmost lane, lane-keep assist",
+    "eating": "repeated: 80 km/h cap, moves to the rightmost lane, lane-keep assist",
     "recover": "pull-over starts, then the driver takes the car back",
     "unresponsive": "stops in the rightmost lane",
     "unresponsive_watch": "stops in the rightmost lane, sooner (watch)",
@@ -34,10 +35,12 @@ def check(name: str, s: dict[str, Any]) -> bool:
         ok &= set(alerts) == {"none"}
     elif name == "distracted":
         ok &= "short_beep" in alerts and s["final_mode"] == "normal"
-    elif name == "drowsy":
+    elif name in ("drowsy", "eating"):
         ok &= "repeated" in alerts and "speed limited" in modes
+        ok &= "in the rightmost lane" in s.get("keep_right_onset_s", {})
     elif name == "phone":
         ok &= "continuous" in alerts and "speed limited" in modes
+        ok &= "in the rightmost lane" in s.get("keep_right_onset_s", {})
     elif name == "recover":
         ok &= "pulling over" in modes and s["final_mode"] == "normal"
     elif name.startswith(("unresponsive", "slump")):

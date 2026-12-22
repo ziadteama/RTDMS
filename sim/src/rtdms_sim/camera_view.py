@@ -68,6 +68,7 @@ class MjpegReader:
         self._times: list[float] = []
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self.on_frame: Callable[[bytes], None] | None = None  # every JPEG, on the reader thread
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, daemon=True, name="driver-cam")
@@ -99,6 +100,8 @@ class MjpegReader:
         with self._lock:
             self._jpeg, self._seq, self._t = jpeg, self._seq + 1, now
             self._times = [t for t in self._times if now - t <= 2.0] + [now]
+        if self.on_frame is not None:
+            self.on_frame(jpeg)
 
 
 def post_calibrate(url: str) -> bool:
@@ -184,9 +187,13 @@ class DriverCam:
             self.reader.stop()
 
     # drawing ---------------------------------------------------------------------------------
+    @staticmethod
+    def panel_width(screen_w: int) -> int:
+        return max(300, min(440, screen_w // 4))
+
     def draw(self, surf: pygame.Surface, pi: PiState | None, cam: dict[str, Any]) -> None:
         sw, sh = surf.get_size()
-        w = max(300, min(440, sw // 4))
+        w = self.panel_width(sw)
         vh = w * 3 // 4
         x, y = sw - w - 16, 250
         h = 40 + vh + 112 + 56

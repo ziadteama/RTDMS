@@ -30,7 +30,9 @@ class Runtime:
         settings_provider: Callable[[], Mapping[str, Any]] | None = None,
         safety: Safety | None = None,
         watch_alert: WatchAlert | None = None,
+        parked_quiet: bool = False,
     ) -> None:
+        self.parked_quiet = parked_quiet
         # Emergency monitor, break reminder and shadow score; None in unit tests that skip them.
         self.safety, self.watch_alert = safety, watch_alert
         self.frame_source, self.physio_source = frame_source, physio_source
@@ -61,15 +63,19 @@ class Runtime:
                 "texting": s.phone.texting,
                 "phone_score": s.phone.phone_score,
                 "sustained_phone_ms": s.phone.sustained_phone_ms,
+                "eating_drinking": s.phone.eating_drinking,
             }
             if s.phone
             else None
         )
         physio: dict[str, object] | None = dict(s.physio.raw) if s.physio else None
         settings = self.settings_provider() if self.settings_provider is not None else None
-        from .detector_gate import apply_settings
+        from .detector_gate import apply_settings, quiet_when_parked
 
         face, phone, physio = apply_settings(settings, face, phone, physio)
+        # A vehicle report means the simulator is driving while the phone lies still on the desk.
+        if self.parked_quiet and s.parked and s.vehicle is None:
+            face, phone = quiet_when_parked(face, phone)
         vehicle = dict(s.vehicle) if s.vehicle is not None else None
         episode = 0
         if self.safety is None:

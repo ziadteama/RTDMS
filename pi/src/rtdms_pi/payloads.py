@@ -103,6 +103,9 @@ def status_payload(
     return _budget(d, optional)
 
 
+ACK_SEND_S = 10.0  # the phone acts on <= 2 s
+
+
 def physio_payload(snapshot: Snapshot, clock: PhoneClock) -> dict[str, object]:
     p = snapshot.physio
     t, t_src = clock.payload_t(p.t if p else snapshot.t)
@@ -112,14 +115,16 @@ def physio_payload(snapshot: Snapshot, clock: PhoneClock) -> dict[str, object]:
     raw = p.raw
     d["watch_connected"] = raw.get("watch_connected") is True
     # Preserve HR context first; diagnostics and beat arrays yield to the notify budget.
-    # ack_age_s is small and must reach the phone so watch "I'm OK" can cancel SOS.
+    # ack_age_s must reach the phone so watch "I'm OK" can cancel SOS. Sent only while recent: it
+    # would otherwise push the beat array over the notify budget for the rest of the drive.
     numeric = ["hr_bpm", "hr_baseline_bpm", "hr_delta_bpm", "hr_trend_bpm_per_10min", "ack_age_s"]
     optional = ["hr_bpm", "ack_age_s", "quality", "worn", *numeric[1:-1], "hrv_state", "rmssd_ms", "rr_ms"]
     for key in [*numeric, "rmssd_ms"]:
         if key in raw:
             value = number(raw[key])
             if key == "ack_age_s":
-                d[key] = round(value, 2) if value is not None else None
+                if value is not None and value <= ACK_SEND_S:
+                    d[key] = round(value, 2)
             else:
                 d[key] = round(value, 1) if value is not None else None
     if isinstance(raw.get("worn"), bool):

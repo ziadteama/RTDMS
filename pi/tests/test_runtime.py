@@ -148,6 +148,33 @@ def test_map_status_no_guesses() -> None:
     assert map_status({}, 100).phone is None
 
 
+def test_map_status_eating_drinking() -> None:
+    status = {"face": True, "hybrid": {"call": False}, "held": {"eating_drinking": True}}
+    frame = map_status(status, 100)
+    assert frame.phone is not None and frame.phone.eating_drinking is True
+    no_held = map_status({"face": True, "hybrid": {"call": False}}, 100)
+    assert no_held.phone is not None and no_held.phone.eating_drinking is False
+
+
+def test_held_phone_alerts_through_the_texting_flag() -> None:
+    status = {"face": True, "hybrid": {"call": False}, "held_phone": {"on": True, "p": 0.8}}
+    phone = map_status(status, 100).phone
+    assert phone is not None and phone.texting and phone.phone_p == 0.8 and not phone.call
+    status["held_phone"] = {"on": False, "p": 0.8}
+    phone = map_status(status, 100).phone
+    assert phone is not None and not phone.texting and phone.phone_p is None
+    assert map_status({**status, "face": False}, 100).phone is None
+
+
+def test_held_phone_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rtdms_pi.config import RuntimeConfig
+
+    monkeypatch.delenv("RTDMS_HELD_PHONE", raising=False)
+    assert not RuntimeConfig.from_args([]).held_phone
+    assert RuntimeConfig.from_args(["--held-phone"]).held_phone
+    assert "--held-phone" not in CAMERA_ARGS
+
+
 def test_map_status_calibration() -> None:
     # calibrated True -> "ok"
     f1 = map_status(
@@ -245,7 +272,7 @@ def test_stream_hook_and_shutdown(monkeypatch: pytest.MonkeyPatch, clock: Clock)
 
     module = SimpleNamespace(Shared=Shared, pipeline_loop=pipeline, parse_args=parse_args)
     with patch("rtdms_pi.sources.importlib.import_module", return_value=module):
-        source = StreamPipelineSource(RuntimeConfig(rotate=90), clock)
+        source = StreamPipelineSource(RuntimeConfig(rotate=90, held_phone=True), clock)
         source.start(on_frame)
     try:
         assert got_frame.wait(1)
@@ -253,7 +280,8 @@ def test_stream_hook_and_shutdown(monkeypatch: pytest.MonkeyPatch, clock: Clock)
         assert isinstance(source.shared, Shared)
         assert seen[0].face.state == "drowsy"
         assert source.camera_ok
-        assert arguments == [*CAMERA_ARGS, "--rotate", "90"]  # production flags (+ --no-panel)
+        # production flags (+ --no-panel)
+        assert arguments == [*CAMERA_ARGS, "--held-phone", "--rotate", "90"]
         clock.advance(3)
         assert not source.camera_ok
     finally:
@@ -309,6 +337,25 @@ def test_hybrid_call_flag_reaches_fusion(clock: Clock) -> None:
     )
     runtime.on_frame(FrameResult(None, PhoneReport(call=True), 10.0, None, True, clock()))
     assert runtime.state.snapshot().decision.reasons == ("phone call",)
+    runtime.stop()
+
+
+def test_eating_drinking_flag_reaches_fusion(clock: Clock) -> None:
+    from rtdms_pi.sources import FrameResult
+    from rtdms_pi.state import PhoneReport
+
+    runtime = Runtime(
+        ScriptedFrameSource([]),
+        NullPhysioSource(),
+        PatternPlayer(RecordingBuzzer(), autostart=False),
+        RuntimeState(clock=clock),
+        clock,
+    )
+    phone = PhoneReport(eating_drinking=True)
+    runtime.on_frame(FrameResult(None, phone, 10.0, None, True, clock()))
+    decision = runtime.state.snapshot().decision
+    assert decision.pattern == AlertPattern.REPEATED
+    assert decision.reasons == ("eating or drinking",)
     runtime.stop()
 
 

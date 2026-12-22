@@ -21,7 +21,7 @@ Handoff for the next agent: [[Handoff 2026-11-23 Demo]].
 |---|---|
 | "Looking away" while looking ahead (iris gaze 0.183 > 0.16 with the head within limits) | measurement fields deployed; 1-minute test and fix pending |
 | Hand / phone at the cheek read as drinking (66-89 %) | **mitigated on `demo/held-drinking`**: mouth `held` path + ear veto + call ear-majority (`SUPER-Papa-Johns`); retest on final mount |
-| Matte **black flask** at lips: hand at mouth yes, object ~0.29 (below p=0.5) → no drinking (plastic bottle OK) | **open — solve later**; `held_food3` IR domain gap, not YOLO. Write-up: `models/distraction/docs/PI_LIVE_DRINKING_PHONE_2026-11-23.md` § Open issue. Need IR flask crops + retrain/fine-tune; do not only lower `p` |
+| Matte **black flask** at lips: hand at mouth yes, object ~0.29 (below p=0.5) → no drinking (plastic bottle OK) | **open — solve later**; `held_food3` IR domain gap, not YOLO. Write-up: `models/distraction/docs/PI_LIVE_DRINKING_PHONE_2026-11-23.md` § Open issue. Need IR flask crops + retrain/fine-tune; do not only lower `p`. 22 Dec: the cup model is now IR-4 (0.29 was the old model); try the flask and the plastic bottle again on the Pi |
 | Camera placement: side = good drinking/phone, poor eyes; frontal close = good eyes | demo compromise 50-80 cm, 25-30 deg to the side, recalibrate |
 | Pi rebooted by itself 5 times on 23 Nov (2 from moving it) | check the 27 W supply and cable before the demo |
 | Merge PR #94, `distraction/occlusion-gate`, `demo/live-dashboard` (pre-release `demo/pre-2026-11-23`) | not merged |

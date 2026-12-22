@@ -46,6 +46,7 @@ class PhoneReport:
     phone_p: float | None = None
     phone_score: float | None = None
     sustained_phone_ms: float | None = None
+    eating_drinking: bool = False  # held-object check: hand at the mouth with a cup / food
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,16 @@ class Snapshot:
     # Driving-behaviour report from the vehicle side (today: the CARLA simulator, sim/), frozen.
     vehicle: Mapping[str, object] | None = None
     vehicle_t: float | None = None
+    # Car speed from the phone's GPS, in memory only. None = unknown or too old.
+    speed_kmh: float | None = None
+    speed_t: float | None = None
+    slow_since: float | None = None  # start of the current run below PARKED_KMH
+    parked: bool = False
+
+
+PARKED_KMH = 10.0
+PARKED_AFTER_S = 5.0
+SPEED_STALE_S = 5.0
 
 
 class RuntimeState:
@@ -129,6 +140,15 @@ class RuntimeState:
             assert isinstance(frozen, Mapping)
             self._data = replace(self._data, vehicle=frozen, vehicle_t=self.clock())
 
+    def update_speed(self, kmh: float) -> None:
+        with self._lock:
+            now, s = self.clock(), self._data
+            fresh = s.speed_t is not None and now - s.speed_t <= SPEED_STALE_S
+            since = s.slow_since if fresh and s.slow_since is not None else now
+            self._data = replace(
+                s, speed_kmh=kmh, speed_t=now, slow_since=since if kmh < PARKED_KMH else None
+            )
+
     def update_physio(self, report: PhysioReport | None) -> None:
         with self._lock:
             self._data = replace(self._data, physio=report, physio_t=report.t if report else None)
@@ -164,8 +184,13 @@ class RuntimeState:
             if physio is not None and not 0 <= now - physio.t <= self.physio_stale_s:
                 physio = None
             vehicle_fresh = s.vehicle_t is not None and 0 <= now - s.vehicle_t <= self.vehicle_stale_s
+            speed_fresh = s.speed_t is not None and 0 <= now - s.speed_t <= SPEED_STALE_S
             return replace(
                 s,
+                speed_kmh=s.speed_kmh if speed_fresh else None,
+                parked=speed_fresh
+                and s.slow_since is not None
+                and now - s.slow_since >= PARKED_AFTER_S,
                 t=now,
                 camera_ok=camera_ok,
                 physio=physio,

@@ -3,12 +3,14 @@
 Hand at the mouth + something in the hand -> DRINKING (IR product; eating not reported):
 
 - pose (YOLO26n-pose 320, NCNN) ~6.7 / s gives the wrists;
-- hand within K = 1.25 face heights of the mouth -> a hand-weighted square that also covers the
-  bottle body (not the old face-centred 2× face-height box);
-- held_food3.onnx on that 128 px grey crop: cup_bottle / empty_hand / food; P(cup)+P(food) is the
-  object score. Alert name is always drinking.
-- ON when >= 3 of the last 5 samples have an object (threshold from held_params.json p); OFF at
-  <= 1 of 5. Phone veto while call/texting is on OR the ear crop already sees a phone (> 0.5).
+- hand within K = 1.25 face heights of the mouth -> two 128 px grey crops: the mouth-hand square
+  the cup model was trained on, and a hand-weighted one that covers the bottle body, which falls
+  outside the first on the product camera;
+- the cup model named in held_params.json (IR-4: cup_bottle / other) on both; the higher P(cup) is
+  the object score. Food is not detected.
+- ON when >= 3 of the last 5 samples have a cup (2 when the pose rate is reduced; threshold
+  from held_params.json p); OFF at <= 1 of 5.
+  Phone veto while call/texting is on OR the ear crop already sees a phone (> 0.5).
 
 OpenCV DNN for the ONNX cup model (the Pi has no onnxruntime).
 """
@@ -27,13 +29,13 @@ import numpy as np
 DIST = Path(__file__).resolve().parents[1]
 sys.path.append(str(DIST / "action_v1" / "src"))  # after scripts/: action_v1/src has its own hybrid.py etc.
 
-from held_runtime import H, K, pose_mouth, square_cover  # noqa: E402
+from held_runtime import H, K, hand_geometry, pose_mouth, square_cover  # noqa: E402
 
 from rtdms_distraction.config import PoseConfig  # noqa: E402
 from rtdms_distraction.pose import PoseEstimator, driver_person  # noqa: E402
 
 POSE_DT = 0.15  # pose + cup check ~6.7 / s (was 10 / s; frees Pi headroom for the stream)
-P_OBJECT_DEFAULT = 0.5  # product IR-4 value in held_params.json; SynDD food3 sweep used 0.95
+P_OBJECT_DEFAULT = 0.7
 WIN, ON_N, OFF_N = 5, 3, 1
 # Crop was mouth↔wrist midpoint at 2× face height: the bottle body fell outside → object ~0.
 # Hand-weighted, taller box keeps the bottle in the 128 px patch on this IR mount.
@@ -82,13 +84,13 @@ class HeldLive:
         folder = Path(folder)
         sel = json.loads((folder / "held_params.json").read_text())
         self.fit = json.loads((folder / "mouth_fit.json").read_text())
-        self.model = cv2.dnn.readNetFromONNX(str(folder / "held_food3.onnx"))
+        self.model = cv2.dnn.readNetFromONNX(str(folder / sel["file"]))
         self.phone_veto = bool(sel.get("phone_veto", True))
-        # IR product params live in held_params.json; do not keep the SynDD 0.95 hardcoded.
         self.p_object = float((sel.get("params") or {}).get("p", P_OBJECT_DEFAULT))
         # One pose thread: the camera already runs face mesh + phone classifiers.
         self.pose = PoseEstimator(PoseConfig(weights=pose_weights, num_threads=1))
         self.kp = None
+        self.pose_dt = POSE_DT  # stream.py raises it when the Pi is hot
         self.last_pose = -1e9
         self.last_mesh = None
         self.hand = None  # (center, side) of the mouth-hand square, for drawing
@@ -112,16 +114,18 @@ class HeldLive:
                 return got
         return None, None
 
-    def _classify(self, gray) -> tuple[float, float]:
-        """(P(cup / bottle), P(food)) for the mouth-hand crop; classes cup_bottle, empty_hand, food."""
-        self.model.setInput(crop_input(square_cover(gray, *self.hand)))
-        p = self.model.forward().reshape(-1)
-        return float(p[0]), float(p[2])
+    def _classify(self, gray, crops) -> float:
+        """Highest P(cup / bottle) over the crops; class 0 of the cup model."""
+        best = 0.0
+        for crop in crops:
+            self.model.setInput(crop_input(square_cover(gray, *crop)))
+            best = max(best, float(self.model.forward().reshape(-1)[0]))
+        return best
 
     def feed(self, t: float, gray: np.ndarray, lm, pitch, phone_on: bool) -> dict:
         """gray: driver view; lm: face mesh (N, 2) in view pixels or None; pitch: unused;
         phone_on: the v2 call / texting alert is on."""
-        if t - self.last_pose < POSE_DT:
+        if t - self.last_pose < self.pose_dt:
             return dict(self.state, onsets=[])
         t0 = time.perf_counter()
         self.last_pose = t
@@ -137,16 +141,18 @@ class HeldLive:
         near = near and not (self.phone_veto and phone_on)
         obj, has, seen = None, False, None
         if near:
-            p_cup, p_food = self._classify(gray)
-            # Cup + food mass = "something in hand"; IR product alert is drinking only.
-            has = (p_cup + p_food) >= self.p_object
-            obj = round(p_cup + p_food, 2)
+            crops = [c for c in (hand_geometry(self.kp, mouth, fh)[1], self.hand) if c]
+            p_cup = self._classify(gray, crops)
+            has = p_cup >= self.p_object
+            obj = round(p_cup, 2)
             if has:
                 seen = "drink"
         self.window.append(has)
         hits = sum(self.window)
         onsets = []
-        if not self.on and hits >= ON_N:
+        # Slower pose on a hot Pi: a sip spans fewer samples (SynDD val: 3 hits lose 5 of 19).
+        need = ON_N if self.pose_dt <= 0.2 else ON_N - 1
+        if not self.on and hits >= need:
             self.on = True
             self.kind = "drinking"
             onsets.append(self.kind)

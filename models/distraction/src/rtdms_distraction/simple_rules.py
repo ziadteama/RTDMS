@@ -20,7 +20,7 @@ import numpy as np
 from .config import SIMPLE_BEHAVIOURS, SimpleRulesConfig, SmoothingConfig
 from .rules import CHIN, DRIVER_LEFT_EAR, DRIVER_RIGHT_EAR, Baseline, face_scale
 from .smoothing import BehaviourSmoother
-from .types import Box, Detection, FaceObservation
+from .types import Box, Detection, FaceObservation, point_box_dist
 
 NOSE_TIP = 1
 
@@ -51,6 +51,23 @@ def wrist_low(kpts: np.ndarray | None, cfg: SimpleRulesConfig) -> bool | None:
     mid = (k[5, :2] + k[6, :2]) / 2
     return any(k[j, 2] >= cfg.texting_kp_conf and k[j, 1] >= mid[1] + cfg.texting_wrist_low * sw
                and abs(k[j, 0] - mid[0]) <= cfg.texting_wrist_central * sw for j in (9, 10))
+
+
+def away_from_hands(box: Box, kpts: np.ndarray | None, conf: float) -> bool:
+    """True when both wrists (COCO 9 / 10) are visible and both are clearly away from the box.
+
+    The wrists are supporting evidence only: a hidden wrist may be holding the phone, so no pose
+    or fewer than two visible wrists never rejects it. The wrist joint sits a hand's length from
+    a gripped phone: at 0.5 box lengths half of the held phones were rejected, at 1.5 2 %
+    (reviewed SynDD development frames, 22 Dec 2026).
+    """
+    if kpts is None:
+        return False
+    wrists = np.asarray(kpts, np.float64)[[9, 10]]
+    if (wrists[:, 2] < conf).any():
+        return False
+    reach = max(20.0, 1.5 * max(box.w, box.h))
+    return all(point_box_dist(float(k[0]), float(k[1]), box) > reach for k in wrists)
 
 
 class TextingRule:

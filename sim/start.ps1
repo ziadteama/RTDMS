@@ -27,6 +27,14 @@ $simPy = 'D:\CARLA\venv\Scripts\python.exe'
 $facePy = 'D:\CARLA\face-venv\Scripts\python.exe'
 
 function Stop-Sim {
+    # Close the driving window like Esc first: it renders any crash's road clips from the
+    # recording before it exits (needs CARLA still up), so it is not killed straight away.
+    $win = Get-Process python -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'RTDMS driving sim'
+    if ($win) {
+        $win | ForEach-Object { $null = $_.CloseMainWindow() }
+        'closing the driving window (saving dash cam clips if there was a crash)...'
+        $win | Wait-Process -Timeout 180 -ErrorAction SilentlyContinue
+    }
     Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
         Where-Object { $_.CommandLine -match 'rtdms_sim\.(app|webcam_pi)' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

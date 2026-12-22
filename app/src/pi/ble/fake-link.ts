@@ -22,7 +22,7 @@ export class FakeBleLink implements BleLink {
     command?: (body: unknown) => unknown;
     incident?: (body: unknown) => unknown;
   } = {};
-  written: { char: 'settings' | 'command' | 'incident'; body: unknown }[] = [];
+  written: { char: 'settings' | 'command' | 'incident' | 'speed'; body: unknown }[] = [];
   private stateCbs = new Set<(s: BleState) => void>();
   private notifyCbs = new Set<(n: BleNotify) => void>();
   private autoplayTimer: ReturnType<typeof setInterval> | null = null;
@@ -67,6 +67,9 @@ export class FakeBleLink implements BleLink {
   async writeSettings(body: unknown) {
     if (this.state !== 'online') throw new Error('ble: not online');
     this.written.push({ char: 'settings', body });
+  }
+  async writeSpeed(kmh: number) {
+    if (this.state === 'online') this.written.push({ char: 'speed', body: { speed_kmh: kmh } });
   }
   command(body: unknown) {
     this.written.push({ char: 'command', body });

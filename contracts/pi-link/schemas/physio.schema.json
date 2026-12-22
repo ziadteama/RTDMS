@@ -71,6 +71,14 @@
         "null"
       ]
     },
+    "ack_age_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "seconds since \"I'm OK\" was pressed on the watch; sent for 10 s after a press, absent otherwise (v1.8)"
+    },
     "t_src": {
       "enum": [
         "phone",

@@ -20,12 +20,13 @@ export const CHAR = {
   CLOCK: 8,
   AUTH: 9,
   HEALTH: 10,
+  SPEED: 12,
 } as const;
 
 export type CharName = keyof typeof CHAR;
 
 export function phoneUuid(nn: number): string {
-  if (!Number.isInteger(nn) || nn < 1 || nn > 10) {
+  if (!Number.isInteger(nn) || nn < 1 || nn > 12) {
     throw new Error('unknown phone characteristic');
   }
   return `1375193a-7edb-4a34-b3f2-18130239${nn.toString(16).padStart(4, '0')}`;
@@ -42,4 +43,5 @@ export const CHAR_UUID = {
   CLOCK: phoneUuid(CHAR.CLOCK),
   AUTH: phoneUuid(CHAR.AUTH),
   HEALTH: phoneUuid(CHAR.HEALTH),
+  SPEED: phoneUuid(CHAR.SPEED),
 } as const;

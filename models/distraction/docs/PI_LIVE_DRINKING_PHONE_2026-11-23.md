@@ -86,6 +86,14 @@ scripts under `_scratch/` (local only, not committed).
   veto is the cheap phone fix.
 - Checkpoints: `papa-johns` (drinking), `SUPER-Papa-Johns` (drinking + call ear-majority).
 
+## Update 22 Dec 2026: cup model swapped
+
+The live check now uses IR-4 (`held_cup_ir4.onnx`, threshold 0.7) on two crops, the training crop and
+`grip_crop`, and counts only cups and bottles. Numbers: `Subsystems/Distraction Subsystem.md`. The
+0.29 flask score below is from the old model; IR-4 has not been tried on that flask or on the Pi.
+To go back, restore `held_live.py` and `held_params.json` from commit `431fbfb`; `held_food3.onnx` is
+still in the folder.
+
 ## Open issue (solve later): matte black flask / dark bottle on IR
 
 **Seen:** 23 Nov live Pi demo after `SUPER-Papa-Johns`. Plastic / clearer bottle → drinking on.

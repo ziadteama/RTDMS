@@ -54,6 +54,7 @@ RUNNER_SCENARIOS = {
     "recover": Spec("recover", 45.0),
     "drowsy": Spec("drowsy", 50.0),
     "phone": Spec("phone", 60.0),
+    "eating": Spec("eating", 45.0),
     "distracted": Spec("distracted", 30.0),
     # driving behaviour (Phase 3/4): 200 s of alert driving builds the driver's baseline first
     "baseline": Spec("none", 300.0),
@@ -82,6 +83,8 @@ class ScriptedDriver:
         if not awake:  # hands slack on the stick, foot stays where it was on the pedal
             return RawInput(steer=0.0, throttle=self.last_throttle, brake=0.0)
         steer = self.drive.auto.lane_steer(0, 0.0, v)
+        if self.drive.machine.mode is Mode.CAPPED:  # lets the assist keep right (hands off)
+            steer = 0.0
         if self.weaving and self.drive.machine.mode not in CAR_IN_CONTROL:
             cycle = int(t // LAPSE_CYCLE_S)
             if t % LAPSE_CYCLE_S < LAPSE_S:  # lapse: slack hands with a slight pull to one side
@@ -143,6 +146,7 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0, log_dir: Path | None
     alert_onset: dict[str, float] = {}
     mode_onset: dict[str, float] = {}
     phase_onset: dict[str, float] = {}
+    move_onset: dict[str, float] = {}
     max_abs_offset = 0.0
     blocked_s = 0.0
     alongside_done = False
@@ -188,6 +192,7 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0, log_dir: Path | None
                 pi.emergency if pi else None,
                 out.reaction.mode,
                 out.pullover.phase if out.pullover else None,
+                out.move.phase if out.move else None,
             )
             if key != last:
                 ev = {
@@ -196,6 +201,7 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0, log_dir: Path | None
                     "emergency": key[1],
                     "mode": key[2].value,
                     "phase": key[3].value if key[3] else None,
+                    "keep_right": key[4].value if key[4] else None,
                     "speed_kmh": round(out.speed_kmh, 1),
                     "lanes_to_right": out.lane.lanes_to_right,
                 }
@@ -205,6 +211,8 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0, log_dir: Path | None
                 mode_onset.setdefault(key[2].value, t)
                 if key[3]:
                     phase_onset.setdefault(key[3].value, t)
+                if key[4]:
+                    move_onset.setdefault(key[4].value, t)
                 if key[2] is Mode.PULLOVER and pull_start_loc is None:
                     pull_start_loc = sim.car.get_location()
             if out.reaction.mode is Mode.NORMAL and awake:
@@ -235,6 +243,7 @@ def run(scenario: str, sim: Sim, cruise_kmh: float = 100.0, log_dir: Path | None
         "alert_onset_s": alert_onset,
         "mode_onset_s": mode_onset,
         "pullover_phase_onset_s": phase_onset,
+        "keep_right_onset_s": move_onset,
         "final_mode": out.reaction.mode.value,
         "final_speed_kmh": round(sim.speed_mps() * 3.6, 2),
         "final_lanes_to_right": lane.lanes_to_right,

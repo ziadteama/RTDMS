@@ -71,7 +71,9 @@ class PhoneService:
         readable = {
             Char.ALERT, Char.STATUS, Char.PHYSIO, Char.SETTINGS, Char.HEALTH, Char.WATCH_ALERT
         }
-        writable = {Char.SETTINGS, Char.COMMAND, Char.INCIDENT, Char.CLOCK, Char.AUTH}
+        writable = {
+            Char.SETTINGS, Char.COMMAND, Char.INCIDENT, Char.CLOCK, Char.AUTH, Char.SPEED
+        }
         notifiable = {Char.ALERT, Char.STATUS, Char.PHYSIO, Char.RESULT, Char.WATCH_ALERT}
         for char in Char:
             props = frozenset(
@@ -178,6 +180,8 @@ class PhoneService:
             handle_auth(payload, self.auth)
         elif char == Char.CLOCK:
             handle_clock(payload, self.state, int(self.clock() * 1000))
+        elif char == Char.SPEED:
+            self.state.update_speed(float(payload["speed_kmh"]))
         elif char == Char.COMMAND:
             self._emit(
                 Char.RESULT,

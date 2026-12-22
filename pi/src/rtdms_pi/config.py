@@ -30,6 +30,8 @@ class RuntimeConfig:
     ble_open: bool = False
     sync_system_clock: bool = False
     debug_validate: bool = False
+    parked_quiet: bool = False
+    held_phone: bool = False
     repo_root: Path = Path(__file__).resolve().parents[3]
 
     def __post_init__(self) -> None:
@@ -87,5 +89,19 @@ class RuntimeConfig:
             "--debug-validate",
             action="store_true",
             default=os.getenv("RTDMS_DEBUG_VALIDATE") == "1",
+        )
+        p.add_argument(
+            "--parked-quiet",
+            action="store_true",
+            default=os.getenv("RTDMS_PARKED_QUIET") == "1",
+            help="no phone, drinking or looking-away alerts while the phone's GPS says parked "
+            "(leave off for desk demos, where the phone never moves)",
+        )
+        p.add_argument(
+            "--held-phone",
+            action="store_true",
+            default=os.getenv("RTDMS_HELD_PHONE") == "1",
+            help="also alert when a phone is held in the hand for about 3 s "
+            "(runs the box detector; not yet checked on the Pi)",
         )
         return cls(**vars(p.parse_args(argv)))

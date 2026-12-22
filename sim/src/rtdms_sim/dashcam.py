@@ -1,14 +1,15 @@
-"""Dash cam: the last seconds of the sim window, kept in memory, written as a clip on a crash.
+"""Dash cam: live cameras (the driver camera), the last seconds kept in memory, saved on a crash.
 
-Frames are JPEGs (pygame encodes them) in a ring of `pre_s + post_s` seconds. A crash (or the
-V key) marks a moment; `post_s` later the clip from `pre_s` before it to `post_s` after it is
-written as an MJPEG AVI - stdlib only, plays in Windows Media Player and VLC.
+Each camera (channel) feeds JPEGs, kept as they come in a ring of `pre_s + post_s` seconds.
+A crash (or the V key) marks a moment; `post_s` later each camera's clip from `pre_s` before it
+to `post_s` after it is written as an MJPEG AVI (`crash_<date>-<time>_driver.avi`; stdlib only,
+plays in Windows Media Player and VLC). The road clips (front, rear) are rendered after the
+drive from CARLA's recorder log: see replay_clips.py.
 """
 
 from __future__ import annotations
 
-import io
-import queue
+import functools
 import struct
 import threading
 import time
@@ -72,6 +73,44 @@ def write_avi(path: Path, frames: list[bytes], fps: float, size: tuple[int, int]
     tmp.replace(path)  # a half-written clip never carries the .avi name
 
 
+def jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from a JPEG's frame header, without decoding it."""
+    i = 2
+    while i + 9 <= len(data):
+        if data[i] != 0xFF:
+            return None
+        marker, length = data[i + 1], struct.unpack(">H", data[i + 2 : i + 4])[0]
+        if marker in (0xC0, 0xC1, 0xC2):  # start of frame: precision, height, width
+            h, w = struct.unpack(">HH", data[i + 5 : i + 9])
+            return w, h
+        i += 2 + length
+    return None
+
+
+@functools.cache
+def _stamp_font(size: int) -> pygame.font.Font:
+    return pygame.font.SysFont("consolas", size, bold=True)
+
+
+def stamp(surf: pygame.Surface, channel: str, when: datetime, lines: tuple[str, ...]) -> None:
+    """Burns the dash-cam overlay into the frame: camera name top left, time/speed/GPS bottom."""
+    w, h = surf.get_size()
+    font = _stamp_font(max(12, h // 32))
+    pad = max(4, h // 90)
+    top = font.render(f"RTDMS  {channel.upper()}", True, (255, 255, 255))
+    surf.blit(top, (pad * 2, pad))
+    text = "   ".join((f"{when:%Y/%m/%d %H:%M:%S}", *lines))
+    bottom = font.render(text, True, (255, 255, 255))
+    bar = pygame.Surface((w, bottom.get_height() + pad * 2), pygame.SRCALPHA)
+    bar.fill((0, 0, 0, 140))
+    surf.blit(bar, (0, h - bar.get_height()))
+    surf.blit(bottom, (pad * 2, h - bottom.get_height() - pad))
+
+
+def gps_text(lat: float, lon: float) -> str:
+    return f"{'N' if lat >= 0 else 'S'}{abs(lat):.5f} {'E' if lon >= 0 else 'W'}{abs(lon):.5f}"
+
+
 class DashCam:
     def __init__(
         self,
@@ -79,78 +118,77 @@ class DashCam:
         pre_s: float = 15.0,
         post_s: float = 5.0,
         fps: float = 15.0,
-        width: int = 960,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.folder, self.pre_s, self.post_s, self.fps, self.width = (
-            folder,
-            pre_s,
-            post_s,
-            fps,
-            width,
-        )
+        self.folder, self.pre_s, self.post_s, self.fps = folder, pre_s, post_s, fps
         self.clock = clock
-        self.frames: deque[tuple[float, bytes]] = deque()
-        self.size: tuple[int, int] | None = None
-        self.last = -1e9
-        self.pending: tuple[float, str] | None = None  # (moment, label) waiting for post_s
+        self.frames: dict[str, deque[tuple[float, bytes]]] = {}
+        self.sizes: dict[str, tuple[int, int]] = {}
+        self.last: dict[str, float] = {}
+        self.pending: tuple[float, str, datetime] | None = None  # (moment, label, wall time)
         self.message: tuple[float, str] | None = None  # (when, text) for the on-screen toast
         self.lock = threading.Lock()
         self.saver: threading.Thread | None = None
         self.font: pygame.font.Font | None = None
-        self.todo: queue.Queue[tuple[float, pygame.Surface] | None] = queue.Queue(maxsize=4)
-        self.worker = threading.Thread(target=self._encode, name="dashcam", daemon=True)
-        self.worker.start()
+        pygame.font.init()
 
-    def capture(self, screen: pygame.Surface) -> None:
-        """Call once a frame after drawing; keeps `fps` frames a second, scaled to `width`."""
+    def keep_jpeg(self, channel: str, jpeg: bytes) -> None:
+        """A frame that is already a JPEG (the driver camera's stream): kept as it is, no
+        decoding or encoding, so it costs next to nothing. Any thread; `fps` a second."""
         now = self.clock()
-        if now - self.last < 0.9 / self.fps:  # slack: a 30 Hz loop must not drop to 10 fps
+        if now - self.last.get(channel, -1e9) < 0.9 / self.fps:
             return
-        self.last = now
-        sw, sh = screen.get_size()
-        self.size = (self.width, round(sh * self.width / sw) // 2 * 2)
-        try:  # a busy encoder drops a frame rather than slowing the driving loop
-            self.todo.put_nowait((now, pygame.transform.smoothscale(screen, self.size)))
-        except queue.Full:
-            pass
+        size = jpeg_size(jpeg)
+        if size is None:
+            return
+        self.last[channel] = now
+        with self.lock:
+            if self.sizes.setdefault(channel, size) != size:  # the stream changed size: restart
+                self.sizes[channel] = size
+                self.frames[channel] = deque()
+            ring = self.frames.setdefault(channel, deque())
+            ring.append((now, jpeg))
+            while ring and ring[0][0] < now - self.pre_s - self.post_s - 1.0:
+                ring.popleft()
 
-    def _encode(self) -> None:
-        while (item := self.todo.get()) is not None:
-            t, surf = item
-            buf = io.BytesIO()
-            pygame.image.save(surf, buf, "frame.jpg")
-            with self.lock:
-                self.frames.append((t, buf.getvalue()))
-                while self.frames and self.frames[0][0] < t - self.pre_s - self.post_s - 1.0:
-                    self.frames.popleft()
-
-    def trigger(self, label: str) -> None:
-        """Mark this moment (a crash); a second trigger before the clip is written is ignored."""
-        if self.pending is None:
-            self.pending = (self.clock(), label)
+    def trigger(self, label: str) -> datetime | None:
+        """Mark this moment (a crash) and return its time, which names the clips; a second
+        trigger before the clip is written is ignored (None)."""
+        if self.pending is not None:
+            return None
+        self.pending = (self.clock(), label, datetime.now())
+        return self.pending[2]
 
     def poll(self, force: bool = False) -> None:
-        """Call once a frame: writes the clip once `post_s` has passed since the trigger."""
+        """Call once a frame: writes the clips once `post_s` has passed since the trigger."""
         if self.pending is None or (not force and self.clock() < self.pending[0] + self.post_s):
             return
-        t, label = self.pending
+        t, label, when = self.pending
         self.pending = None
         with self.lock:
-            clip = [(ft, f) for ft, f in self.frames if t - self.pre_s <= ft <= t + self.post_s]
-        if len(clip) < 2 or self.size is None:
-            return
-        name = f"{label}_{datetime.now():%Y%m%d-%H%M%S}.avi"
-        self.saver = threading.Thread(target=self._save, args=(name, clip, self.size))
-        self.saver.start()
+            clips = {
+                ch: (
+                    self.sizes[ch],
+                    [(ft, f) for ft, f in ring if t - self.pre_s <= ft <= t + self.post_s],
+                )
+                for ch, ring in self.frames.items()
+            }
+        clips = {ch: c for ch, c in clips.items() if len(c[1]) >= 2}
+        if clips:
+            name = f"{label}_{when:%Y%m%d-%H%M%S}"
+            self.saver = threading.Thread(target=self._save, args=(name, clips))
+            self.saver.start()
 
-    def _save(self, name: str, clip: list[tuple[float, bytes]], size: tuple[int, int]) -> None:
-        fps = (len(clip) - 1) / max(clip[-1][0] - clip[0][0], 1e-3)  # real rate, not nominal
+    def _save(
+        self, name: str, clips: dict[str, tuple[tuple[int, int], list[tuple[float, bytes]]]]
+    ) -> None:
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
-            path = self.folder / name
-            write_avi(path, [f for _, f in clip], fps, size)
-            text = f"Dash cam saved {clip[-1][0] - clip[0][0]:.0f} s: {path}"
+            for ch, (size, clip) in clips.items():
+                fps = (len(clip) - 1) / max(clip[-1][0] - clip[0][0], 1e-3)  # real rate
+                write_avi(self.folder / f"{name}_{ch}.avi", [f for _, f in clip], fps, size)
+            secs = max(c[-1][0] - c[0][0] for _, c in clips.values())
+            text = f"Dash cam saved {secs:.0f} s ({' + '.join(clips)}): {self.folder / name}_*.avi"
         except OSError as e:
             text = f"Dash cam could not save: {e}"
         print(text)
@@ -161,11 +199,13 @@ class DashCam:
         if self.font is None:
             self.font = pygame.font.SysFont("segoeui", 15, bold=True)
         now, w, h = self.clock(), *screen.get_size()
+        with self.lock:
+            cams = " + ".join(self.frames) or "starting"
         if self.pending is not None:
             left = self.pending[0] + self.post_s - now
             text, color = f"DASH CAM  saving crash clip in {max(left, 0):.0f} s", (255, 90, 80)
         else:
-            text, color = f"DASH CAM  last {self.pre_s:.0f} s", (235, 235, 235)
+            text, color = f"DASH CAM {cams} + road  last {self.pre_s:.0f} s", (235, 235, 235)
         label = self.font.render(text, True, color)
         box = pygame.Rect(w - 370, 64, label.get_width() + 34, 28)
         pygame.draw.rect(screen, (20, 22, 28), box, border_radius=14)
@@ -185,7 +225,3 @@ class DashCam:
         self.poll(force=True)
         if self.saver is not None:
             self.saver.join()
-        try:
-            self.todo.put(None, timeout=1.0)
-        except queue.Full:
-            pass

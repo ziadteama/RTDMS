@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import math
+import os
 import sys
 import threading
 import time
@@ -111,17 +113,26 @@ def map_status(status: dict[str, Any], t: float) -> FrameResult:
             calibration_left_s=number(d.get("calibration_left_s")),
         )
     hybrid = status.get("hybrid")
+    held = status.get("held")  # debounced hand-at-mouth with a cup / food (eating or drinking)
+    # A phone held in the hand travels as `texting`: same alert, no contract or fusion change.
+    # During a call the detector rests, so the two never report together.
+    held_phone = status.get("held_phone")
+    in_hand = held_phone if isinstance(held_phone, dict) else {}
+    in_hand_on = in_hand.get("on") is True
     phone = None
     if isinstance(hybrid, dict) and visible and hybrid.get("face", True) is True:
         # p is the winning action confidence, not necessarily a phone score.
         phone = PhoneReport(
             call=hybrid.get("call") is True,
-            texting=hybrid.get("texting") is True,
-            phone_p=number(hybrid.get("p"))
+            texting=hybrid.get("texting") is True or in_hand_on,
+            phone_p=number(in_hand.get("p"))
+            if in_hand_on
+            else number(hybrid.get("p"))
             if hybrid.get("action") in ("call", "texting")
             else None,
             phone_score=number(hybrid.get("phone_score")),
             sustained_phone_ms=number(hybrid.get("sustained_phone_ms")),
+            eating_drinking=isinstance(held, dict) and held.get("eating_drinking") is True,
         )
     return FrameResult(
         face, phone, number(status.get("fps")) or 0.0, number(status.get("temp_c")), True, t
@@ -130,18 +141,44 @@ def map_status(status: dict[str, Any], t: float) -> FrameResult:
 
 # The production camera configuration (models/distraction start_stream.sh on the Pi): face mesh
 # drowsiness + v2 hybrid phone alerts + the existing mouth drinking check, no box detector,
-# texting alerts off; `--mesh` draws the face mesh on the stream. No `--profile pi`: the Pi
-# bundle's own configs/pipeline.yaml already selects the LiteRT face mesh and the Pi has no
-# configs/profiles/ (deploy.sh never sends configs/).
+# head-down texting rule off (`--held-phone` adds the held-phone check); `--mesh` draws the face
+# mesh on the stream. No `--profile pi`: the Pi bundle's own configs/pipeline.yaml already selects
+# the LiteRT face mesh and the Pi has no configs/profiles/ (deploy.sh never sends configs/).
+# 20 fps: enough for blinks and eye closure, and a third less face-mesh work than the camera's 30.
 CAMERA_ARGS = ("--no-rectify", "--roi", "full", "--drowsiness", "--no-texting", "--hybrid",
-               "--held", "--no-detect", "--mesh", "--no-panel")
+               "--held", "--no-detect", "--mesh", "--no-panel", "--max-fps", "20")
+
+
+HANG_S = 60.0  # no frame for this long while the pipeline claims to run
+MAX_FAILURES = 5  # pipeline deaths in a row without one frame
+
+
+def _exit_process(why: str) -> None:
+    """Last resort: a stuck camera call cannot be stopped from Python; systemd restarts us."""
+    logging.getLogger(__name__).critical("vision: %s; restarting the process", why)
+    logging.shutdown()
+    os._exit(1)
 
 
 class StreamPipelineSource:
-    """Pi-only adapter; not verified on hardware. Shared remains available for MJPEG."""
+    """Pi-only adapter; not verified on hardware. Shared remains available for MJPEG.
 
-    def __init__(self, config: RuntimeConfig, clock: Callable[[], float] = time.monotonic) -> None:
+    A pipeline that dies is started again in place, so Bluetooth, the watch and a running
+    emergency survive and the phone sees "camera lost" meanwhile. The process only exits when
+    that cannot help: a hang, or repeated deaths without a single frame.
+    """
+
+    def __init__(
+        self,
+        config: RuntimeConfig,
+        clock: Callable[[], float] = time.monotonic,
+        on_fatal: Callable[[str], None] = _exit_process,
+        retry_s: float = 2.0,
+    ) -> None:
         self.config, self.clock = config, clock
+        self.on_fatal, self.retry_s = on_fatal, retry_s
+        self._stopping = threading.Event()
+        self._beat: float | None = None  # last sign of life while the pipeline runs, else None
         self.shared: Any = None  # boundary to the untyped upstream script
         self._thread: threading.Thread | None = None
         self._last: float | None = None
@@ -182,12 +219,13 @@ class StreamPipelineSource:
             def status(self, value: dict[str, Any]) -> None:
                 self._status = value
                 if self._ready:
-                    owner._last = owner.clock()
+                    owner._last = owner._beat = owner.clock()
                     on_frame(map_status(value, owner._last))
 
         self.shared = _HookedShared()
         self.shared._ready = True
-        args = stream.parse_args([*CAMERA_ARGS, "--rotate", str(self.config.rotate)])
+        extra = ("--held-phone",) if self.config.held_phone else ()
+        args = stream.parse_args([*CAMERA_ARGS, *extra, "--rotate", str(self.config.rotate)])
         if self.config.stream_port:
             # Same page, MJPEG, /status and /calibrate as the standalone camera service; frames are
             # only encoded while a viewer is connected.
@@ -197,13 +235,38 @@ class StreamPipelineSource:
             threading.Thread(target=server.serve_forever, daemon=True, name="stream-http").start()
 
         def run() -> None:
-            try:
-                stream.pipeline_loop(args, self.shared)
-            finally:
+            failures = 0
+            while True:
+                before, self._beat = self._last, self.clock()
+                try:
+                    stream.pipeline_loop(args, self.shared)
+                except Exception:
+                    logging.getLogger(__name__).exception("vision pipeline died")
+                self._beat = None
                 on_frame(FrameResult(None, None, 0.0, None, False, self.clock()))
+                failures = 1 if self._last != before else failures + 1
+                if not self._stopping.is_set() and failures >= MAX_FAILURES:
+                    self.on_fatal(f"{failures} failed starts in a row")
+                    return
+                if self._stopping.wait(min(self.retry_s * 2 ** (failures - 1), 30.0)):
+                    return
+                with self.shared.cond:
+                    if self._stopping.is_set():
+                        return
+                    self.shared.running = True  # the pipeline cleared it on its way out
 
         self._thread = threading.Thread(target=run, daemon=True, name="vision")
         self._thread.start()
+        threading.Thread(target=self._watch, daemon=True, name="vision-watch").start()
+
+    def _watch(self) -> None:
+        while not self._stopping.wait(5.0):
+            self.check_hang()
+
+    def check_hang(self) -> None:
+        beat = self._beat
+        if beat is not None and self.clock() - beat > HANG_S:
+            self.on_fatal(f"no frame for {HANG_S:.0f} s")
 
     def start_calibration(self) -> None:
         if self.shared is None:
@@ -216,6 +279,7 @@ class StreamPipelineSource:
         self.shared.submit_phone_calibration(profile)
 
     def stop(self) -> None:
+        self._stopping.set()
         if self.shared is not None:
             with self.shared.cond:
                 self.shared.running = False
