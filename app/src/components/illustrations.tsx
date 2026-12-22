@@ -76,7 +76,8 @@ export function DashboardUnit({ mode }: { mode: GlyphName | 'button' }) {
   const { colors } = useTheme();
   const press = mode === 'button';
   const off = ['failed','minus','bluetooth','clock'].includes(mode);
-  return <Drawing label={t(press ? 'art.button' : 'art.unit')}>    <Path d="M0 176Q160 146 320 176M24 183Q160 159 296 183" stroke={colors.textTertiary} opacity=".55" fill="none"/>
+  return <Drawing label={t(press ? 'art.button' : 'art.unit')}>
+    <Path d="M0 176Q160 146 320 176M24 183Q160 159 296 183" stroke={colors.textTertiary} opacity=".55" fill="none"/>
     <Path fill={ink.car.tyre} d="M117 164q0-9 12-10l14-4v-18h34v18l14 4q12 1 12 10z"/>
     <Rect x="112" y="162" width="96" height="7" rx="3" fill={ink.background}/>
     <Rect x="45" y="49" width="230" height="96" rx="29" fill={CAR_OFF.dark}/>

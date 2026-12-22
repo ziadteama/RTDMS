@@ -1,43 +1,52 @@
-import { EMPTY_SUMMARY, type TripSummary } from './model';
-import { safetyScore, weekStart, weeklyTrend } from './score';
+import { deductionFor, judgeable, rollingScore, scoreOf, weekStart, weeklyTrend } from './score';
 
-const hour = (patch: Partial<TripSummary> = {}): TripSummary => ({ ...EMPTY_SUMMARY, onlineS: 3600, ...patch });
+const ev = (id: number, kind: string, value: string, detail: string | null = 'face drowsy') => ({ id, t: id, kind, value, detail });
+const day = 86400_000;
 
-describe('safetyScore', () => {
-  it('is 100 for a clean hour and null for a trip too short to judge', () => {
-    expect(safetyScore(hour())).toBe(100);
-    expect(safetyScore({ ...EMPTY_SUMMARY, onlineS: 10 })).toBeNull();
+describe('score v2', () => {
+  const deductions = [ev(1, 'alert', 'short_beep', 'face distracted'), ev(2, 'alert', 'repeated')].map((e) => deductionFor(e)!);
+
+  it('starts at 100 and takes the documented points, each with reason, time and source', () => {
+    expect(scoreOf(deductions, [])).toBe(91);
+    expect(deductions[0]).toMatchObject({ reason: 'away', points: 3, t: 1, source: 'unit' });
   });
 
-  it('matches the documented examples', () => {
-    expect(safetyScore(hour({ alerts: { short_beep: 0, repeated: 2, continuous: 1, max: 0 } }))).toBe(78);
-    expect(safetyScore(hour({ alerts: { short_beep: 0, repeated: 0, continuous: 0, max: 5 } }))).toBe(37);
+  it('a disputed alert gives its points back, and only its own', () => {
+    expect(scoreOf(deductions, [{ id: 2, disputed: true }])).toBe(97);
+    expect(scoreOf(deductions, [{ id: 1, disputed: true }])).toBe(94);
+    expect(scoreOf(deductions, [{ id: 2, disputed: false }])).toBe(91);
   });
 
-  it('falls as alerts get more severe and as phone time grows', () => {
-    const beep = safetyScore(hour({ alerts: { short_beep: 1, repeated: 0, continuous: 0, max: 0 } }))!;
-    const max = safetyScore(hour({ alerts: { short_beep: 0, repeated: 0, continuous: 0, max: 1 } }))!;
-    expect(max).toBeLessThan(beep);
-    expect(safetyScore(hour({ phoneMs: 120_000 }))!).toBeLessThan(100);
+  it('never takes points for what the phone notices, braking included', () => {
+    for (const kind of ['crash', 'sos', 'unresponsive', 'braking', 'disconnected', 'state']) expect(deductionFor(ev(3, kind, '7'))).toBeNull();
   });
 
-  it('does not let one beep in a two-minute trip sink the score', () => {
-    expect(safetyScore({ ...EMPTY_SUMMARY, onlineS: 120, alerts: { short_beep: 1, repeated: 0, continuous: 0, max: 0 } })).toBe(86);
+  it('does not go below zero', () => {
+    expect(scoreOf(Array.from({ length: 20 }, (_, i) => deductionFor(ev(i, 'alert', 'max'))!), [])).toBe(0);
+  });
+
+  it('does not judge a short drive or one that was mostly not watched', () => {
+    expect(judgeable(299, 299)).toBe(false);
+    expect(judgeable(600, 700)).toBe(true);
+    expect(judgeable(600, 3600)).toBe(false);
   });
 });
 
-describe('weeklyTrend', () => {
-  it('averages scored trips per week, oldest first', () => {
-    const now = new Date(2026, 10, 20, 12).getTime(); // Friday
+describe('trends', () => {
+  const now = new Date(2026, 10, 20, 12).getTime(); // Friday
+  const trip = (daysAgo: number, score: number | null, role: 'driver' | 'passenger' = 'driver') => ({ startedAt: now - daysAgo * day, score, role });
+
+  it('rolling 14 days needs three scored driver trips and ignores the rest', () => {
+    const two = [trip(1, 90), trip(2, 80), trip(3, null), trip(4, 10, 'passenger'), trip(20, 10)];
+    expect(rollingScore(two, now)).toBeNull();
+    expect(rollingScore([...two, trip(5, 100)], now)).toBe(90);
+  });
+
+  it('averages scored driver trips per week, oldest first', () => {
     const thisWeek = weekStart(now);
-    const lastWeek = thisWeek - 7 * 86400_000;
+    const at = (t: number, score: number | null, role: 'driver' | 'passenger' = 'driver') => ({ startedAt: t, score, role });
     const trend = weeklyTrend(
-      [
-        { startedAt: thisWeek + 3600_000, score: 80 },
-        { startedAt: thisWeek + 7200_000, score: 90 },
-        { startedAt: lastWeek + 3600_000, score: 60 },
-        { startedAt: lastWeek + 7200_000, score: null },
-      ],
+      [at(thisWeek + 1, 80), at(thisWeek + 2, 90), at(thisWeek + 3, 0, 'passenger'), at(thisWeek - 7 * day + 1, 60), at(thisWeek - 7 * day + 2, null)],
       now,
       3,
     );

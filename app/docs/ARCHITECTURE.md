@@ -13,8 +13,8 @@ app/
 │  │  ├─ (onboarding)/     consent, permissions, connect (QR), emergency-contacts
 │  │  ├─ (tabs)/           drive, trips, settings — each a native Stack
 │  │  ├─ diagnostics       hidden screen (tap version 7x, for the Sahi team: hardware health, thresholds, switches, raw metrics)
-│  │  ├─ trip/[id]         trip summary + event timeline
-│  │  ├─ incident/[id]     clip + sensor timeline (local id, or "pi:<id>" for a Pi-only clip)
+│  │  ├─ trip/[id]         trip recap (replay, why, alert detail: trips/*)
+│  │  ├─ incident/[id]     clip player (incident number, or "pi:<id>" for a unit clip)
 │  │  ├─ sos               full-screen countdown (fullScreenModal, no back gesture)
 │  │  └─ calibrate, contacts, pair, privacy
 │  ├─ screens/             screen bodies the routes render
@@ -23,7 +23,7 @@ app/
 │  ├─ i18n/                en.ts (English strings and keys), t / useT helpers
 │  ├─ pi/                  wire types, parsers, transport (HTTP / demo), alert presentation
 │  ├─ crash/               crash detector (pure TS) + test fixtures
-│  ├─ trips/               trip model, safety score
+│  ├─ trips/               trip model, safety score ([SCORING.md](SCORING.md))
 │  ├─ services/            runtime: poller, trips, alerts, monitor, emergency, permissions
 │  ├─ state/               zustand stores, SQLite / secure storage
 │  └─ demo/                scripted drive (shared with mock-pi), demo history
@@ -105,6 +105,19 @@ starts an SOS, because that needs the unit's own `emergency` field.
 
 `CrashMonitor` keeps ~20 s of samples and runs it every 500 ms; one event per impact (60 s
 refractory). Tests: `crash/detector.test.ts` (unit, synthetic replay, real-recording replay).
+
+## Trips data and clips (`services/trips*`, `services/clips*`)
+
+- `trips.ts` records trips, gaps (`monitoring` table) and score deductions; `disputeAlert` and
+  `setPassenger` apply the driver's feedback.
+- `trips-data.ts`: retention (on trip start/end and when the Trips tab opens), `deleteTrip`,
+  `deleteAllTrips`, `exportData` (trips and settings; no clips, heart rate, places or credentials).
+  Nothing linked to a running SOS is removed.
+- `clips.ts`: library sync and resumable download (pi-link 1.8: `Range` + `If-Range`, bearer owner
+  secret). Port 8081 first, then the configured address. A clip is `<id>.part` until complete.
+  Downloads and playback stop above 10 km/h.
+  `clip_state` decides what is shown (`pending` is polled every 3 s while on screen; `unavailable`
+  is never downloaded). The player puts 0 s ten seconds before the end of the clip.
 
 ## Incident retry queue (`services/incident-queue.ts`)
 

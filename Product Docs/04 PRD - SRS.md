@@ -62,7 +62,7 @@ Edge cases: no GPS fix; unit out of BLE range; phone rebooted mid-trip (hard-cas
 | FR-ALT-3 | Alert categories: drowsiness (eye closure/PERCLOS/microsleep), distraction (gaze/head pose off road), phone use (call, texting), drinking. Eating is unsupported | Must | exists (`models/face`, `models/distraction`) |
 | FR-ALT-4 | Driver shall set sensitivity Low/Normal/High and toggle sound/vibration per category; no numeric thresholds in driver UI | Should | extend |
 | FR-ALT-5 | Repeat suppression and a gradual first-week introduction shall limit alert fatigue | Should | new |
-| FR-ALT-6 | The driver shall be able to flag an alert as wrong ("Why?" + feedback) and see the plain-language reason | Should | new (spec only: flow-3-4; no code found) |
+| FR-ALT-6 | The driver shall be able to flag an alert as wrong ("Why?" + feedback) and see the plain-language reason | Should | app built (`screens/trips/alert.tsx`); not tried on a phone |
 | FR-ALT-7 | The wearable shall give wrist vibration on escalation. Watch "I'm OK" cancellation of an SOS is **disabled** until an authenticated wearable identity bound to one incident exists (ADR-020). Garmin is a PoC sensor; inputs vendor-agnostic | Could | extend (`pi/watch_alert.py`; cancel removal pending) |
 
 User story: *As a driver I want a clear, escalating warning when I drift, and no false alarms that make me turn Sahi off.*
@@ -116,12 +116,12 @@ Edge: contact changes number; contact declines; push token expired; contact rece
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| FR-TRP-1 | Trips are stored on the phone only: start/end, route summary, events, score, linked incidents | Must | exists (`state/db.ts`, `trips/`) |
-| FR-TRP-2 | A versioned safety score with each deduction explained in plain language and shown with measured evidence; short-trip floor | Must | extend (`trips/score.ts`) |
-| FR-TRP-3 | Trip recap at trip end: animated score, one positive note, one coaching tip | Should | new |
-| FR-TRP-4 | Rolling 14-day score, weekly trend and weekly coaching | Should | extend (weekly trend exists) |
-| FR-TRP-5 | Driver can reclassify a trip as passenger and dispute an event; disputes recompute the score and are kept locally | Should | new |
-| FR-TRP-6 | Trip detail timeline with events and incident/clip links | Should | extend (`app/trip/[id].tsx`) |
+| FR-TRP-1 | Trips are stored on the phone only: start/end, route summary, events, score, linked incidents | Must | exists (`state/db.ts`, `trips/`); route summary not built |
+| FR-TRP-2 | A versioned safety score with each deduction explained in plain language and shown with measured evidence; short-trip floor | Must | app built, version 2 (`app/docs/SCORING.md`); unit tests |
+| FR-TRP-3 | Trip recap at trip end: animated score, one positive note, one coaching tip | Should | app built; score ring is not animated; unit tests |
+| FR-TRP-4 | Rolling 14-day score, weekly trend and weekly coaching | Should | app built; unit tests |
+| FR-TRP-5 | Driver can reclassify a trip as passenger and dispute an event; disputes recompute the score and are kept locally | Should | app built; unit tests |
+| FR-TRP-6 | Trip detail timeline with events and incident/clip links | Should | app built (replay, gaps, clip links); not tried on a phone |
 
 User story: *As a driver I want a fair, explainable score so I trust and improve with it.*
 Edge: very short trip; trip with unit offline gap; score changes when scoring version changes; zero events.
@@ -153,9 +153,9 @@ Edge: phone not the owner; two units; unit shipped with stale contract; OTA powe
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
 | FR-CLP-1 | On incident the unit saves a ~25 s ring-buffer clip with real frames (fix `jpeg=None` in `pi/main.py`) | Must | extend (`pi/incidents`) |
-| FR-CLP-2 | Clip appears in Trips with a timeline aligned to the impact (0 s), playable in-app | Must | extend (`app/incident/[id].tsx`) |
-| FR-CLP-3 | Resumable download over unit Wi-Fi with progress; local library with storage management | Should | new |
-| FR-CLP-4 | Explicit consent disclosure before any export/share (`flow-8`); no automatic upload | Must | exists (spec) / extend |
+| FR-CLP-2 | Clip appears in Trips with a timeline aligned to the impact (0 s), playable in-app | Must | app built (player with 0 s marker); the unit records no video yet |
+| FR-CLP-3 | Resumable download over unit Wi-Fi with progress; local library with storage management | Should | app built (resume, storage limit, delete); not tried against a unit |
+| FR-CLP-4 | Explicit consent disclosure before any export/share (`flow-8`); no automatic upload | Must | app built (consent before every share) |
 | FR-CLP-5 | Live camera preview only in setup/calibration, never while driving | Must | exists |
 
 Edge: Wi-Fi out of range; storage full; unit overwrote the clip; download interrupted.
@@ -182,7 +182,7 @@ Edge: Wi-Fi out of range; storage full; unit overwrote the clip; download interr
 | FR-SET-1 | Settings: theme, alerts, emergency (countdown, crash detection, contacts), unit, privacy, about | Must | exists |
 | FR-SET-2 | Permission checklist with recovery and ColorOS/vendor guidance (battery, auto-launch) | Must | exists (flow-1; `permissions.ts`) |
 | FR-SET-3 | Delete all data (app restarts at consent; trips, contacts gone); cloud deletion of registrations/records | Must | exists locally (D12) / new cloud |
-| FR-SET-4 | Retention choices for trips/clips; data export | Should | new |
+| FR-SET-4 | Retention choices for trips/clips; data export | Should | delete, export and retention functions built; the Settings screens must call them |
 | FR-SET-5 | Hidden Diagnostics (version tap ×7) holds engineering controls; none on driver screens | Must | exists (D5) |
 | FR-SET-6 | Consent and ability to disable monitoring; contact consent management | Must | extend |
 | FR-SET-7 | Monitoring survives app kill / reboot where the OS allows; gap detection by heartbeat on next start | Should | new (hard-cases 4.1; no heartbeat code found) |
@@ -250,14 +250,14 @@ Evidence: **none** = no test or run; **unit** = automated test exists (container
 | FR-SOS-6/9 | new (`relay/`, `contracts/sos-relay`) | TC-SOS-RETRACT, TC-ACC-PURGE | none |
 | FR-SOS-8 | `app/src/screens/contacts.tsx`, `services/phone.ts` | `phone.test.ts` | unit |
 | FR-CON-1..5 | new (app contact mode, `relay/`) | AC-CON-1..3, TC-CON-* | none |
-| FR-TRP-1/2 | `app/src/trips/score.ts`, `state/db.ts` | `score.test.ts`, `db.test.ts` | unit |
-| FR-TRP-3..6 | `app/src/app/trip/[id].tsx`, `screens/trips/` | TC-TRP-* | none |
+| FR-TRP-1/2 | `app/src/trips/score.ts`, `services/trips.ts`, `state/db.ts` | `score.test.ts`, `trips.test.ts`, `db.test.ts` | unit |
+| FR-TRP-3..6 | `app/src/screens/trips/`, `services/trips.ts` | `trips.test.tsx`, TC-TRP-* | unit |
 | FR-UNT-1 | `pi/src/rtdms_pi/pairing.py`, `app/src/screens/pair*.tsx` | D6, TC-UNT-PAIR | partial (token); owner-only not built |
 | FR-UNT-2 | `pi/src/rtdms_pi/ble/`, `app/src/services/ble-link.ts` | `ble-link.test.ts`, bench in [[Phone-Pi Link]] | bench numbers exist (Pi Bluetooth ran) |
 | FR-UNT-3 | `app/src/screens/calibration/`, `pi-calibration/` | D11, `calibration-machine.test.tsx` | unit |
 | FR-UNT-4/5 | `pi/health.py`, `app/src/app/health.tsx` | TC-UNT-HEALTH | none |
 | FR-UNT-6 | new | TC-UNT-OTA | none |
-| FR-CLP-1..3 | `pi/src/rtdms_pi/incidents/`, `app/src/app/incident/[id].tsx` | M5, TC-CLP-* | none (Pi camera path never run) |
+| FR-CLP-1..3 | `pi/src/rtdms_pi/incidents/`, `app/src/services/clips.ts`, `screens/trips/` | `clips.test.ts`, M5, TC-CLP-* | app: unit; Pi camera path never run |
 | FR-ACC-* | `app/src/state/secure-install-id.ts`, `app/src/services/relay/`, `relay/` | `secure-install-id.test.ts`, TC-ACC-* | unit (install id) |
 | FR-SET-1..3,5 | `app/src/screens/settings/`, `services/permissions.ts`, `app/privacy.tsx` | D5, D12 | none (device) |
 | FR-SET-7 | none yet | TC-SET-GAP | none |

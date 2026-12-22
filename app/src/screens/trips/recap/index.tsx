@@ -1,241 +1,182 @@
+/** D2. Trip recap. */
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
-import Animated, { cubicBezier, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
+import { useEffect, useState } from 'react';
+import { useWindowDimensions } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 
-import { faceFor, type Face } from '@/components/car';
-import { Sparkline } from '@/components/charts';
-import { Dot } from '@/components/dot';
-import { MomentGlyph } from '@/components/drive-path';
-import { Row, Section } from '@/components/list';
-import { Card, CarStage, PanelStatusBar, RoundIconButton, useInsets } from '@/components/panel';
-import { Text } from '@/components/text';
-import { useNow } from '@/hooks/use-now';
-import { translateReason, useT, type StringKey } from '@/i18n';
-import type { AlertPattern } from '@/pi/types';
+import { Button } from '@/components/button';
+import { Car } from '@/components/car';
+import { ContentState } from '@/components/content-state';
+import { Scene, TitleCard } from '@/components/flow';
+import { PhoneSettings, RoadScene } from '@/components/illustrations';
+import { Card } from '@/components/panel';
+import { t } from '@/i18n';
+import { stateOf, syncClips, usePollPending } from '@/services/clips';
+import { currentTripId, finalizeTrip, setPassenger } from '@/services/trips';
 import { db, useDbQuery } from '@/state/db';
-import { CAR_INK, motion, radius, spacing, touch, useTheme } from '@/theme';
-import type { Trip, TripEvent } from '@/trips/model';
-import { moments as momentsOf, type Moment } from '@/trips/moments';
-import { formatDateTime, formatDuration, formatTime } from '@/utils/format';
+import { useLive } from '@/state/live';
+import { motion, spacing } from '@/theme';
+import { tripSay, type Moment } from '@/trips/moments';
+import { MIN_WATCHED_S } from '@/trips/score';
+import { formatTime } from '@/utils/format';
 
-import { IncidentRows } from '../incident-rows';
-import { Scrubber } from './scrubber';
+import { alertCount, Coach, duration, EventRow, LinkRow, ListCard, Page, Summary, tripDates, TripPath, useTrip } from '../parts';
 
-const PATTERNS: Exclude<AlertPattern, 'none'>[] = ['short_beep', 'repeated', 'continuous', 'max'];
-/** The cursor counts as "at" an alert within this share of the drive. */
-const HIT = 0.03;
-
-function momentFace(m: Moment | null): Face {
-  if (!m) return 'ok';
-  if (m.pose === 'other') return m.pattern === 'max' ? 'max' : 'ok';
-  return faceFor(m.pose === 'away' ? 'distracted' : m.pose, m.pattern);
-}
-
-function Stat({ value, label }: { value: string; label: string }) {
-  const { colors } = useTheme();
-  return (
-    <View accessible accessibilityLabel={`${label} ${value}`} style={{ flexGrow: 1, flexBasis: '45%', backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', padding: spacing.gutter, gap: spacing.xs }}>
-      <Text variant="metric" selectable>
-        {value}
-      </Text>
-      <Text variant="caption" tone="secondary">
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-/** Everything saved about the drive, one line each; closed by default because the moments above tell the story. */
-function Log({ trip, events }: { trip: Trip; events: TripEvent[] }) {
-  const t = useT();
-  const { colors } = useTheme();
-  const [open, setOpen] = useState(false);
-  const label = (e: TripEvent): string => {
-    switch (e.kind) {
-      case 'alert':
-        return t(`pattern.${e.value as AlertPattern}`);
-      case 'state':
-        return t(`state.${e.value}` as StringKey);
-      case 'crash':
-        return t('event.crash', { g: e.detail ?? '—' });
-      default:
-        return t(`event.${e.kind}`);
-    }
-  };
-  const dot = (e: TripEvent) =>
-    e.kind === 'alert' ? colors.alert[e.value as AlertPattern] : e.kind === 'crash' || e.kind === 'unresponsive' || e.kind === 'sos' ? colors.alert.max : colors.textTertiary;
-  const active = PATTERNS.filter((p) => trip.summary.alerts[p] > 0);
-  if (!events.length) return null;
-  return (
-    <>
-      <Section>
-        <Row label={t('trip.log')} value={String(events.length)} chevron accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} />
-      </Section>
-      {open && active.length > 0 ? (
-        <Section title={t('trip.alertsByType')}>
-          {active.map((p) => (
-            <Row key={p} label={t(`pattern.${p}`)} value={String(trip.summary.alerts[p])} right={<Dot large color={colors.alert[p]} />} />
-          ))}
-        </Section>
-      ) : null}
-      {open ? (
-        <Section title={t('trip.timeline')}>
-          {events.slice(-200).map((e) => (
-            <Row key={e.id} label={label(e)} detail={e.kind === 'alert' && e.detail ? e.detail.split(', ').map(translateReason).join(', ') : undefined} value={formatTime(e.t)} right={<Dot color={dot(e)} />} />
-          ))}
-        </Section>
-      ) : null}
-    </>
-  );
-}
-
-/** The drive's own card slides from where it was tapped to its place under the car; the details follow it up. */
+/** The overview card slides from where the drive was tapped; a plain appearance under reduce motion. */
 function useOpening(from: number | null) {
   const { height } = useWindowDimensions();
   const reduced = useReducedMotion();
   const p = useSharedValue(from === null || reduced ? 1 : 0);
-  const [top, setTop] = useState<number | null>(null);
   useEffect(() => {
-    if (top !== null) p.set(withSpring(1, motion.openSpring));
-  }, [top, p]);
-  const start = from === null || top === null ? 0 : from - top;
-  return {
-    onPathLayout: (y: number) => setTop((was) => was ?? y),
-    path: useAnimatedStyle(() => ({ transform: [{ translateY: (1 - p.get()) * start }] })),
-    details: useAnimatedStyle(() => ({ transform: [{ translateY: (1 - p.get()) * height * 0.6 }] })),
-  };
+    p.set(withSpring(1, motion.openSpring));
+  }, [p]);
+  const start = from === null ? 0 : Math.min(from, height) - height * 0.15;
+  return useAnimatedStyle(() => ({ transform: [{ translateY: (1 - p.get()) * start }] }));
 }
 
 export function TripDetail() {
-  const t = useT();
-  const { scheme, colors } = useTheme();
-  const insets = useInsets();
-  const { height } = useWindowDimensions();
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
-  const now = useNow();
-  const tripId = Number(id);
-  const trip = useDbQuery(() => db.getTrip(tripId));
-  const events = useDbQuery(() => db.events(tripId));
-  const hr = useDbQuery(() => db.hr(tripId));
-  const incidents = useDbQuery(() => db.incidents(tripId));
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const { trip, end, moments, alerts, emergencies, gaps, wrong } = useTrip(Number(id));
+  const online = useLive((s) => s.connection === 'online');
   const opening = useOpening(from === undefined ? null : Number(from));
-  const [picked, setPicked] = useState<number | null>(null);
-  if (!trip) return null;
+  const [retryFailed, setRetryFailed] = useState(false);
+  const incidents = useDbQuery(() => db.incidents(Number(id)));
+  const clips = useDbQuery(() => db.clips());
+  const linked = incidents.map((i) => clips.find((c) => c.incidentId === i.piId));
+  const hasUnitClip = incidents.some((i) => i.piId !== null);
+  useEffect(() => {
+    if (hasUnitClip) void syncClips();
+  }, [hasUnitClip]);
+  usePollPending(linked);
+  /** What the unit says about the video of the incident behind a moment. */
+  const videoOf = (m: Moment) => {
+    const incident = incidents.find((i) => i.piId !== null && Math.abs(i.t - m.t) <= 60_000);
+    const clip = clips.find((c) => c.incidentId === incident?.piId);
+    return clip ? stateOf(clip) : null;
+  };
+  const emergencyDetail = (m: Moment) => {
+    const seen = t(m.title === 'moment.crash' ? 'recap.crashSeen' : m.title === 'moment.sos' ? 'recap.sosSeen' : 'recap.unresponsiveSeen');
+    const video = videoOf(m);
+    return video ? t('recap.clip', { seen, video: t(`clips.at.${video}`) }) : seen;
+  };
+  const toTrips = <Button title={t('recap.back')} onPress={() => router.dismissTo('/trips')} />;
+  const page = (children: React.ReactNode) => <Page title={t('recap.title')}>{children}</Page>;
 
-  const units = { h: t('common.h'), min: t('common.min'), s: t('live.s') };
-  const end = trip.endedAt ?? now;
-  const ms = momentsOf(events, trip.startedAt, end);
-  // open on the last serious alert: it is what the drive is about
-  const worst = ms.reduce<Moment | null>((a, m) => (!a || PATTERNS.indexOf(m.pattern) >= PATTERNS.indexOf(a.pattern) ? m : a), null);
-  const at = picked ?? worst?.at ?? 1;
-  const hit = ms.reduce<Moment | null>((a, m) => (Math.abs(m.at - at) <= HIT && (!a || Math.abs(m.at - at) < Math.abs(a.at - at)) ? m : a), null);
-  const time = formatTime(hit ? hit.t : trip.startedAt + (end - trip.startedAt) * at);
-  const atEnd = at >= 0.99;
-  const what: [StringKey, string] = hit
-    ? [hit.title, t('moment.alarm', { pattern: t(`pattern.${hit.pattern}`) })]
-    : at <= 0.01
-      ? ['moment.start', t('moment.startWhy')]
-      : atEnd
-        ? trip.endedAt === null ? ['moment.now', t('moment.nowWhy')] : ['moment.end', t('moment.endWhy')]
-        : ['moment.quiet', t('moment.quietWhy')];
-  const emergency = hit && hit.pose === 'other' && hit.title !== 'moment.other';
-  const heading = t('moment.at', { what: t(what[0]), time });
-  const fill = hit ? colors.panel[hit.pattern] : colors.panel.calm;
-  const s = trip.summary;
-  const bpm = hr.map((h) => h.bpm);
+  if (!trip) return page(<TitleCard title={t('recap.missing')}>{toTrips}</TitleCard>);
 
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background, padding: spacing.xs, paddingBottom: 0, gap: spacing.xs }}>
-      <PanelStatusBar dark={hit ? hit.pattern === 'short_beep' || hit.pattern === 'repeated' : scheme === 'light'} />
-      <Animated.View
-        style={{
-          height: Math.min(262, Math.max(176, height * 0.3)), backgroundColor: fill.bg, borderRadius: radius.lg, borderCurve: 'continuous', paddingTop: insets.top + spacing.xs, paddingBottom: spacing.sm,
-          transitionProperty: 'backgroundColor', transitionDuration: motion.base, transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingEnd: spacing.gutter, paddingStart: spacing.xs }}>
-          <RoundIconButton icon="back" label={t('common.back')} color={fill.fg} onPress={() => router.back()} />
-          <Text variant="headline" color={fill.fg} accessibilityRole="header" numberOfLines={1} style={{ flex: 1 }}>
-            {formatDateTime(trip.startedAt)}, {formatDuration(end - trip.startedAt, units)}
-          </Text>
-        </View>
-        <CarStage face={momentFace(hit)} tyre={hit ? CAR_INK : undefined} style={{ flex: 1 }} />
-      </Animated.View>
+  if (trip.endedAt === null) {
+    const current = currentTripId() === trip.id;
+    if (current && online) {
+      return page(
+        <>
+          <Scene><RoadScene face="drive" /></Scene>
+          <TitleCard title={t('recap.running')} copy={t('recap.runningCopy')}>{toTrips}</TitleCard>
+        </>,
+      );
+    }
+    if (current) {
+      return page(
+        <>
+          <Scene><PhoneSettings glyph="path" switches={false} /></Scene>
+          <ContentState state="loading" title={t('recap.preparing')} copy={t('recap.preparingCopy')} />
+        </>,
+      );
+    }
+    return page(
+      <>
+        <Scene><PhoneSettings glyph="failed" switches={false} /></Scene>
+        <TitleCard title={t('recap.failed')} copy={t('recap.failedCopy')}>
+          <Button
+            title={t('common.retry')}
+            onPress={() => {
+              try {
+                finalizeTrip(trip.id);
+                setRetryFailed(false);
+              } catch {
+                setRetryFailed(true);
+              }
+            }}
+          />
+          {retryFailed ? <ContentState state="error" title={t('feedback.failed')} /> : null}
+          <Button title={t('recap.back')} variant="secondary" onPress={() => router.dismissTo('/trips')} />
+        </TitleCard>
+      </>,
+    );
+  }
 
-      <Animated.View onLayout={(e) => opening.onPathLayout(e.nativeEvent.layout.y)} style={[{ zIndex: 1, backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', overflow: 'hidden', paddingTop: spacing.xs }, opening.path]}>
-        <Scrubber moments={ms} seed={trip.id} at={at} onChange={setPicked} from={formatTime(trip.startedAt)} to={trip.endedAt === null ? t('trips.inProgress') : formatTime(end)} valueText={heading} />
-      </Animated.View>
+  const passenger = trip.role === 'passenger';
+  const counted = alerts.filter((m) => !wrong.has(m.id));
+  const say = tripSay(trip, [...counted, ...emergencies].sort((a, b) => a.t - b.t), gaps.length > 0);
+  const unscored = trip.score === null;
+  const short = unscored && (end - trip.startedAt) / 1000 < MIN_WATCHED_S;
+  const params = { trip: String(trip.id) };
+  const replay = (at?: number) => router.push({ pathname: '/trips/replay', params: at === undefined ? params : { ...params, at: String(at) } });
+  const review = (m: Moment) => router.push({ pathname: '/trips/alert', params: { ...params, event: String(m.id) } });
 
-      <Animated.View style={[{ flex: 1 }, opening.details]}>
-        <ScrollView ref={scroll} showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: spacing.xs, paddingBottom: insets.bottom + spacing.xl }}>
-          <Card style={{ gap: spacing.md }}>
-            <View accessibilityLiveRegion="polite" style={{ gap: spacing.xs, minHeight: 84 }}>
-              <Text variant="title" style={{ fontSize: 28, lineHeight: 32 }}>
-                {heading}
-              </Text>
-              {emergency ? null : <Text tone="secondary">{what[1]}</Text>}
-            </View>
-            {ms.length ? (
-              <View>
-                {ms.map((m) => {
-                  const on = hit?.id === m.id;
-                  return (
-                    <Pressable
-                      key={m.id}
-                      onPress={() => {
-                        setPicked(m.at);
-                        scroll.current?.scrollTo({ y: 0, animated: true });
-                      }}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      accessibilityLabel={`${t(m.title)}, ${formatTime(m.t)}`}
-                      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: touch.min + spacing.sm, marginHorizontal: -spacing.md, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: on || pressed ? colors.surfaceRaised : 'transparent' })}
-                    >
-                      <MomentGlyph moment={m} />
-                      <Text style={{ flex: 1 }}>{t(m.title)}</Text>
-                      <Text tone="secondary" style={{ fontVariant: ['tabular-nums'] }}>
-                        {formatTime(m.t)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : null}
+  if (short && !moments.length && !gaps.length) {
+    return page(
+      <>
+        <Scene><RoadScene /></Scene>
+        <TitleCard title={t('say.short')} copy={t('recap.shortCopy')}>
+          <Card style={{ padding: 0, gap: spacing.md }}>
+            <LinkRow label={t('recap.duration', { duration: duration(end - trip.startedAt) })} />
+            {toTrips}
           </Card>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
-            <Stat label={t('trip.score')} value={trip.score === null ? '—' : String(trip.score)} />
-            <Stat label={t('trip.duration')} value={formatDuration(end - trip.startedAt, units)} />
-            {s.longestClosureMs > 0 ? <Stat label={t('trip.longestClosure')} value={`${(s.longestClosureMs / 1000).toFixed(1)} ${t('live.s')}`} /> : null}
-            {s.phoneMs > 0 ? <Stat label={t('trip.phoneTime')} value={formatDuration(s.phoneMs, units)} /> : null}
-          </View>
-          {bpm.length >= 2 ? (
-            <Card style={{ gap: spacing.sm }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: spacing.md }}>
-                <Text variant="label">{t('trip.hrLabel')}</Text>
-                <Text tone="secondary" style={{ fontVariant: ['tabular-nums'] }}>
-                  {t('trip.bpmRange', { lo: Math.round(Math.min(...bpm)), hi: Math.round(Math.max(...bpm)) })}
-                </Text>
-              </View>
-              <Sparkline points={bpm} />
-            </Card>
-          ) : null}
-          <IncidentRows incidents={incidents} />
-          <Log trip={trip} events={events} />
-          <Section>
-            <Row
-              label={t('trip.delete')}
-              icon="delete"
-              destructive
-              onPress={() => {
-                db.deleteTrip(trip.id);
-                router.back();
-              }}
-            />
-          </Section>
-        </ScrollView>
+        </TitleCard>
+      </>,
+    );
+  }
+
+  const worst = [...counted].reverse().find((m) => m.pose === 'drowsy') ?? counted[counted.length - 1];
+  const tip = worst?.pose;
+  const quiet = !unscored && !moments.length && !gaps.length;
+  return page(
+    <>
+      <Animated.View style={opening}>
+        <Summary
+          title={unscored ? t(short ? 'say.short' : 'recap.unwatched') : t(say.key, { n: say.n ?? 0 })}
+          detail={passenger ? `${t('trips.passenger')} · ${tripDates(trip, end)}` : unscored && !short ? `${t('recap.unwatchedCopy')} ${tripDates(trip, end)}` : tripDates(trip, end)}
+          score={passenger ? null : trip.score}
+        >
+          <TripPath moments={moments} gaps={gaps} startedAt={trip.startedAt} end={end} seed={trip.id} />
+        </Summary>
       </Animated.View>
-    </View>
+      {quiet ? (
+        <>
+          <Scene><Car face="ok" height={140} /></Scene>
+          <TitleCard title={t('recap.noAlerts')} copy={t('recap.noAlertsCopy')}>{toTrips}</TitleCard>
+        </>
+      ) : (
+        <ListCard>
+          {passenger ? (
+            <LinkRow icon="person" label={t('recap.driving')} detail={t('recap.drivingSub')} onPress={() => setPassenger(trip.id, false)} />
+          ) : (
+            <LinkRow icon="trips" label={t('recap.why')} onPress={() => router.push({ pathname: '/trips/score', params })} />
+          )}
+          {gaps.map((g) => (
+            <LinkRow key={g.from} icon="info" label={t('recap.gapAt', { time: formatTime(g.from) })} onPress={() => replay((g.from - trip.startedAt) / Math.max(1, end - trip.startedAt))} />
+          ))}
+        </ListCard>
+      )}
+      {alerts.length ? (
+        <ListCard title={alertCount(alerts.length)}>
+          {alerts.map((m) => (
+            <EventRow key={m.id} moment={m} detail={wrong.has(m.id) ? t('recap.wrong') : undefined} onPress={() => review(m)} />
+          ))}
+        </ListCard>
+      ) : null}
+      {emergencies.length ? (
+        <ListCard title={t('recap.emergencies')}>
+          {emergencies.map((m) => (
+            <EventRow key={m.id} moment={m} detail={emergencyDetail(m)} onPress={() => replay(m.at)} />
+          ))}
+        </ListCard>
+      ) : null}
+      {tip && worst ? <Coach title={`recap.${tip}Tip`} copy={t(`recap.${tip}At`, { n: Math.max(1, Math.round((worst.t - trip.startedAt) / 60_000)) })} /> : null}
+      <Card style={{ gap: spacing.sm }}>
+        <Button title={t('recap.replay')} icon="play" variant="secondary" onPress={() => replay()} />
+        <Button title={t('trips.clips')} variant="secondary" onPress={() => router.push('/trips/clips')} />
+      </Card>
+    </>,
   );
 }
