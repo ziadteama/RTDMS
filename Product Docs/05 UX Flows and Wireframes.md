@@ -15,7 +15,7 @@ Decisions that made older docs stale (2026-12-21): no WhatsApp; SOS = SMS + clou
 
 ## 1. Existing journey docs
 
-Design foundations: [DESIGN.md](../app/docs/DESIGN.md) (tokens, dark default, severity colours; **extend** for Skia/Reanimated/Manrope per Build Plan, not stale for tokens), [UX.md](../app/docs/UX.md) (principles; "zero-cloud" and English-only statements need a cloud caveat).
+Design foundations: [DESIGN.md](../app/docs/DESIGN.md) (tokens, dark default, severity colours; the Headlights theme, [[ADR-022 Headlights is the app theme]]), [UX.md](../app/docs/UX.md) (principles; "zero-cloud" and English-only statements need a cloud caveat).
 
 | Journey | Doc | Reqs | Status after 2026-12-21 |
 |---|---|---|---|
@@ -48,6 +48,8 @@ flowchart LR
 All new screens: use DESIGN.md tokens; plain words, no raw EAR/PERCLOS/HR; every state below must exist; **driving lock**: above 10 km/h only state, severity and emergency actions are shown (unlock <7 km/h), so parked-only screens are unreachable while moving and show "Available when parked" if opened.
 
 ## 3. New screens/flows needing wireframes
+
+> **Status 2026-12-23:** a first full set exists on branch `app/wireframes` in `app/docs/wireframes/` (open `index.html`): 45 screens and 160 states, with every requirement listed in its `SCREENS.md`. The owner asked for a more branded, more professional and denser version; that redesign is in progress. **Not approved yet**, so M2 screens still wait. The specs below remain the source for elements and states.
 
 ### 3.1 Contact-role inbox (FR-CON-1..5)
 - **Purpose:** contact sees and acts on a driver's emergency; no unit or driver onboarding.

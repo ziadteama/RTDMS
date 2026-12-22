@@ -22,13 +22,13 @@ created: 2026-12-21
 ## 2. Product and UX
 - [[04 PRD - SRS]]: 64 functional requirements (FR-AREA-n), 15 non-functional requirements (NFR-n), 37 acceptance criteria (AC-), traceability.
 - [[05 UX Flows and Wireframes]]: an index of `app/docs/ux` flows, which docs are stale, and specs for new screens.
-- Brand: `Brand/` on branch `docs/brand` (voice, messaging, visual identity, logo). Logo C "Night Road" and tagline "Stay Sahi." are decided ([[ADR-016 Brand identity logo C Night Road]]).
+- Brand: `Brand/` (voice, messaging, logo). App theme: **Headlights** ([[ADR-022 Headlights is the app theme]]), which replaces the palette and type in the Visual Identity Brief. Logo C "Night Road" and tagline "Stay Sahi." are decided ([[ADR-016 Brand identity logo C Night Road]]).
 
 ## 3. Technical and architecture
 - [[06 HLD - Architecture]]: system context, containers, data flows, trust boundaries.
 - [[07 LLD - Data Model]]: phone, unit and cloud data, state machines, auth boundaries.
 - [[08 API and Integration Specs]]: pi-link and SOS API, plus known mismatches MM-1 to MM-9. Also `openapi/sos-service-v2.yaml`.
-- [[ADR Index]]: 21 decision records (ADR-001 to ADR-021) and the template.
+- [[ADR Index]]: 22 decision records (ADR-001 to ADR-022) and the template.
 
 ## 4. Quality, security and delivery
 - [[09 Test Plan and QA Strategy]]: test levels, TC ids, release gates. There is no CI yet.

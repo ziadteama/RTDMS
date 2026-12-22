@@ -5,7 +5,7 @@ tags:
   - dev
   - devices
 status: current
-updated: 2026-11-22
+updated: 2026-12-23
 ---
 
 # Dev Environment and Test Devices
@@ -21,7 +21,7 @@ gitignored `app/.env.local`.
 
 | Device | Details | Notes |
 |---|---|---|
-| **realme GT 6T** (RMX3853) | Android 16 (API 36), ColorOS, 1264×2780, Google Play services present, Tailscale installed | Primary test phone. SMS permission is blocked for a sideloaded APK until "Allow restricted settings" is chosen (Settings → Apps → Sahi → ⋮). Keep it charging: it ran at 31–36% |
+| **realme GT 6T** (RMX3853) | Android 16 (API 36), ColorOS, 1264×2780, Google Play services present, Tailscale installed | **The development phone** (owner, 2026-12-23), over USB with `adb`. Holds a dev build from 22 Nov; any native change needs a new one. SMS permission is blocked for a sideloaded APK until "Allow restricted settings" is chosen (Settings → Apps → Sahi → ⋮). Keep it charging: it ran at 31–36% |
 | HUAWEI FRL-L22 | Android 10 (API 29), EMUI 10.1, **no Google Play services** (HMS only) | Was tried first and replaced. Keep the Android 10 and no-GMS code paths working |
 | Raspberry Pi 5 | Debian 13 (trixie), `eth0` + Tailscale, `wlan0` down. Linger on (user services start at boot). Camera ribbon detached on purpose (22 Nov), so `rtdms-camera` is stopped | **Tailscale is the normal route:** `ssh khalifa@100.113.107.122` (key auth). Sudo password in `~/RTDMS-coord/secrets/pi.env`. See [[Raspberry Pi 5 Target]] and "Pi on a direct cable" below |
 
@@ -44,8 +44,8 @@ measured once). Use them for functional tests, **never for latency numbers**.
 - **Open a screen from adb:** `adb shell am start -a android.intent.action.VIEW -d "sahi://pair" edu.aast.rtdms.sahi` (also `sahi://diagnostics`). Read the screen without a picture: `adb shell uiautomator dump`, only while Sahi is in the foreground.
 - **Phone log:** the logcat buffer rotates within about a minute, so stream with a tag filter (`adb logcat -v time SahiFaceView:V CXCP:I ReactNativeJS:V '*:S'`).
 - **`/tmp` is a 3.9 GB tmpfs.** Do not keep APKs or worktrees there; use `/home`.
-- **Pi gates:** `docker compose -f pi/compose.yaml run --build --rm verify`.
-- **WhatsApp relay** runs as the user service `rtdms-relay` (see [[WhatsApp SOS Relay]]).
+- **Pi gates:** `docker compose -f pi/compose.yaml run --build --rm verify`, or a Python 3.12 venv where Docker is missing (see `AGENTS.md`).
+- **WhatsApp relay** (retired 2026-12-21) ran as the user service `rtdms-relay` (see [[WhatsApp SOS Relay]]).
 
 ### Pi on a direct cable (when it has no Wi-Fi)
 

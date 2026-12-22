@@ -36,5 +36,6 @@ sources: [Subsystems/Project Log 2026-11.md, Subsystems/Project Log 2026-12.md, 
 | ADR-019 | Push carries the alert only; details fetched after sign-in | accepted | 2026-12-21 | [[ADR-019 Alert-only push]] |
 | ADR-020 | Watch "I'm OK" cancel disabled until authenticated and incident-bound | accepted | 2026-12-21 | [[ADR-020 Watch cancel disabled until authenticated]] |
 | ADR-021 | Heart rate stored on the phone by default, with disclosure and delete | accepted | 2026-12-21 | [[ADR-021 Heart rate stored on the phone by default with disclosure]] |
+| ADR-022 | Headlights is the app theme; the Night Road logo stays (replaces the palette and type of ADR-016) | accepted | 2026-12-23 | [[ADR-022 Headlights is the app theme]] |
 
 Backfilled 2026-12-21 from the vault; dates marked "(assumption — confirm)" inside an ADR are inferred. Decision numbers (D1…D35) refer to [[Project Log 2026-11]].
