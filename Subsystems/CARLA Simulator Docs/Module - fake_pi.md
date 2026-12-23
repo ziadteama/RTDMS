@@ -71,10 +71,9 @@ and test the car's reactions without the hardware. The alert timings come from `
 | `eating` | 10 → eating; 30 → not (uncommitted) |
 | `late_drowsy` | 230 → drowsy (after a driving baseline) |
 
-> [!warning] Known fusion gap
-> Eyes shut, then the face lost **before** the 8 s trigger → no alarm at all (`fake_pi.py:60-61`,
-> test `sim/tests/test_fake_pi.py:51`). It is listed in [[Open Items and Next Steps]] as needing a
-> fusion decision.
+> [!note] Face lost before the trigger
+> Eyes shut for at least 1.5 s, then the face lost **before** the 8 s trigger: the count goes on and
+> the alarm comes on time (test `sim/tests/test_fake_pi.py:51`). Fixed in fusion on 23 Dec.
 
 ## Tests
 

@@ -21,7 +21,8 @@ def make_hybrid(monkeypatch, top: str, p: float = 0.9):
     h.ear = lambda crop: np.array([0.0])
     h.logic = hybrid.AlertLogic(alerts=("call",), use_talk=False, phone_p=hybrid.EAR_P)
     h.last, h.boxes = {}, None
-    monkeypatch.setattr(hybrid, "crops", lambda g, lm: ((None, None, None, None), None, 0.0))
+    crop = np.zeros((4, 4), np.uint8)
+    monkeypatch.setattr(hybrid, "crops", lambda g, lm: ((crop,) * 4, None, 0.0))
     return h
 
 
@@ -50,21 +51,30 @@ def test_call_still_reported(monkeypatch):
     assert out["action"] == "call" and out["ear"] == 0.0
 
 
+def test_an_empty_upper_crop_counts_as_no_face(monkeypatch):
+    h = make_hybrid(monkeypatch, "call")
+    empty = np.zeros((0, 4), np.uint8)
+    monkeypatch.setattr(hybrid, "crops", lambda g, lm: ((empty,) * 4, None, 0.0))
+    out = h.feed(0.0, np.zeros((4, 4), np.uint8), np.zeros((478, 2)))
+    assert out["face"] is False and out["call"] is False
+
+
 dms_face = pytest.importorskip("dms_face.blink")
 import drowsiness  # noqa: E402
 
 
-def res(eye, state):
+def res(eye, state, eye_valid=True):
     report = SimpleNamespace(state=SimpleNamespace(value=state), reasons=[], perclos=1.0,
                              perclos_valid=True, blink_rate=None, closure_ms=3000)
     return SimpleNamespace(eye_state=eye, report=report, openness_smooth=None, ear_filtered=None,
                            angles=None, gaze_h=None, gaze_v=None, gaze_dev=None,
-                           face_present=True, total_ms=0.0)
+                           face_present=True, eye_channel_valid=eye_valid, total_ms=0.0)
 
 
 class Pipe:
-    def __init__(self, *results):
+    def __init__(self, *results, closure_ms=0.0):
         self.results, self.closed = list(results), False
+        self.blink = SimpleNamespace(ongoing_closure_ms=lambda now: closure_ms)
         self.adapter = SimpleNamespace(adapted_ear_open=0.3)
 
     def process(self, frame, t):
@@ -99,3 +109,14 @@ def test_grace_ends_after_the_deadline_even_with_eyes_shut():
     assert d.feed(5.0, None)["state"] == "starting"
     assert d.reopen_deadline is None
     assert d.feed(5.1, None)["state"] == "drowsy"  # still shut 5 s later: judged normally
+
+
+def test_closure_is_null_when_the_eyes_cannot_be_judged():
+    """0 means "eyes open" to fusion, so a nodding head must not report 0."""
+    Eye = dms_face.EyeState
+    pipe = Pipe(res(Eye.CLOSED, "drowsy"), res(Eye.UNKNOWN, "alert", eye_valid=False),
+                res(Eye.OPEN, "alert"), closure_ms=2400.4)
+    d = just_calibrated(pipe, None, deadline=None)
+    assert d.feed(1.0, None)["closure_ms"] == 2400  # live value, not the cached report's 3000
+    assert d.feed(1.1, None)["closure_ms"] is None
+    assert d.feed(1.2, None)["closure_ms"] == 2400

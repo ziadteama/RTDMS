@@ -56,8 +56,8 @@ SCENARIOS: dict[str, list[tuple[float, dict[str, Any]]]] = {
     "none": [],
     "unresponsive": [(10.0, {"eyes_closed": True})],
     "unresponsive_watch": [(0.0, {"worn": True}), (10.0, {"eyes_closed": True})],
-    # Slumps out of view after WAITING began. Before the 8 s trigger a lost face raises nothing:
-    # a known fusion gap, see the plan note's findings.
+    # Slumps out of view after WAITING began. A face lost before the 8 s trigger (eyes shut for at
+    # least 1.5 s) keeps counting too: tests/test_fake_pi.py.
     "slump": [(10.0, {"eyes_closed": True}), (20.0, {"face": False})],
     "recover": [(10.0, {"eyes_closed": True}), (22.0, {"eyes_closed": False})],
     "drowsy": [(10.0, {"drowsy": True}), (40.0, {"drowsy": False})],
@@ -128,7 +128,12 @@ class FakePi:
             ack = self.ack_at is not None and now - self.ack_at <= ACK_VALID_S
             status = self.monitor.update(
                 now,
-                EmergencyInputs(closure_ms=closure_ms if d.face else None, ack=ack, worn=d.worn),
+                EmergencyInputs(
+                    closure_ms=closure_ms if d.face else None,
+                    eyes_lost=not d.face,
+                    ack=ack,
+                    worn=d.worn,
+                ),
             )
             kwargs: dict[str, Any] = {}
             if FUSION_HAS_VEHICLE and self.vehicle and now - self.vehicle[0] <= VEHICLE_STALE_S:
