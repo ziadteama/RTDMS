@@ -9,11 +9,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-// SAH-7, FR-SOS-1/2/4/5. One process-wide engine. No cached mutable state
-// survives a failed write. Store.read returns an independent snapshot.
+// SAH-7, FR-SOS-1/2/4/5. Store.read returns an independent snapshot.
 data class Moment(val wall: Long, val elapsed: Long, val boot: Int) : Serializable {
   fun after(ms: Long) = Moment(wall + ms, elapsed + ms, boot)
-  fun until(target: Moment) = if (boot == target.boot) target.elapsed - elapsed else target.wall - wall
+  fun until(target: Moment) = if (boot >= 0 && boot == target.boot) target.elapsed - elapsed else target.wall - wall
   companion object { private const val serialVersionUID = 1L }
 }
 
@@ -36,7 +35,8 @@ data class Recipient(
   // FR-SOS-6: the "I'm OK" text has its own evidence.
   var clear: SmsState? = null, var clearAttempt: Int = 0, var clearRequeues: Int = 0,
   var clearParts: Int = 0, var clearBase: Int = 0,
-  var clearSent: MutableSet<Int>? = null, var clearNext: Moment? = null
+  var clearSent: MutableSet<Int>? = null, var clearNext: Moment? = null,
+  var deliveryUntil: Moment? = null
 ) : Serializable {
   companion object { private const val serialVersionUID = 1L }
 }
@@ -48,7 +48,7 @@ data class Emergency(
   var body: String? = null, var end: Moment? = null, var approved: Moment? = null,
   var mirrored: Boolean = false, var requestCounter: Int = 0, var archivedSent: Int = 0, var archivedUnknown: Boolean = false,
   var driver: String? = null, var cleared: Moment? = null, var clearBody: String? = null,
-  var superseded: Boolean = false
+  var superseded: Boolean = false, var contactsUnavailable: Boolean = false
 ) : Serializable {
   val active get() = end == null
   // When the text leaves: at zero, or a little later while there is no location at all.
@@ -166,27 +166,55 @@ fun allClearBody(name: String?, now: Long, trigger: Long, fix: Fix?): String {
 }
 
 private const val WINDOW = 1800000L
+private const val RETAIN = 86400000L
 private fun signalWait(attempt: Int) = if (attempt > 3) 120000L else 30000L
 
 class SosEngine(private val clock: () -> Moment, private val store: SosStore, private val sender: SmsSender) {
   private var first = true
 
-  @Synchronized fun start(uuid: String, id: Long, kind: String, seconds: Int, contacts: List<Recipient>, fix: Fix?, arm: (Long) -> Unit = {}, driver: String? = null): Emergency {
-    val rows = store.read()
-    rows.find { it.active || it.uuid == uuid }?.let { return it }
+  private var pending: Emergency? = null
+
+  @Synchronized fun start(uuid: String, id: Long, kind: String, seconds: Int, contacts: List<Recipient>, fix: Fix?,
+    arm: (Long) -> Unit = {}, driver: String? = null, contactsUnavailable: Boolean = false): Emergency {
     val now = clock()
     val duration = if (kind == "manual") 10 else if (seconds in listOf(30,45,60)) seconds else 30
-    val row = Emergency(uuid, id, kind, now, now.after(duration * 1000L), contacts.distinctBy { it.phone }, betterFix(null, fix, now.wall))
-    row.driver = driver
-    // An "I'm OK" that has not left yet must not follow a new SOS.
+    if (pending == null) {
+      pending = Emergency(uuid, id, kind, now, now.after(duration * 1000L), contacts.distinctBy { it.phone },
+        betterFix(null, fix, now.wall), driver = driver, contactsUnavailable = contactsUnavailable)
+    }
+    return checkNotNull(commitPending(arm))
+  }
+
+  private fun commitPending(arm: (Long) -> Unit): Emergency? {
+    val row = pending ?: return null
+    val rows = store.read()
+    val existing = rows.find { it.active || it.uuid == row.uuid }
+    if (existing != null) {
+      pending = null
+      return existing
+    }
     rows.forEach { it.superseded = true }
     row.requestCounter = rows.lastOrNull()?.requestCounter ?: 0
     rows.add(row)
-    // An early wake before commit is harmless. A kill immediately after commit
-    // must already have a wake scheduled, even before a service can start.
+    // Commit only after a wake is armed, including a retry of a failed initial write.
     arm(checkNotNull(delay(rows)))
     store.write(rows)
+    pending = null
     return row
+  }
+
+  @Synchronized fun clear(): Boolean {
+    val now = clock()
+    if (pending != null || store.read().any { row ->
+      row.active || clearPending(row) || row.contacts.any { r ->
+        val smsPending = row.stage != Stage.CANCELLED &&
+          (r.state == SmsState.QUEUED || r.state == SmsState.SUBMITTING || r.next != null ||
+            (r.state == SmsState.SENT && r.deliveryUntil?.let { now.until(it) > 0 } == true))
+        smsPending || r.clear == SmsState.SUBMITTING || !row.superseded && r.clearNext != null
+      }
+    }) return false
+    store.write(emptyList())
+    return true
   }
 
   @Synchronized fun mirrored(uuid: String) {
@@ -196,21 +224,26 @@ class SosEngine(private val clock: () -> Moment, private val store: SosStore, pr
     store.write(rows)
   }
 
-  @Synchronized fun command(uuid: String, cancel: Boolean) {
+  @Synchronized fun command(uuid: String, cancel: Boolean, arm: (Long) -> Unit = {}): Emergency? {
     val rows = store.read()
-    val row = rows.find { it.uuid == uuid && (it.stage == Stage.COUNTDOWN || it.decision) } ?: return
+    val row = rows.find { it.uuid == uuid && (it.stage == Stage.COUNTDOWN || it.decision) } ?: return null
     row.decision = false
     if (cancel) {
       if (row.contacts.any { it.attempt > 0 }) {
         row.stage = Stage.DISPATCHED
-        row.contacts.filter { it.state == SmsState.QUEUED }.forEach { it.state = SmsState.FAILED }
+        row.contacts.forEach {
+          if (it.state == SmsState.QUEUED) it.state = SmsState.FAILED
+          it.next = null
+        }
       } else row.stage = Stage.CANCELLED
       row.end = clock()
     } else {
       row.approved = clock()
       if (row.fix != null || row.stage != Stage.COUNTDOWN) begin(row)
+      arm(if (row.stage == Stage.DISPATCHING) 0 else clock().until(row.sendAt))
     }
     store.write(rows)
+    return row
   }
 
   // True when the SOS was only waiting for this location.
@@ -301,6 +334,7 @@ class SosEngine(private val clock: () -> Moment, private val store: SosStore, pr
         } else if (r.state != SmsState.SENT) {
           r.state = SmsState.SENT
           r.next = if (attempt - r.requeues == 1) clock().after(60000) else null
+          r.deliveryUntil = clock().after(90000)
         }
       }
     }
@@ -396,20 +430,26 @@ class SosEngine(private val clock: () -> Moment, private val store: SosStore, pr
     reached(it) && (it.clear == null || it.clear == SmsState.QUEUED && it.clearNext == null)
   }
 
-  @Synchronized fun recover() {
+  @Synchronized fun recover(arm: (Long) -> Unit = {}, lastFix: () -> Fix? = { null }) {
+    commitPending(arm)
     val rows = store.read()
     val now = clock()
     var dirty = false
     for (row in rows) {
-      val end = row.end
-      if (end != null && now.until(end.after(86400000)) <= 0) {
-        if (row.body != null || row.contacts.isNotEmpty() || row.fix != null) {
+      if (now.until(row.trigger.after(RETAIN)) <= 0) {
+        if (hasPrivateData(row) || row.active) {
           row.archivedSent = row.contacts.count { it.confirmed }
           row.archivedUnknown = row.contacts.any { it.state == SmsState.UNKNOWN || it.state == SmsState.SUBMITTING }
           row.contacts = emptyList()
           row.body = null
           row.clearBody = null
           row.fix = null
+          row.driver = null
+          if (row.active) {
+            row.decision = false
+            row.stage = Stage.DISPATCHED
+            row.end = now
+          }
           dirty = true
         }
         continue
@@ -426,6 +466,10 @@ class SosEngine(private val clock: () -> Moment, private val store: SosStore, pr
         continue
       }
       if (row.stage == Stage.COUNTDOWN) {
+        if (row.fix == null) {
+          row.fix = betterFix(null, lastFix(), clock().wall)
+          dirty = dirty || row.fix != null
+        }
         if (now.until(row.sendAt) > 0) continue
         begin(row)
         store.write(rows)
@@ -485,19 +529,19 @@ class SosEngine(private val clock: () -> Moment, private val store: SosStore, pr
     first = false
   }
 
+  private fun hasPrivateData(row: Emergency) = row.contacts.isNotEmpty() || row.fix != null ||
+    row.body != null || row.clearBody != null || row.driver != null
+
   fun delay(rows: List<Emergency>): Long? {
     val now = clock()
     return rows.flatMap { row ->
-      val end = row.end
-      when {
-        row.decision -> emptyList()
-        // Nothing left to send, only the 24 h clean-up.
-        row.stage == Stage.CANCELLED -> listOfNotNull(end?.takeIf { row.fix != null || row.contacts.isNotEmpty() }?.let { now.until(it.after(86400000)) })
-        end == null -> listOf(if (row.stage == Stage.COUNTDOWN) now.until(row.sendAt) else 0L)
+      val cleanup = listOfNotNull(row.trigger.takeIf { hasPrivateData(row) || row.active }?.let { now.until(it.after(RETAIN)) })
+      cleanup + when {
+        row.decision || row.stage == Stage.CANCELLED -> emptyList()
+        row.active -> listOf(if (row.stage == Stage.COUNTDOWN) now.until(row.sendAt) else 0L)
         else -> row.contacts.mapNotNull { it.next?.let(now::until) } +
           row.contacts.mapNotNull { it.clearNext?.let(now::until) } +
-          listOfNotNull(if (clearPending(row) || row.contacts.any { it.state == SmsState.QUEUED && it.next == null }) 0L else null) +
-          listOfNotNull(if (row.body != null || row.fix != null || row.contacts.isNotEmpty()) now.until(end.after(86400000)) else null)
+          listOfNotNull(if (clearPending(row) || row.contacts.any { it.state == SmsState.QUEUED && it.next == null }) 0L else null)
       }
     }.minOrNull()
   }

@@ -50,6 +50,7 @@ export function finalizeTrip(id: number, endedAt?: number, summary?: TripSummary
 function dropIfEmpty(id: number): void {
   const trip = db.getTrip(id);
   if (!trip?.endedAt || trip.score !== null || trip.endedAt - trip.startedAt >= MIN_TRIP_MS || db.incidents(id).length) return;
+  if (db.monitoring(id).some((m) => m.gapUntil !== null)) return;
   if (db.events(id).every((e) => e.kind === 'state' || e.kind === 'connected' || e.kind === 'disconnected')) deleteTrip(id);
 }
 

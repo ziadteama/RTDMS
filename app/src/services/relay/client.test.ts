@@ -88,3 +88,21 @@ it('does nothing without a configured service', async () => {
   expect(client.configured()).toBe(false);
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it('checks the all-clear guard after install registration before posting a new SOS', async () => {
+  let finish!: (response: Response) => void;
+  const registration = new Promise<Response>((resolve) => { finish = resolve; });
+  const fetch = jest.fn((_input: Parameters<typeof globalThis.fetch>[0]) => registration);
+  const client = createSosClient(createCloudSession({
+    fetch, baseUrl: () => URL, store: { read: () => null, write: jest.fn() },
+  }));
+  let cleared = false;
+  const request = client.create({ client_id: 'abc', kind: 'crash', t_event: 1, location: null, channels: ['push'] },
+    () => !cleared);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0]?.[0]).toBe(`${URL}/v2/installs`);
+  cleared = true;
+  finish({ status: 201, json: async () => ({ install_id: 'test', secret: 'test' }) } as Response);
+  await expect(request).resolves.toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

@@ -23,6 +23,8 @@ export type HealthInputs = {
   batteryRestricted: boolean;
   permissionsMissing: boolean;
   contacts: number;
+  contactsUnavailable?: boolean;
+  exactAlarmsDenied?: boolean;
 };
 
 /** The unit itself being away is not listed here: that has its own view. */
@@ -49,6 +51,8 @@ export function healthProblems(i: HealthInputs): Problem[] {
   if (!i.crashEnabled) add('drive.crashOff', 'drive.crashDisabled', 'emergency');
   else if (!i.gpsFresh) add('drive.noGps', 'health.noGpsSub', 'recheck');
   else if (!i.motionOk) add('drive.crashOff', 'drive.crashNoMotion', 'recheck');
-  if (i.contacts === 0) add('health.contacts', 'health.contactsSub', 'contacts');
+  if (i.exactAlarmsDenied) add('health.exactAlarms', 'health.exactAlarmsSub', 'recheck');
+  if (i.contactsUnavailable) add('health.contactsUnavailable', 'health.contactsUnavailableSub', 'recheck');
+  else if (i.contacts === 0) add('health.contacts', 'health.contactsSub', 'contacts');
   return out;
 }

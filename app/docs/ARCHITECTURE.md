@@ -54,8 +54,8 @@ opens a 60 s window, the phone takes the 16-character setup code (QR or typed), 
 password from it, creates the owner secret, stores both in SecureStore and then claims. The running
 Bluetooth link is stopped meanwhile (`holdBleLink`). Every later session and HTTP request uses the
 owner secret; release builds never connect without it. The link authenticates again after 3 s of
-silence, a refused write or an empty read. `forgetUnit` (owner) and `clearPairing` (after a button
-reset) remove the pairing; phones paired before 1.8 pair again once.
+silence, a refused write or an empty read. `forgetUnit` removes the phone’s credentials after a
+fresh command result and a read of `unowned`. `clearPairing` removes them after a button reset; phones paired before 1.8 pair again once.
 
 The test message is one real text per tap (`sahi-native` `sendTestSms`), stored as delivered, sent,
 failed or unknown from Android's callbacks. Demo mode sends nothing.
@@ -137,19 +137,31 @@ refractory). Tests: `crash/detector.test.ts` (unit, synthetic replay, real-recor
 ## Trips data and clips (`services/trips*`, `services/clips*`)
 
 - `trips.ts` records trips, gaps (`monitoring` table) and score deductions; `disputeAlert` and
-  `setPassenger` apply the driver's feedback.
+  `setPassenger` apply the driver's feedback. An otherwise empty trip under 60 s is dropped only
+  if it also has no recorded monitoring gap (FR-SET-7).
 - `trips-data.ts`: retention (on trip start/end and when the Trips tab opens), `deleteTrip`,
   `deleteAllTrips`, `exportData` (trips and settings; no clips, heart rate, places or credentials).
   Nothing linked to a running SOS is removed.
 - `clips.ts`: library sync and resumable download (pi-link 1.8: `Range` + `If-Range`, bearer owner
   secret). Port 8081 first, then the configured address. A clip is `<id>.part` until complete.
+  A complete MP4 of the recorded size restores a downloading row after a restart (FR-CLP-3).
   Downloads and playback stop above 10 km/h.
   `clip_state` decides what is shown (`pending` is polled every 3 s while on screen; `unavailable`
   is never downloaded). The player puts 0 s ten seconds before the end of the clip.
 
 ## Settings, contacts and the contact role (`screens/settings/`, `screens/contact/`)
 
-Settings pages are parked-only. `services/contact.ts` owns emergency contacts: names and numbers in SecureStore, role, state and on/off in the database; only **active** contacts are texted (`emergency.ts`) or mirrored to the cloud, and the service texts each new number its invitation code. `services/privacy.ts` deletes everything: refused during an SOS, the unit is asked to forget the phone, phone data goes, and cloud installs that cannot be reached stay pending in `sahi.cloud_delete` and are retried at start. The unit update flow exists only in demo mode; a real unit shows its version.
+Settings pages are parked-only. `services/contact.ts` stores names, numbers and active flags together in
+SecureStore (FR-SOS-8). Older contacts use their SQLite flag until it can be copied. An unreadable legacy
+flag counts as on. SQLite keeps roles, enrolment and test results. An unreadable contact list is retried
+at SOS start and shown as unavailable in Detection health, on the countdown and on the result if it
+still cannot be read. Only active contacts are used for SOS or mirrored to the cloud.
+
+Delete Everything (FR-SET-3) first asks native to check and clear the journal in one operation.
+An SOS, outstanding SMS callbacks, scheduled sends or retries, and pending all-clears can block it.
+Forget unit is a separate action in unit settings. Delete Everything removes phone data and queues
+cloud registrations that cannot be reached in `sahi.cloud_delete` for the next start. The unit update
+flow exists only in demo mode. A real unit shows its version.
 
 The contact role uses its own cloud install (`services/contact-role.ts`, `relay/contact-role.ts`), so opting out never touches the driver's one. Requests are held in memory only (no offline list after a restart), coordinates are dropped after 24 h, and an acknowledgement shows only after the service returns 201. `services/push.ts` loads `expo-notifications` lazily; without Firebase configuration no token is stored and the screens say the phone gets SMS only.
 
@@ -164,11 +176,43 @@ Pure-core queue with injected sender and clock:
 
 ## Emergency SOS and dispatch (SAH-7, FR-SOS-1/2/4/5/7)
 
-`emergency.ts` supplies one UUID, local id, contacts and latest timestamped fix to `SosEngine` before SQLite, navigation or unit delivery. Android atomically replaces a synced file outside backup. The service runs for the 10 s manual or configured 30/45/60 s crash or unresponsive countdown. The screen renders remaining elapsed time, handles phone cancellation and Send now, and retains the crash alarm and voice check (ADR-020). An optional cancellable first-contact call requires a live JS session. It is off by default and is never replayed after process death.
+`emergency.ts` allocates a UUID and a local ID without querying incident history. It commits the
+countdown in `SosEngine` before navigation, history and clip delivery. SQLite failures retry
+independently. A continuing Pi emergency retries a failed trigger at most once every five seconds
+until native confirms an active SOS covers it. The native service handles the 10 s manual or
+configured 30/45/60 s crash or unresponsive countdown. The first touch on “I’m OK” can cancel as soon
+as the countdown appears. Closing a cancelled or finished SOS goes through the always-available
+index while guarded routes return. An optional cancellable first-contact call needs a live JS session.
+It is off by default and is never replayed after process death.
 
-`SosAndroid.kt` uses a bounded wake lock and Android [shortService](https://developer.android.com/develop/background-work/services/fgs/service-types) with no background location entitlement. With no location at all at zero, sending waits up to 5 s (`FIX_WAIT`) for a first fix, then goes out with "Location unknown"; Sahi asks for a network location when it opens and when a drive starts. The incident is seeded with the best last known fix of all enabled providers (also on recovery when it has none), then GPS and network updates run until the deadline. `betterFix` keeps the newer one, or the more accurate of two within 30 s, and rejects future timestamps. Dispatch never waits for a fix, labels fixes older than two minutes and freezes one link-free GSM-7 body of at most 160 characters. Without `ACCESS_BACKGROUND_LOCATION` a process restarted in the background may get no fix; `locationOff()` reports the device Location switch. Boot recovery after unlock runs in the receiver and schedules alarms or dispatches due work without starting a foreground service from boot.
+`SosAndroid.kt` uses a bounded wake lock and Android short service. One serial worker owns the SOS
+journal, alarm scheduling and SMS. The main looper posts work and handles foreground-service lifecycle and JS change notifications. Synchronous JS calls may wait for the worker, which never waits for main.
 
-An [idle-capable alarm](https://developer.android.com/develop/background-work/services/alarms/schedule) backs up the service. A separate inexact alarm remains armed even with exact access. Service denial and inexact scheduling warn the driver. Doze quotas, OEM restrictions and blocked notifications can delay or hide recovery. Force-stop requires launch. Original elapsed deadlines survive wall-clock changes within a boot. Reboot uses the original wall deadline. Beyond 30 minutes the driver must decide. Cleanup is due 24 h after cancellation or dispatch and runs on the next permitted wake if delayed. Delete all data clears the journal immediately.
+`LOCKED_BOOT_COMPLETED` can recover a committed SOS before first unlock. The direct-boot-aware
+receiver works from a private, device-protected journal outside backup. It can use the stored fix and
+dispatch due SMS without JS, SecureStore, credential-encrypted storage, or a foreground service start
+from the boot broadcast. The first unlocked access migrates the prior journal by syncing a copy,
+atomically renaming it in device-protected storage, then removing the old file. A pre-upgrade entry
+available only in credential-encrypted storage can be recovered once the phone is unlocked.
+
+The journal stores incident IDs and timing, names and phone numbers needed for SMS, the saved fix,
+prepared SMS and all-clear text, and per-contact submission and delivery state. It erases names,
+phone numbers, fixes and message text 24 h after the trigger, on the next permitted wake if delayed.
+Incident timing and summary evidence remain for history reconciliation.
+
+With no location at zero, sending waits up to 5 s (`FIX_WAIT`) for a fix, then sends with “Location
+unknown”. When unlocked, the engine can seed from the enabled providers' last known fixes before
+waiting for updates. Within 30 s the more accurate fix wins. Future fixes are rejected. A fix older
+than two minutes is labelled stale, and the link-free GSM-7 body is at most 160 characters.
+`locationOff()` reports the device Location switch.
+
+Short wakes use `setAlarmClock` when exact alarms are allowed. An independent inexact alarm remains
+armed. Detection health reports denied exact access. Doze, OEM restrictions and force-stop can delay
+or prevent a wake. With a known boot count, elapsed deadlines survive wall-clock changes within a boot. A reboot or an unavailable boot count uses the original wall deadline. Beyond 30 minutes the driver must decide. Recovery arms a retry before reading
+the journal, backing off from 10 s to at most two minutes after repeated storage failures. A failed
+initial write retains its trigger in the live native process. SMS submission still requires a
+committed row. Send now arms an earlier wake before committing approval, with the original recovery
+alarms still armed until the update is durable.
 
 Explicit private result receivers correlate UUID, recipient, attempt and part. Recovery of SUBMITTING yields UNKNOWN. All sent results must succeed, then all delivery reports must confirm receipt. Missing or unsupported PDUs give no delivery evidence. One retry follows explicit failure after 30 s or missing delivery after SENT after 60 s. A carrier may still deliver both attempts. The app mirrors evidence on change and resume. Demo uses an isolated JS timer. Non-Android composer results remain unknown. Device tests remain open.
 
@@ -176,7 +220,7 @@ With no radio service a text that never left is queued and retried after 30 s, t
 
 ### Cloud second path (`services/sos-cloud.ts`, `services/relay/`)
 
-Set up only when the build has a service URL (`EXPO_PUBLIC_SOS_URL` or `expo.extra.sosUrl`); otherwise the screens say so and phone SMS works alone. The install registers once and keeps its secret in SecureStore (`relay/session.ts`, also the authenticated fetch for the contact role). One `POST /v2/emergencies` per incident (`client_id` = incident id): app alerts alone once every phone text is confirmed, SMS and app alerts as soon as one definitely failed or 60 s after dispatch. Then status and acknowledgements are polled for 30 min; an all clear calls `/retract`. Jobs persist across restart but **run only while the app process is alive**. Limits of v2: one channel choice for all contacts, so a contact whose phone text worked can also get the cloud SMS.
+Set up only when the build has a service URL (`EXPO_PUBLIC_SOS_URL` or `expo.extra.sosUrl`); otherwise the screens say so and phone SMS works alone. The install registers once and keeps its secret in SecureStore (`relay/session.ts`, also the authenticated fetch for the contact role). One `POST /v2/emergencies` per incident (`client_id` = incident id): app alerts alone once every phone text is confirmed, SMS and app alerts as soon as one definitely failed or 60 s after dispatch. Then status and acknowledgements are polled for 30 min. An all-clear skips waiting creates and calls `/retract` for requests that may have reached the relay. The job rechecks the journal before starting a create, including after install registration. Jobs persist across restart but **run only while the app process is alive**. V2 applies one channel choice to every contact. Phone-confirmed DELIVERED contacts cannot be excluded from cloud SMS until the API supports per-contact eligibility.
 
 ## Foreground service and background sensing
 
@@ -218,6 +262,7 @@ web the module is `null` and callers fall back (open the SMS composer / dialer, 
 | SMS / phone permission denied | Android reports failure for the blocked operation |
 | Notifications denied | voice + haptics still work while the app is open |
 | No emergency contacts | Countdown completes and reports nobody messaged. No call |
+| Emergency contacts unreadable | Sahi retries at SOS start. If the read still fails, the countdown and result say that SOS contacts are unavailable and offer the manual call path. |
 | Crash while the app is in the background | `sos` notification with a full-screen intent opens the countdown |
 | App killed mid-trip | the open trip is closed at its last recorded moment on next start |
 | Monitoring paused | poller, trips, alerts and crash detection all stop; the unit keeps buzzing |

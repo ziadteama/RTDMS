@@ -11,42 +11,11 @@ import android.net.Uri
 import android.os.*
 import android.provider.Settings
 import android.system.Os
+import android.system.OsConstants
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.*
-import java.util.concurrent.Executors
-
-// SAH-7. Keep the entire journal outside Auto Backup and device transfer.
-private class Journal(dir: File, val lost: () -> Unit) : SosStore {
-  private val file = File(dir, "sos-v1")
-  private val tmp = File(dir, "sos-v1.tmp")
-  override fun read(): MutableList<Emergency> {
-    tmp.delete()
-    if (!file.exists()) return mutableListOf()
-    return try {
-      @Suppress("UNCHECKED_CAST")
-      ObjectInputStream(file.inputStream()).use { it.readObject() as MutableList<Emergency> }
-    } catch (e: Exception) {
-      // A damaged journal must not block every later SOS. Other I/O errors may
-      // be temporary, so they keep the file and still surface to the caller.
-      if (e !is ObjectStreamException && e !is EOFException && e !is ClassNotFoundException && e !is ClassCastException) throw e
-      file.delete()
-      lost()
-      mutableListOf()
-    }
-  }
-  override fun write(rows: List<Emergency>) {
-    FileOutputStream(tmp).use { stream ->
-      val out = ObjectOutputStream(stream)
-      out.writeObject(ArrayList(rows))
-      out.flush()
-      stream.fd.sync()
-    }
-    Os.rename(tmp.path, file.path)
-  }
-}
 
 // TC-SOS-RESUME. Debug builds expose only random correlation and scheduling metadata.
 private fun Context.traceSos(row: Emergency, event: String) {
@@ -106,64 +75,95 @@ internal class SosRuntime private constructor(val app: Context) {
     private var instance: SosRuntime? = null
     @Synchronized fun get(context: Context) = instance ?: SosRuntime(context.applicationContext).also { instance = it }
   }
-  private val boot = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1)
-  private fun now() = Moment(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot)
-  private val store = Journal(app.noBackupFilesDir) {
-    // Its own id: the running cycle clears 702 when nothing is active.
-    notifyProblem("An earlier SOS record was damaged. Check with your contacts.", 705)
+  private val worker = SosWorker { Looper.myLooper() == Looper.getMainLooper() }
+  fun <T> onWorker(block: () -> T): T = worker.call(block)
+
+  private val boot by lazy {
+    runCatching { Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
   }
-  private val engine = SosEngine(::now, store, PhoneSms(app))
+  private fun unlocked() = app.getSystemService(UserManager::class.java)?.isUserUnlocked == true
+  private fun now() = Moment(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot)
+  private val store by lazy {
+    Journal({ app.createDeviceProtectedStorageContext().noBackupFilesDir }, { if (unlocked()) app.noBackupFilesDir else null },
+      syncDirectory = { dir ->
+        val fd = Os.open(dir.path, OsConstants.O_RDONLY, 0)
+        try { Os.fsync(fd) } finally { Os.close(fd) }
+      }) {
+      notifyProblem("An earlier SOS record was damaged. Check with your contacts.", 705)
+    }
+  }
+  private val engine by lazy { SosEngine(::now, store, PhoneSms(app)) }
   private val alarm = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
   private val wake = PendingIntent.getBroadcast(app, 701, Intent(app, SosWake::class.java), PendingIntent.FLAG_IMMUTABLE)
   // Exact access can be revoked mid-countdown, killing the process and
   // deleting exact alarms. Keep an independent inexact wake in either case.
   private val fallback = PendingIntent.getBroadcast(app, 704, Intent(app, SosWake::class.java), PendingIntent.FLAG_IMMUTABLE)
+  private fun alarmIntent(id: Int) =
+    PendingIntent.getBroadcast(app, id, Intent(app, SosWake::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+  private val retryWake = alarmIntent(706)
+  private val approvalWake = alarmIntent(707)
+  private val approvalFallback = alarmIntent(708)
   private val handler = Handler(Looper.getMainLooper())
-  private val tick = Runnable { safeRun() }
+  private val tick = Runnable { queueCycle() }
+  private val retryTick = Runnable { queueCycle() }
+  private var retryDelay = 10000L
   private var limited = false
   private var inexact = false
   private var requested: String? = null
   private var listener: LocationListener? = null
-  private val stopListening = Runnable { stopFix() }
+  private val stopListening = Runnable { worker.post { stopFix() } }
   private val locations get() = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
   @Volatile var changed: (() -> Unit)? = null
-  @Volatile var service: SosService? = null
+  @Volatile private var service: SosService? = null
+  @Volatile private var serviceWanted = false
+  private var serviceStarting = false // Main only.
 
-  @Synchronized fun start(input: String): String {
+  fun start(input: String): String {
     val o = JSONObject(input)
     val given = o.optJSONObject("fix")?.let(::fix)
     // A location lookup can only add a fix, never stop the countdown from being stored.
     val best = runCatching { betterFix(given, lastKnown(), System.currentTimeMillis()) }.getOrDefault(given)
-    val row = engine.start(o.getString("uuid"), o.getLong("id"), o.getString("kind"), o.optInt("seconds"),
-      o.getJSONArray("contacts").objects().map { Recipient(it.getString("id"), it.getString("name"), it.getString("phone")) },
-      best, ::schedule, o.optString("driver").takeIf { it.isNotEmpty() })
+    armRecovery()
+    val row = try {
+      engine.start(o.getString("uuid"), o.getLong("id"), o.getString("kind"), o.optInt("seconds"),
+        o.getJSONArray("contacts").objects().map { Recipient(it.getString("id"), it.getString("name"), it.getString("phone")) },
+        best, ::schedule, o.optString("driver").takeIf { it.isNotEmpty() }, o.optBoolean("contactsUnavailable"))
+    } catch (e: Exception) {
+      recoveryFailed()
+      throw e
+    }
     app.traceSos(row, "stored")
-    return runCycle()
+    return safeRun() ?: encode(listOf(row))
   }
 
-  @Synchronized fun command(uuid: String, cancel: Boolean): String {
-    engine.command(uuid, cancel)
-    return runCycle()
+  fun command(uuid: String, cancel: Boolean): String {
+    val row = engine.command(uuid, cancel) { delay ->
+      // The old exact and inexact alarms stay armed until the new state is durable.
+      armWake(delay, approvalWake, approvalFallback)
+    }
+    return safeRun() ?: encode(listOfNotNull(row))
   }
 
-  @Synchronized fun allClear(uuid: String): String {
+  fun allClear(uuid: String): String {
     engine.allClear(uuid, ::schedule)
     return runCycle()
   }
 
-  @Synchronized fun retry(uuid: String, contact: String): String {
+  fun retry(uuid: String, contact: String): String {
     engine.retry(uuid, contact, ::schedule)
     return runCycle()
   }
 
-  @Synchronized fun mirrored(uuid: String) = engine.mirrored(uuid)
+  fun mirrored(uuid: String) = engine.mirrored(uuid)
 
-  @Synchronized fun clear() {
-    store.write(emptyList())
-    runCycle()
+  fun clear(): Boolean {
+    if (!engine.clear()) return false
+    safeRun()
+    return true
   }
 
-  @Synchronized fun result(intent: Intent, code: Int) {
+  fun result(intent: Intent, code: Int) {
     val key = intent.action?.split('.') ?: return
     if (key.size != 6) return
     val noSignal = code == SmsManager.RESULT_ERROR_NO_SERVICE || code == SmsManager.RESULT_ERROR_RADIO_OFF
@@ -190,65 +190,125 @@ internal class SosRuntime private constructor(val app: Context) {
       return
     }
     if (delay <= 180000) handler.postDelayed(tick, delay.coerceAtLeast(1))
-    val at = SystemClock.elapsedRealtime() + delay.coerceAtLeast(1)
-    alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, fallback)
-    inexact = runCatching {
-      if (Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) false
-      else {
-        // Deep Doze can hold back even "allow while idle" alarms; an alarm clock is never held back.
-        if (delay <= 180000) alarm.setAlarmClock(AlarmManager.AlarmClockInfo(System.currentTimeMillis() + delay.coerceAtLeast(1), null), wake)
-        else alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
-        true
-      }
-    }.getOrDefault(false).not()
+    inexact = !armWake(delay, wake, fallback)
   }
 
-  @Synchronized fun runCycle(fromBoot: Boolean = false): String {
-    // Replace a consumed alarm before crossing the non-transactional SMS boundary.
-    val before = store.read()
-    before.lastOrNull()?.let { app.traceSos(it, it.stage.name) }
-    if (engine.delay(before)?.let { it <= 0 } == true) schedule(10000)
-    // Recovery of a countdown without a location: take the last known one before it may expire.
-    runCatching {
-      before.lastOrNull()?.takeIf { it.active && it.stage == Stage.COUNTDOWN && it.fix == null }
-        ?.let { row -> lastKnown()?.let { engine.improve(row.uuid, it) } }
+  fun exactAlarmsAllowed() = Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()
+
+  private fun armWake(delay: Long, exact: PendingIntent, backup: PendingIntent): Boolean {
+    val at = SystemClock.elapsedRealtime() + delay.coerceAtLeast(1)
+    alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, backup)
+    return runCatching {
+      if (!exactAlarmsAllowed()) false
+      else {
+        // Deep Doze can hold back even "allow while idle" alarms; an alarm clock is never held back.
+        if (delay <= 180000) alarm.setAlarmClock(AlarmManager.AlarmClockInfo(System.currentTimeMillis() + delay.coerceAtLeast(1), null), exact)
+        else alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, exact)
+        true
+      }
+    }.getOrDefault(false)
+  }
+
+  private fun armRecovery() {
+    handler.removeCallbacks(retryTick)
+    handler.postDelayed(retryTick, retryDelay)
+    alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+      SystemClock.elapsedRealtime() + retryDelay, retryWake)
+  }
+
+  fun runCycle(fromBoot: Boolean = false, report: (() -> Unit)? = null): String = try {
+    cycle(fromBoot, report)
+  } catch (e: Exception) {
+    recoveryFailed()
+    throw e
+  }
+
+  private fun cycle(fromBoot: Boolean, report: (() -> Unit)?): String {
+    return recoverWithWake(::armRecovery) {
+      val locked = !unlocked()
+      report?.invoke()
+      engine.recover(::schedule) { if (locked) null else runCatching { lastKnown() }.getOrNull() }
+      val rows = store.read()
+      schedule(engine.delay(rows))
+      handler.removeCallbacks(retryTick)
+      alarm.cancel(retryWake)
+      alarm.cancel(approvalWake)
+      alarm.cancel(approvalFallback)
+      retryDelay = 10000L
+      publish(rows, fromBoot, locked)
     }
-    engine.recover()
-    val rows = store.read()
-    schedule(engine.delay(rows))
+  }
+
+  private fun publish(rows: List<Emergency>, fromBoot: Boolean, locked: Boolean): String {
     val active = rows.lastOrNull()?.takeIf { it.active }
+    serviceWanted = active != null && !active.decision && !fromBoot && !locked
+    handler.post { updateService() }
     if (active == null || active.decision) {
+      limited = false
       (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(2001)
-      service?.stopSelf()
       if (active?.decision == true) notifyProblem("SOS delayed. Open Sahi to send or cancel.")
       else (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(702)
     } else {
-      if (!fromBoot && service == null) {
-        limited = runCatching {
-          val intent = Intent(app, SosService::class.java)
-          checkNotNull(if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent) else app.startService(intent))
-        }.isFailure
-      } else limited = fromBoot
+      if (fromBoot || locked) limited = true
+      else if (service != null) limited = false
       if (limited) notifyProblem("SOS alarm only. Open Sahi now.")
-      if (requested != active.uuid && active.stage == Stage.COUNTDOWN) {
+      if (!locked && requested != active.uuid && active.stage == Stage.COUNTDOWN) {
         requested = active.uuid
         runCatching { requestFix(active.uuid, now().until(active.deadline) + FIX_WAIT) }
       }
     }
     if (active == null || active.decision || active.stage != Stage.COUNTDOWN) stopFix()
-    handler.post { runCatching { changed?.invoke() } }
-    return snapshot()
+    if (!locked) handler.post { runCatching { changed?.invoke() } }
+    return encode(rows, locked)
   }
 
-  fun safeRun(boot: Boolean = false) {
-    try { runCycle(boot) } catch (_: Exception) {
-      notifyProblem("SOS recovery failed. Open Sahi and check your contacts.")
+  private fun safeRun(boot: Boolean = false, report: (() -> Unit)? = null): String? =
+    runCatching { runCycle(boot, report) }.getOrNull()
+
+  private fun recoveryFailed() {
+    retryDelay = (retryDelay * 2).coerceAtMost(120000L)
+    notifyProblem("SOS recovery failed. Open Sahi and check your contacts.")
+  }
+
+  fun queueCycle() = worker.post { safeRun() }
+
+  fun receive(intent: Intent, code: Int, smsResult: Boolean, finish: () -> Unit) = worker.post {
+    try {
+      val boot = intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_LOCKED_BOOT_COMPLETED
+      safeRun(boot, if (smsResult) ({ result(intent, code) }) else null)
+    } finally { finish() }
+  }
+
+  private fun updateService() {
+    if (!serviceWanted) {
+      service?.stopSelf()
+    } else if (service == null && !serviceStarting) {
+      serviceStarting = true
+      try {
+        val intent = Intent(app, SosService::class.java)
+        checkNotNull(if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent) else app.startService(intent))
+      } catch (_: Exception) { unavailable() }
     }
   }
 
+  fun serviceStarted(started: SosService) {
+    serviceStarting = false
+    service = started
+    if (serviceWanted) queueCycle() else started.stopSelf()
+  }
+
+  fun serviceDestroyed(stopped: SosService) {
+    if (service === stopped) service = null
+  }
+
   fun unavailable() {
-    limited = true
-    notifyProblem("SOS service unavailable. Open Sahi now.")
+    serviceStarting = false
+    worker.post {
+      if (!serviceWanted) return@post
+      limited = true
+      notifyProblem("SOS service unavailable. Open Sahi now.")
+      handler.post { runCatching { changed?.invoke() } }
+    }
   }
 
   private fun notifyProblem(text: String, id: Int = 702) {
@@ -306,10 +366,8 @@ internal class SosRuntime private constructor(val app: Context) {
     val added = object : LocationListener {
       override fun onLocationChanged(l: Location) {
         val found = fixOf(l)
-        receiverWorker.execute {
-          synchronized(this@SosRuntime) {
-            if (runCatching { engine.improve(uuid, found) }.getOrDefault(false)) safeRun()
-          }
+        worker.post {
+          if (runCatching { engine.improve(uuid, found) }.getOrDefault(false)) safeRun()
         }
       }
       override fun onProviderEnabled(provider: String) {}
@@ -350,16 +408,19 @@ internal class SosRuntime private constructor(val app: Context) {
     listener = null
   }
 
-  @Synchronized fun snapshot(): String {
+  fun snapshot(): String = encode(store.read())
+
+  private fun encode(rows: List<Emergency>, locked: Boolean = false): String {
     val now = now()
-    return JSONArray(store.read().map { row ->
+    return JSONArray(rows.map { row ->
       JSONObject().put("id", row.id).put("uuid", row.uuid).put("kind", row.kind)
         .put("trigger", row.trigger.wall).put("deadline", row.deadline.wall)
         .put("remaining", now.until(row.approved ?: row.deadline)).put("stage", row.stage.name)
         .put("mirrored", row.mirrored)
         .put("archivedSent", row.archivedSent).put("archivedUnknown", row.archivedUnknown)
         .put("decision", row.decision).put("limited", limited || inexact)
-        .put("locationOff", locationOff())
+        .put("contactsUnavailable", row.contactsUnavailable)
+        .put("locationOff", !locked && locationOff())
         .put("location", row.fix?.let { f ->
           JSONObject().put("lat", f.lat).put("lon", f.lon).put("at", f.at).put("accuracy", f.accuracy ?: JSONObject.NULL)
         } ?: JSONObject.NULL)
@@ -375,19 +436,11 @@ internal class SosRuntime private constructor(val app: Context) {
   }
 }
 
-private val receiverWorker = Executors.newSingleThreadExecutor()
-
 open class SosWake : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val code = resultCode
     val pending = goAsync()
-    receiverWorker.execute {
-      try {
-        val runtime = SosRuntime.get(context)
-        if (this is SosResult) runCatching { runtime.result(intent, code) }
-        runtime.safeRun(intent.action == Intent.ACTION_BOOT_COMPLETED)
-      } finally { pending.finish() }
-    }
+    SosRuntime.get(context).receive(intent, code, this is SosResult) { pending.finish() }
   }
 }
 
@@ -400,10 +453,9 @@ class SosService : Service() {
     val runtime = SosRuntime.get(this)
     try {
       startForeground(703, runtime.notification("SOS countdown running. Tap to review."))
-      runtime.service = this
       if (lock == null) lock = (getSystemService(POWER_SERVICE) as PowerManager)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Sahi:SOS").apply { acquire(90000) }
-      runtime.safeRun()
+      runtime.serviceStarted(this)
     } catch (_: Exception) {
       runtime.unavailable()
       stopSelf()
@@ -413,7 +465,7 @@ class SosService : Service() {
   override fun onTimeout(startId: Int) { stopSelf() }
   override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }
   override fun onDestroy() {
-    SosRuntime.get(this).service = null
+    SosRuntime.get(this).serviceDestroyed(this)
     lock?.let { if (it.isHeld) it.release() }
     super.onDestroy()
   }

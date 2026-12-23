@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { BackHandler, Linking } from 'react-native';
 import type { SosContact, SosSnapshot } from '@modules/sahi-native';
 
+import Index from '@/app/index';
 import { EmergencySection } from '@/screens/settings/emergency-section';
 import { useSettings } from '@/state/settings';
 
@@ -159,4 +160,30 @@ it('E5 says when device Location is off and opens its settings', async () => {
   await act(async () => {});
   await fireEvent.press(screen.getByText('Turn on location'));
   expect(mockNative.openLocationSettings).toHaveBeenCalled();
+});
+
+it('accepts the first touch before release and dismisses via the unguarded index', async () => {
+  set({ stage: 'COUNTDOWN', kind: 'manual', remaining: 10_000, deadline: 10_000 });
+  await render(<Countdown />);
+  const ok = screen.getByRole('button', { name: 'I’m OK' });
+  await fireEvent(ok, 'pressIn');
+  expect(mockNative.cancelSos).toHaveBeenCalledTimes(1);
+  expect(router.dismissTo).toHaveBeenCalledWith('/');
+  expect(router.back).not.toHaveBeenCalled();
+  await fireEvent.press(ok);
+  expect(mockNative.cancelSos).toHaveBeenCalledTimes(1);
+});
+
+it('an SOS result with unavailable contacts gives the protection warning', async () => {
+  set({ contacts: [], contactsUnavailable: true });
+  await render(<DeliveryScreen />);
+  expect(screen.getByText('SOS contacts could not be read. Call for help if you can.')).toBeTruthy();
+  expect(screen.queryByText(/You have no emergency contacts/)).toBeNull();
+});
+
+it('the index reached after leaving an SOS routes a driver to Drive', async () => {
+  useSettings.getState().set({ onboarded: true, role: 'driver' });
+  set({ stage: 'CANCELLED' });
+  await render(<Index />);
+  expect(screen.getByText('redirect "/live"')).toBeTruthy();
 });

@@ -39,6 +39,7 @@ const is = (state: Delivery['state'], ...states: NonNullable<Delivery['state']>[
 
 function headline(row: SosSnapshot, entries: Entry[], number: string, t: ReturnType<typeof useT>): [string, string] {
   if (row.demo) return [t('sos.demoDone'), t('sos.demoNote')];
+  if (row.contactsUnavailable) return [t('sos.nobodyDone'), t('sos.contactsUnavailable')];
   if (!entries.length) {
     return sentCount(row) || row.archivedUnknown
       ? [sentCount(row) ? t('sos.done') : t('sos.unknownTitle'), t('sos.purgedSub')]

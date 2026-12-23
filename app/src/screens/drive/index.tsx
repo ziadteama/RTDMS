@@ -151,6 +151,7 @@ function Parked({ view }: { view: ParkedView }) {
   const insets = useInsets();
   const now = useNow(60_000);
   const trips = useDbQuery(() => db.listTrips());
+  const contactsUnavailable = useSecure((s) => s.contactsUnavailable);
   const saved = useSecure((s) => s.contacts);
   const contacts = useDbQuery(() => activeContacts(saved).length);
   const needsPairing = useNeedsPairing();
@@ -176,7 +177,7 @@ function Parked({ view }: { view: ParkedView }) {
       {last ? <TripCard trip={last} /> : null}
       <View style={{ flexDirection: 'row', gap: spacing.xs }}>
         <FactTile fill={colors.tile.strong} label={t('live.thisWeek')} value={week === null ? '—' : String(week)} onPress={() => router.push('/trips/coaching')} />
-        <FactTile fill={colors.tile.soft} label={t('live.contacts')} value={String(contacts)} onPress={() => router.push('/contacts')} />
+        <FactTile fill={colors.tile.soft} label={t('live.contacts')} value={contactsUnavailable ? t('health.contactsUnreadable') : String(contacts)} onPress={() => router.push('/contacts')} />
       </View>
     </ScrollView>
   );

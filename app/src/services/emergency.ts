@@ -14,9 +14,9 @@ import { useSettings } from '@/state/settings';
 
 import { speak } from './alerts';
 import { callNumber } from './call-target';
-import { activeContacts } from './contact';
+import { sosContacts } from './contact';
 import { incidentClientId, incidentQueue } from './incident-delivery';
-import { startCloudSos } from './sos-cloud';
+import { clearCloudJob, startCloudSos } from './sos-cloud';
 import { active, allClear, command, retry, snapshots, startSos, watchSos } from './sos-controller';
 import { currentTripId } from './trips';
 
@@ -50,44 +50,40 @@ export function triggerSos(kind: 'crash' | 'manual' | 'unresponsive', e?: CrashE
   // Without the phone's own crash event, a Pi emergency (unresponsive or vehicle crash) is timed by the Pi's alert.
   const at = e?.tImpact ?? (kind !== 'manual' && live.alert?.emergency ? payloadTime(live.alert) : Date.now());
   const uuid = incidentClientId();
-  let id = Date.now();
-  while (db.getIncident(id)) id++;
+  // A 48-bit UUID fragment in a range above the old timestamp-based IDs.
+  const id = 2 ** 52 + Number.parseInt(uuid.replace(/-/g, '').slice(0, 12), 16);
   const { demo, sosCountdownSeconds, driverName } = useSettings.getState();
   let row: SosSnapshot;
   try {
-    row = startSos({ uuid, id, kind, seconds: sosCountdownSeconds, contacts: activeContacts(), fix: live.location, driver: driverName }, demo);
+    const contacts = sosContacts();
+    row = startSos({ uuid, id, kind, seconds: sosCountdownSeconds, contacts: contacts ?? [],
+      contactsUnavailable: contacts === null, fix: live.location, driver: driverName }, demo);
   } catch {
     Alert.alert(t('sos.error'));
     return -1;
   }
-  if (row.uuid !== uuid) return row.id;
-  started.add(uuid);
-  if (!demo) fresh.add(uuid);
-  db.addIncident({
-    tripId,
-    t: at,
-    kind,
-    gPeak: e?.gPeak ?? null,
-    lat: live.location?.lat ?? null,
-    lon: live.location?.lon ?? null,
-    piId: null,
-    outcome: 'pending',
-    checks: e?.checks ?? null,
-    motion: downsample(motion),
-    clipPath: null,
-    smsSent: 0,
-    called: null,
-  }, id);
-  if (tripId !== null)
-    db.addEvent(tripId, at, kind === 'manual' ? 'sos' : kind, String(id), e ? String(e.gPeak) : null);
+  if (row.uuid === uuid) {
+    started.add(uuid);
+    if (!demo) fresh.add(uuid);
+    pendingHistory.set(uuid, () => {
+      if (!db.getIncident(id)) db.addIncident({
+        tripId, t: at, kind, gPeak: e?.gPeak ?? null, lat: live.location?.lat ?? null,
+        lon: live.location?.lon ?? null, piId: null, outcome: 'pending', checks: e?.checks ?? null,
+        motion: downsample(motion), clipPath: null, smsSent: 0, called: null,
+      }, id);
+      if (tripId !== null && !db.events(tripId).some((event) => event.value === String(id) && event.t === at)) {
+        db.addEvent(tripId, at, kind === 'manual' ? 'sos' : kind, String(id), e ? String(e.gPeak) : null);
+      }
+      if (!demo && row.mirrored === undefined) void enqueueClip(uuid, id, at, e?.gPeak ?? null, live.location?.lat ?? null, live.location?.lon ?? null);
+    });
+    saveHistory(row);
+  }
 
-  // Persist before delivery; the Pi link never blocks the countdown or messaging.
-  if (!demo) void enqueueClip(uuid, id, at, e?.gPeak ?? null, live.location?.lat ?? null, live.location?.lon ?? null);
-
-  if (kind !== 'manual' && SahiNative)
-    SahiNative.notify(SOS_NOTIFICATION_ID, 'sos', t(kind === 'unresponsive' ? 'sos.unresponsive' : 'sos.crash'), t('sos.notifBody'), `sahi://sos?incident=${id}`);
-  router.push({ pathname: '/sos', params: { incident: String(id) } });
-  return id;
+  if (row.uuid === uuid && kind !== 'manual') try {
+    SahiNative?.notify(SOS_NOTIFICATION_ID, 'sos', t(kind === 'unresponsive' ? 'sos.unresponsive' : 'sos.crash'), t('sos.notifBody'), `sahi://sos?incident=${row.id}`);
+  } catch { /* Native scheduling already protects the countdown. */ }
+  router.push({ pathname: '/sos', params: { incident: String(row.id) } });
+  return row.id;
 }
 
 async function enqueueClip(uuid: string, localId: number, at: number, peak: number | null, lat: number | null, lon: number | null) {
@@ -98,6 +94,30 @@ async function enqueueClip(uuid: string, localId: number, at: number, peak: numb
   } catch {
     // A pending native record or the persisted queue will be retried on resume.
   }
+}
+
+const pendingHistory = new Map<string, () => void>();
+let historyRetry: ReturnType<typeof setTimeout> | undefined;
+
+function retryHistory() {
+  historyRetry ??= setTimeout(() => {
+    historyRetry = undefined;
+    try {
+      const rows = snapshots();
+      for (const uuid of pendingHistory.keys()) {
+        if (!rows.some((r) => r.uuid === uuid)) pendingHistory.delete(uuid);
+      }
+      rows.forEach(saveHistory);
+    } catch { retryHistory(); }
+  }, 5_000);
+}
+
+function saveHistory(row: SosSnapshot) {
+  try {
+    pendingHistory.get(row.uuid)?.();
+    pendingHistory.delete(row.uuid);
+    mirror(row);
+  } catch { retryHistory(); }
 }
 
 const fresh = new Set<string>();
@@ -130,37 +150,43 @@ export function mirror(row: SosSnapshot) {
 
 /** An SOS that finished while the app was dead: its result has never been shown. */
 function unseen(row: SosSnapshot) {
-  if (row.stage !== 'DISPATCHED' || row.demo || row.cleared || !row.contacts.length) return false;
+  if (row.stage !== 'DISPATCHED' || row.demo || row.cleared || (!row.contacts.length && !row.contactsUnavailable)) return false;
   const incident = db.getIncident(row.id);
   return incident ? incident.outcome === 'pending' : row.mirrored === false;
 }
 
 export function observeEmergencies() {
   let cold = true;
+  let recovered: string | undefined;
   const sync = (resume = false) => {
     try {
       const previous = resume ? snapshots().find(active) : undefined;
       const rows = snapshots(resume);
-      const missed = cold ? rows.findLast(unseen) : undefined;
+      let missed: SosSnapshot | undefined;
+      if (cold) { try { missed = rows.findLast(unseen); } catch { /* History can recover independently. */ } }
       cold = false;
-      rows.forEach(mirror);
+      rows.forEach(saveHistory);
       if (!rows.some(active)) SahiNative?.cancel(SOS_NOTIFICATION_ID);
       // An expired incident can finish inside resume. Open its result as well.
       const row = rows.find(active) ?? rows.find(r => r.uuid === previous?.uuid);
+      if (resume && row && useSettings.getState().onboarded) {
+        recovered = row.uuid;
+        router.navigate({ pathname: '/sos', params: { incident: String(row.id) } });
+      } else if (row && !startedHere(row.uuid) && row.uuid !== recovered && useSettings.getState().onboarded) {
+        // A recovered initial write can finish while JS stays alive.
+        recovered = row.uuid;
+        router.navigate({ pathname: '/sos', params: { incident: String(row.id) } });
+      } else if (missed && useSettings.getState().onboarded) {
+        router.navigate({ pathname: sentCount(missed) ? '/sos/recovered' : '/sos/delivery', params: { incident: String(missed.id) } });
+      }
       if (resume) {
-        // A legacy or interrupted demo countdown has no recoverable sender.
-        // Don't leave it blocking the next unresponsive episode.
+        // Pending history from older releases or interrupted demo sessions has no recoverable sender.
         for (const incident of db.incidents()) {
           if (incident.outcome === 'pending' && !rows.some(r => r.id === incident.id)) {
             db.saveIncident(incident.id, { outcome: 'unknown' });
             Alert.alert(t('sos.error'));
           }
         }
-      }
-      if (resume && row && useSettings.getState().onboarded) {
-        router.navigate({ pathname: '/sos', params: { incident: String(row.id) } });
-      } else if (missed && useSettings.getState().onboarded) {
-        router.navigate({ pathname: sentCount(missed) ? '/sos/recovered' : '/sos/delivery', params: { incident: String(missed.id) } });
       }
     } catch { Alert.alert(t('sos.error')); }
   };
@@ -174,7 +200,7 @@ export function observeEmergencies() {
 export function control(uuid: string, cancel: boolean) {
   try {
     const row = command(uuid, cancel);
-    if (row) mirror(row);
+    if (row) saveHistory(row);
     return row;
   } catch { Alert.alert(t('sos.error')); }
 }
@@ -185,7 +211,8 @@ export function sendAllClear(uuid: string) {
     const row = allClear(uuid);
     if (row) {
       cancelCall(row.id);
-      mirror(row);
+      if (row.cleared) clearCloudJob(row.uuid);
+      saveHistory(row);
     }
     return row;
   } catch { Alert.alert(t('sos.error')); }

@@ -166,6 +166,7 @@ function DriverName({ onDone }: { onDone: () => void }) {
 
 export default function Contacts() {
   const t = useT();
+  const unavailable = useSecure((s) => s.contactsUnavailable);
   const contacts = useSecure((s) => s.contacts);
   const infos = useDbQuery(() => contacts.map((c) => contactInfo(c.id)));
   const anyActive = useDbQuery(() => activeContacts(contacts).length > 0);
@@ -173,8 +174,18 @@ export default function Contacts() {
   const [view, setView] = useSubview<View_>();
   const line = useContactLine();
   // Picks up "accepted" and "has the app" from the service.
-  useFocusEffect(useCallback(() => { if (useSecure.getState().contacts.length) push(); }, []));
+  useFocusEffect(useCallback(() => { if (useSecure.getState().reloadContacts()?.length) push(); }, []));
   const done = () => setView(null);
+
+  if (unavailable) {
+    return (
+      <Page title={t('contacts.title')}>
+        <TitleCard title={t('health.contactsUnavailable')} copy={t('health.contactsUnavailableSub')}>
+          <Button title={t('common.retry')} onPress={() => { useSecure.getState().reloadContacts(); }} />
+        </TitleCard>
+      </Page>
+    );
+  }
 
   if (view) {
     return (

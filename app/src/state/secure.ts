@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 export type ContactRegisterStatus = 'pending' | 'ok' | 'opted_out' | 'invalid' | 'failed';
-export type Contact = { id: string; name: string; phone: string; relayStatus?: ContactRegisterStatus };
+export type Contact = { id: string; name: string; phone: string; active?: boolean; relayStatus?: ContactRegisterStatus };
 export type WifiCredentials = { ssid: string; password: string };
 
 const CONTACTS = 'sahi.contacts';
@@ -35,8 +35,23 @@ function load<T>(k: string, fallback: T): T {
   }
 }
 
+function loadContacts(): Contact[] | null {
+  try {
+    const raw = read(CONTACTS);
+    const value: unknown = raw === null ? [] : JSON.parse(raw);
+    return Array.isArray(value) && value.every((c) => c && typeof c.id === 'string' &&
+      typeof c.name === 'string' && typeof c.phone === 'string') ? value as Contact[] : null;
+  } catch {
+    return null;
+  }
+}
+
+const initialContacts = loadContacts();
+
 type SecureState = {
   contacts: Contact[];
+  contactsUnavailable: boolean;
+  reloadContacts: () => Contact[] | null;
   wifi: WifiCredentials | null;
   /** BLE pairing token from the unit's QR (`K`). Secure store only; never logged. */
   piToken: string | null;
@@ -47,13 +62,20 @@ type SecureState = {
 };
 
 /** Emergency contacts and the Pi hotspot password: Android Keystore via expo-secure-store. */
-export const useSecure = create<SecureState>((set) => ({
-  contacts: load<Contact[]>(CONTACTS, []),
+export const useSecure = create<SecureState>((set, get) => ({
+  contacts: initialContacts ?? [],
+  contactsUnavailable: initialContacts === null,
+  reloadContacts: () => {
+    if (!get().contactsUnavailable) return get().contacts;
+    const contacts = loadContacts();
+    if (contacts !== null) set({ contacts, contactsUnavailable: false });
+    return contacts;
+  },
   wifi: load<WifiCredentials | null>(WIFI, null),
   piToken: load<string | null>(PI_TOKEN, null),
   setContacts: (contacts) => {
     write(CONTACTS, JSON.stringify(contacts));
-    set({ contacts });
+    set({ contacts, contactsUnavailable: false });
   },
   setWifi: (wifi) => {
     write(WIFI, wifi ? JSON.stringify(wifi) : null);
@@ -71,7 +93,7 @@ export const useSecure = create<SecureState>((set) => ({
     write(CLOUD, null);
     write(CONTACT_CLOUD, null);
     write(CONTACT_ID, null);
-    set({ contacts: [], wifi: null, piToken: null });
+    set({ contacts: [], contactsUnavailable: false, wifi: null, piToken: null });
   },
 }));
 

@@ -139,7 +139,7 @@ Part of [Sahi lifecycle](../LIFECYCLE.md).
   - Screen: Confirmation dialog, then routes to Settings. Modal informs driver: "Unit forgotten. To pair again, scan the unit's QR code."
   - Notification: None.
   - Status Pill: "Unit not connected".
-- Failure Handling: If unit is offline when "Forget this unit" is selected, phone removes local credentials immediately.
+- Failure Handling: The phone keeps local credentials if Forget cannot be confirmed by a fresh result and an unowned pairing state.
 - Persistence:
   - SecureStore (`app/src/state/secure.ts`): `wifi` credentials set to `null`; [Proposed] `sahi.ble` token set to `null`.
   - KV-Store: `baseUrl` reset to `http://10.42.0.1:8080`.

@@ -16,6 +16,7 @@ type Variant = 'primary' | 'secondary' | 'destructive' | 'ghost';
 export function Button({
   title,
   onPress,
+  onPressIn,
   variant = 'primary',
   size = 'md',
   icon,
@@ -28,6 +29,7 @@ export function Button({
 }: {
   title: string;
   onPress?: () => void;
+  onPressIn?: () => void;
   variant?: Variant;
   size?: 'md' | 'lg' | 'xl';
   icon?: IconName;
@@ -57,7 +59,7 @@ export function Button({
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => setPressed(true)}
+      onPressIn={() => { onPressIn?.(); setPressed(true); }}
       onPressOut={() => setPressed(false)}
       disabled={off}
       hitSlop={8}
