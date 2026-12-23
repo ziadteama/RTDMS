@@ -142,3 +142,13 @@ test('opening the app briefly leaves no trip, unless something happened in it', 
   stop();
   expect(db.listTrips()).toHaveLength(1);
 });
+
+test('keeps an unscored short drive with a recorded monitoring gap', () => {
+  drive(40);
+  const id = db.openTrip()!.id;
+  const until = Date.now();
+  db.addMonitoring(id, until - 15_000, until);
+  stop();
+  expect(db.getTrip(id)).toMatchObject({ score: null, endedAt: until });
+  expect(db.monitoring(id)).toContainEqual({ at: until - 15_000, gapUntil: until });
+});

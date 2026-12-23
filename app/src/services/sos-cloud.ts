@@ -10,7 +10,6 @@ import { create } from 'zustand';
 import type { SosContact, SosFix, SosSnapshot } from '@modules/sahi-native';
 
 import type { Delivery } from '@/components/delivery-row';
-import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 import { kv } from '@/state/storage';
 
@@ -67,6 +66,14 @@ export function resetCloudJobs() {
   loaded = false;
 }
 
+/** Invalidate a queued create as soon as the native all-clear commits. */
+export function clearCloudJob(uuid: string) {
+  const job = jobs().find((j) => j.uuid === uuid);
+  if (!job || job.retract !== 'no') return;
+  put(job.channels ? { ...job, retract: 'wanted', checkedAt: 0 } :
+    { ...job, state: 'skipped', retract: 'done', location: null });
+}
+
 const phoneOk = (c: SosContact) => !!c.confirmed || c.state === 'SENT' || c.state === 'DELIVERED';
 
 /** Null = not yet decided. */
@@ -93,7 +100,7 @@ export async function syncCloud(now = Date.now(), client: SosClient = relay): Pr
     if (added.length || kept.length !== known.length) save([...kept, ...added]);
     for (const job of jobs()) {
       try {
-        await step(job, rows.find((r) => r.uuid === job.uuid), now, client);
+        await step(job.uuid, now, client);
       } catch {
         // The job stays as saved and is tried again.
       }
@@ -103,14 +110,18 @@ export async function syncCloud(now = Date.now(), client: SosClient = relay): Pr
   }
 }
 
-async function step(saved: CloudJob, row: SosSnapshot | undefined, now: number, client: SosClient) {
-  let job = saved;
-  const update = (patch: Partial<CloudJob>) => { job = { ...job, ...patch }; put(job); };
-  if (row?.cleared && job.retract === 'no') {
-    // `channels` is set once a request may have reached the service.
-    update(job.channels ? { retract: 'wanted', checkedAt: 0 } : { state: 'skipped', retract: 'done', location: null });
-  }
-  if (job.state === 'failed' || job.state === 'skipped' || now - job.checkedAt < EVERY_MS) return;
+async function step(uuid: string, now: number, client: SosClient) {
+  const current = () => jobs().find((j) => j.uuid === uuid);
+  const readRow = () => snapshots().find((r) => r.uuid === uuid);
+  const row = readRow();
+  if (row?.cleared) clearCloudJob(uuid);
+  const job = current();
+  if (!job) return;
+  const update = (patch: Partial<CloudJob>) => {
+    const latest = current();
+    if (latest) put({ ...latest, ...patch });
+  };
+  if (now - job.checkedAt < EVERY_MS) return;
 
   if (job.retract === 'wanted') {
     update({ checkedAt: now });
@@ -120,20 +131,29 @@ async function step(saved: CloudJob, row: SosSnapshot | undefined, now: number, 
     return;
   }
 
+  if (job.state === 'failed' || job.state === 'skipped') return;
   if (job.state === 'waiting') {
     if (now - job.at >= GIVE_UP_MS) return update({ state: 'failed', location: null });
-    const channels = job.channels ?? (row ? cloudChannels(row, now) : ['sms', 'push'] satisfies CloudChannel[]);
+    if (!row || row.cleared) return;
+    const channels = job.channels ?? cloudChannels(row, now);
     if (!channels) return;
-    update({ channels, checkedAt: now });
+    update({ checkedAt: now });
     const fix = job.location;
     const res = await client.create({ client_id: job.uuid, kind: job.kind, t_event: job.at, channels,
       location: fix && { lat: fix.lat, lon: fix.lon, fix_at: Math.round(fix.at),
-        ...(typeof fix.accuracy === 'number' && fix.accuracy >= 0 ? { accuracy_m: fix.accuracy } : {}) } });
+        ...(typeof fix.accuracy === 'number' && fix.accuracy >= 0 ? { accuracy_m: fix.accuracy } : {}) } }, () => {
+      const latest = readRow();
+      if (latest?.cleared) clearCloudJob(uuid);
+      if (!latest || latest.cleared || current()?.retract !== 'no') return false;
+      update({ channels });
+      return true;
+    });
+    if (current()?.retract !== 'no') return;
     if (res?.emergency) update({ state: 'posted', status: res.emergency, location: null });
     else if (res?.status === 400) update({ state: 'failed', location: null });
     else if (res?.status === 422) {
       // The service has no contacts for this install yet.
-      await client.syncContacts(useSettings.getState().driverName ?? 'Driver', row?.contacts ?? useSecure.getState().contacts);
+      await client.syncContacts(useSettings.getState().driverName ?? 'Driver', row.contacts);
     }
     return;
   }

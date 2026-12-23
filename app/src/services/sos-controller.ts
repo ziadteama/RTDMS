@@ -24,10 +24,11 @@ export function watchSos(fn: () => void) {
 }
 
 export function clearSos() {
-  SahiNative?.clearSos?.();
+  if (SahiNative?.clearSos?.() === false) return false;
   clearTimeout(timer);
   local = undefined;
   dispatch = undefined;
+  return true;
 }
 
 function compose(phones: string[], body: string) {
@@ -36,21 +37,22 @@ function compose(phones: string[], body: string) {
 
 let dispatch: (() => void) | undefined;
 export function startSos(input: SosStart, demo: boolean): SosSnapshot {
-  const running = snapshots().find(active);
-  if (running) return running;
   const trigger = Date.now();
   if (!demo && Platform.OS === 'android' && process.env.NODE_ENV !== 'test') {
     if (!SahiNative?.startSos) throw new Error('SOS unavailable');
     local = undefined;
     dispatch = undefined;
-    const row = decode(SahiNative.startSos(JSON.stringify(input) as SosJson<SosStart>)).slice(-1)[0];
+    const rows = decode(SahiNative.startSos(JSON.stringify(input) as SosJson<SosStart>));
+    const row = rows.find(active) ?? rows.at(-1);
     if (!row) throw new Error('Missing SOS record');
     return row;
   }
+  const running = snapshots().find(active);
+  if (running) return running;
   const remaining = input.kind === 'manual' ? 10000 : input.seconds * 1000;
-  const { kind, uuid, id, fix } = input;
+  const { kind, uuid, id, fix, contactsUnavailable } = input;
   localStart = input;
-  local = { kind, uuid, id, demo, trigger, remaining, deadline: trigger + remaining, stage: 'COUNTDOWN', location: fix,
+  local = { kind, uuid, id, demo, trigger, remaining, deadline: trigger + remaining, stage: 'COUNTDOWN', location: fix, contactsUnavailable,
     contacts: input.contacts.map(({ id, phone, name }) => ({ id, phone, name, state: 'QUEUED' })) };
   dispatch = () => {
     if (local?.uuid !== uuid || local.stage !== 'COUNTDOWN') return;
@@ -70,7 +72,9 @@ export function startSos(input: SosStart, demo: boolean): SosSnapshot {
 
 export function command(uuid: string, cancel: boolean) {
   if (local?.uuid !== uuid) {
-    return decode(cancel ? SahiNative?.cancelSos(uuid) : SahiNative?.sendNow(uuid)).find(s => s.uuid === uuid);
+    const row = decode(cancel ? SahiNative?.cancelSos(uuid) : SahiNative?.sendNow(uuid)).find(s => s.uuid === uuid);
+    if (row) emit();
+    return row;
   }
   if (cancel && local.stage === 'COUNTDOWN') {
     clearTimeout(timer);

@@ -2,7 +2,7 @@ import type { SosContact, SosSnapshot } from '@modules/sahi-native';
 
 import type { SosClient } from './relay/client';
 import type { CloudEmergency } from './relay/types';
-import { acknowledgement, cloudChannels, contactDelivery, CLOUD_SMS_LIMIT_MS, resetCloudJobs, syncCloud, useCloud } from './sos-cloud';
+import { acknowledgement, clearCloudJob, cloudChannels, contactDelivery, CLOUD_SMS_LIMIT_MS, resetCloudJobs, syncCloud, useCloud } from './sos-cloud';
 
 const mockRows: SosSnapshot[] = [];
 jest.mock('@modules/sahi-native', () => ({ __esModule: true, default: { currentSos: () => JSON.stringify(mockRows) } }));
@@ -20,13 +20,14 @@ const status = (over: Partial<CloudEmergency['contacts'][number]> = {}): CloudEm
   contact_id: 'c', phone_last4: '4567', sms: 'sent', push: 'sent', acknowledgements: [], ...over }] });
 
 function fake(over: Partial<SosClient> = {}) {
+  const result: SosClient['create'] = over.create ?? (async () => ({ status: 201, emergency: status() }));
   return {
     configured: () => true,
-    create: jest.fn(async () => ({ status: 201, emergency: status() })),
     get: jest.fn(async () => ({ status: 200, emergency: status() })),
     retract: jest.fn(async () => ({ status: 200, emergency: { ...status(), status: 'retracted' as const } })),
     syncContacts: jest.fn(async () => []),
     ...over,
+    create: jest.fn(async (input, beforeSend) => beforeSend() ? result(input) : null),
   } as unknown as SosClient & Record<'create' | 'get' | 'retract' | 'syncContacts', jest.Mock>;
 }
 const set = (...rows: SosSnapshot[]) => mockRows.splice(0, mockRows.length, ...rows);
@@ -45,7 +46,7 @@ test('posts once with the incident id and kind, then polls', async () => {
   const client = fake();
   set(row([contact('SENT')]));
   await syncCloud(T + 1000, client);
-  expect(client.create).toHaveBeenCalledWith({ client_id: 'u1', kind: 'crash', t_event: T, channels: ['push'], location: { lat: 30, lon: 31, fix_at: T } });
+  expect(client.create).toHaveBeenCalledWith({ client_id: 'u1', kind: 'crash', t_event: T, channels: ['push'], location: { lat: 30, lon: 31, fix_at: T } }, expect.any(Function));
   expect(useCloud.getState().jobs[0]).toMatchObject({ state: 'posted', location: null });
   await syncCloud(T + 10_000, client);
   expect(client.create).toHaveBeenCalledTimes(1);
@@ -121,4 +122,33 @@ test('an acknowledgement is a person, matched only when unambiguous', () => {
   const one = contact('SENT');
   expect(acknowledgement(job, one, [one])?.kind).toBe('on_my_way');
   expect(acknowledgement(job, one, [one, contact('SENT', { id: 'b' })])).toBeNull();
+});
+
+test('all clear suppresses a later create while an earlier cloud job is awaiting its response', async () => {
+  let finish!: (result: Awaited<ReturnType<SosClient['create']>>) => void;
+  const first = new Promise<Awaited<ReturnType<SosClient['create']>>>((resolve) => { finish = resolve; });
+  const client = fake({ create: () => first });
+  const a = row([contact('SENT')]);
+  const b = row([contact('FAILED')], { id: 2, uuid: 'u2' });
+  set(a, b);
+  const syncing = syncCloud(T + 1000, client);
+  expect(client.create).toHaveBeenCalledTimes(1);
+  set(a, { ...b, cleared: true });
+  clearCloudJob(b.uuid);
+  expect(useCloud.getState().jobs.find((j) => j.uuid === b.uuid)?.state).toBe('skipped');
+  finish({ status: 201, emergency: status() });
+  await syncing;
+  expect(client.create).toHaveBeenCalledTimes(1);
+});
+
+test('rechecks the native row before creating a later job even without a JS all-clear event', async () => {
+  const b = row([contact('FAILED')], { id: 2, uuid: 'u2' });
+  const a = row([contact('SENT')]);
+  set(a, b);
+  const client = fake({ create: async () => {
+    set(a, { ...b, cleared: true });
+    return { status: 201, emergency: status() };
+  } });
+  await syncCloud(T + 1000, client);
+  expect(client.create).toHaveBeenCalledTimes(1);
 });

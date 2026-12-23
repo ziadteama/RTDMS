@@ -1,10 +1,7 @@
 /**
- * FR-SET-3 delete all data: the unit's ownership when it is in reach, everything on this phone, then
+ * FR-SET-3 delete all data: everything on this phone, then
  * the cloud registrations. What the cloud has not confirmed stays pending and is retried.
  */
-import { getBleLink } from '@/pi/ble';
-import type { BleLink } from '@/pi/ble/types';
-import { forgetUnit } from '@/pi/pairing';
 import { db } from '@/state/db';
 import { getCloudInstall, getContactInstall, getPendingDeletion, setPendingDeletion, useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
@@ -39,13 +36,10 @@ export type Deletion =
   | { state: 'blocked' }
   | { state: 'done'; cloudPending: boolean; unitKept: boolean };
 
-export async function deleteEverything(link: () => BleLink = getBleLink, deps: SessionDeps = {}): Promise<Deletion> {
-  if (sosRunning()) return { state: 'blocked' };
+export async function deleteEverything(deps: SessionDeps = {}): Promise<Deletion> {
+  if (sosRunning() || !clearSos()) return { state: 'blocked' };
   const { bleName, demo } = useSettings.getState();
-  const unitKept = !!bleName && !demo && (await forgetUnit(link()).catch(() => 'unreachable')) !== 'forgotten';
-  // An SOS may have started while the unit was being asked.
-  if (sosRunning()) return { state: 'blocked' };
-  clearSos();
+  const unitKept = !!bleName && !demo;
   const installs = [getCloudInstall(), getContactInstall()].flatMap((i) => i ?? []);
   setPendingDeletion([...getPendingDeletion(), ...installs]);
   for (const clip of db.clips()) removeClipFiles(clip.incidentId);

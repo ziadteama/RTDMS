@@ -14,12 +14,16 @@ class SosEngineTest {
   private var kill = false
   private var parts = 1
   private var broken = false
+  private var unreadable = false
   private val clears = mutableListOf<Pair<Int, Int>>()
   private fun store() = object : SosStore {
     @Suppress("UNCHECKED_CAST")
-    override fun read(): MutableList<Emergency> = bytes?.let {
-      ObjectInputStream(it.inputStream()).use { input -> input.readObject() as MutableList<Emergency> }
-    } ?: mutableListOf()
+    override fun read(): MutableList<Emergency> {
+      if (unreadable) throw IOException("temporary journal read failure")
+      return bytes?.let {
+        ObjectInputStream(it.inputStream()).use { input -> input.readObject() as MutableList<Emergency> }
+      } ?: mutableListOf()
+    }
     override fun write(rows: List<Emergency>) {
       check(!broken)
       val out = ByteArrayOutputStream()
@@ -117,6 +121,14 @@ class SosEngineTest {
     assertEquals(2, modem.size)
   }
 
+  @Test fun aMissingBootCountUsesThePersistedWallDeadline() {
+    time = time.copy(boot = -1, elapsed = 12_000)
+    val row = start()
+    time = row.deadline.copy(elapsed = 1000)
+    process().recover()
+    assertEquals(listOf(0 to 1, 1 to 1), modem)
+  }
+
   @Test fun overdueRequiresDecision() {
     time = start().deadline.after(1800001)
     process().recover()
@@ -183,6 +195,92 @@ class SosEngineTest {
     time = start().deadline
     process().recover()
     assertTrue(current().contacts.all { it.state == SmsState.FAILED })
+    assertTrue(modem.isEmpty())
+  }
+
+  @Test fun failedFirstReadLeavesARecoveryWake() {
+    val row = start()
+    time = row.deadline.copy(boot = 2, elapsed = 0)
+    val rebooted = process()
+    var rearmed = false
+    unreadable = true
+    assertThrows(IOException::class.java) {
+      recoverWithWake({ rearmed = true }) { rebooted.recover() }
+    }
+    assertTrue(rearmed)
+    assertTrue(modem.isEmpty())
+    unreadable = false
+    rebooted.recover()
+    assertEquals(listOf(0 to 1, 1 to 1), modem)
+  }
+
+  @Test fun anInitialWriteFailureRetainsTheOriginalTriggerAndNeverSubmitsBeforeCommit() {
+    val running = process()
+    val original = time
+    broken = true
+    assertThrows(IllegalStateException::class.java) { start(running) }
+    assertTrue(modem.isEmpty())
+    assertFalse(running.clear())
+    time = time.after(30000)
+    broken = false
+    running.recover()
+    assertEquals(original, current().trigger)
+    assertEquals("uuid", current().uuid)
+    assertEquals(listOf(0 to 1, 1 to 1), modem)
+  }
+
+  @Test fun sendNowArmsTheEarlierWakeBeforeApprovalAndLeavesTheOldDeadlineOnWriteFailure() {
+    val engine = unlocated()
+    val original = current().deadline
+    time = time.after(1000)
+    broken = true
+    var armed = false
+    assertThrows(IllegalStateException::class.java) {
+      engine.command("uuid", false) { wait ->
+        assertEquals(FIX_WAIT, wait)
+        assertNull(current().approved)
+        armed = true
+      }
+    }
+    assertTrue(armed)
+    assertEquals(original, current().deadline)
+    assertNull(current().approved)
+    broken = false
+    engine.command("uuid", false) { wait -> assertEquals(FIX_WAIT, wait) }
+    time = time.after(FIX_WAIT)
+    process().recover()
+    assertEquals(listOf(0 to 1), modem)
+  }
+
+  @Test fun deleteRefusesSignalRetriesCallbacksAndPendingAllClears() {
+    val engine = dispatch(1)
+    assertFalse(engine.clear())
+    engine.report("uuid", 0, 1, 0, false, false, noSignal = true)
+    assertEquals(Stage.DISPATCHED, current().stage)
+    assertFalse(engine.clear())
+    time = time.after(30000)
+    engine.recover()
+    sentTo(0)
+    engine.report("uuid", 0, 2, 0, true, true)
+    engine.allClear("uuid")
+    assertFalse(engine.clear())
+    engine.recover()
+    assertFalse(engine.clear())
+    clearResult(0, true)
+    assertTrue(engine.clear())
+    assertTrue(store().read().isEmpty())
+  }
+
+  @Test fun clearsPrivateDataAfterADayEvenIfTheOverdueDecisionWasNeverAnswered() {
+    val row = start()
+    time = row.deadline.after(1800001)
+    process().recover()
+    assertTrue(current().decision)
+    time = row.trigger.after(86400000)
+    process().recover()
+    assertFalse(current().active)
+    assertTrue(current().contacts.isEmpty())
+    assertNull(current().fix)
     assertTrue(modem.isEmpty())
   }
 

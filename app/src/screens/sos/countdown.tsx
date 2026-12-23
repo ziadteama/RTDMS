@@ -47,6 +47,7 @@ function Counting({ row }: { row: SosSnapshot }) {
   const locating = left === 0 && !row.decision && !nobody;
   const title = t(row.kind === 'crash' ? 'sos.crash' : row.kind === 'unresponsive' ? 'sos.unresponsive' : 'sos.manualTitle');
   const leftRef = useRef(left);
+  const cancelled = useRef(false);
 
   useEffect(() => {
     if (!focused) return;
@@ -67,7 +68,11 @@ function Counting({ row }: { row: SosSnapshot }) {
   const announce = useEffectEvent(() => { if (!alarm && !row.decision) announceCountdown(left); });
   useEffect(() => { announce(); }, []);
 
-  const ok = () => { if (control(row.uuid, true)?.stage === 'CANCELLED') leave(); };
+  const ok = () => {
+    if (cancelled.current || control(row.uuid, true)?.stage !== 'CANCELLED') return;
+    cancelled.current = true;
+    leave();
+  };
   const onVoiceOk = useEffectEvent(() => { if (!row.decision) ok(); });
 
   useEffect(() => {
@@ -106,14 +111,14 @@ function Counting({ row }: { row: SosSnapshot }) {
         <CountRing seconds={ringSeconds} left={left} size={ring} color={fill.fg} />
       </View>
       {/* Scrolls when a large system font leaves no room, so "I'm OK" is never pushed away. */}
-      <ScrollView style={{ flexGrow: 0, flexShrink: 1, backgroundColor: colors.surface, borderRadius: radius.lg }}
+      <ScrollView keyboardShouldPersistTaps="always" style={{ flexGrow: 0, flexShrink: 1, backgroundColor: colors.surface, borderRadius: radius.lg }}
         contentContainerStyle={{ padding: spacing.gutter, gap: spacing.lg }}>
         <View style={{ gap: spacing.xs }}>
           <Text variant="title" accessibilityRole="header">{title}</Text>
-          <Text tone="secondary">{t(row.decision ? 'sos.late' : nobody ? 'sos.nobody' : locating ? 'sos.locating' : 'sos.atZero')}</Text>
+          <Text tone="secondary">{t(row.decision ? 'sos.late' : row.contactsUnavailable ? 'sos.contactsUnavailable' : nobody ? 'sos.nobody' : locating ? 'sos.locating' : 'sos.atZero')}</Text>
         </View>
         <View style={{ gap: spacing.sm }}>
-          <Button title={t('sos.ok')} size="xl" onPress={ok} />
+          <Button title={t('sos.ok')} size="xl" onPressIn={ok} onPress={ok} />
           {nobody
             ? <Button title={t('sos.callHelp')} variant="ghost" size="lg" onPress={() => router.push('/sos/call')} />
             : locating ? null : <Button title={t('sos.sendNow')} variant="ghost" size="lg" onPress={() => control(row.uuid, false)} />}

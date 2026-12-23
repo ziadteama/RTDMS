@@ -11,7 +11,7 @@ declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   sendNow(uuid: string): SosJson<SosSnapshot[]>;
   currentSos(): SosJson<SosSnapshot[]>;
   resumeSos(): SosJson<SosSnapshot[]>;
-  clearSos(): void;
+  clearSos(): boolean;
   allClearSos(uuid: string): SosJson<SosSnapshot[]>;
   retrySos(uuid: string, contactId: string): SosJson<SosSnapshot[]>;
   /** Device Location is switched off: an SOS could not say where you are. */
@@ -35,6 +35,7 @@ declare class SahiNativeModule extends NativeModule<SahiNativeModuleEvents> {
   /** Listens (on-device where possible); resolves with what was heard, best first; [] = nothing. */
   listenForOk(timeoutMs: number): Promise<string[]>;
   /** Android 14+: may the app show over the lock screen (full-screen intent)? */
+  exactAlarmsAllowed(): boolean;
   canUseFullScreen(): boolean;
   openFullScreenSettings(): void;
   notify(id: number, channel: NotifyChannel, title: string, body: string, url: string | null): void;

@@ -58,21 +58,27 @@ const authorised = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 export type SyncResult = 'ok' | 'unreachable' | 'pair';
 
+function reconcileClip(clip: Clip, files: ClipFiles): void {
+  const id = clip.incidentId;
+  if (clip.state === 'downloaded' && files.doneSize(id) !== clip.size) {
+    files.remove(id);
+    db.saveClip({ ...clip, state: 'unit', path: null, downloaded: 0 });
+  } else if (clip.state === 'downloading' || clip.state === 'paused') {
+    if (clip.size !== null && clip.size > 0 && files.doneSize(id) === clip.size) {
+      db.saveClip({ ...clip, state: 'downloaded', path: files.doneUri(id), downloaded: clip.size });
+    } else if (clip.state === 'downloading') {
+      const have = files.partSize(id);
+      db.saveClip({ ...clip, state: have ? 'paused' : 'unit', downloaded: have });
+    }
+  }
+}
+
 /** Puts the database in step with what is really on disk (the app may have been killed mid-download). */
 export function reconcileClips(files: ClipFiles = clipFiles): void {
   for (const clip of db.clips()) {
     if (running.has(clip.incidentId)) continue;
-    try {
-      if (clip.state === 'downloaded' && files.doneSize(clip.incidentId) !== clip.size) {
-        files.remove(clip.incidentId);
-        db.saveClip({ ...clip, state: 'unit', path: null, downloaded: 0 });
-      } else if (clip.state === 'downloading') {
-        const have = files.partSize(clip.incidentId);
-        db.saveClip({ ...clip, state: have ? 'paused' : 'unit', downloaded: have });
-      }
-    } catch {
-      // no file system (web build): leave the row alone
-    }
+    try { reconcileClip(clip, files); }
+    catch { /* Leave the row for the next reconciliation if storage cannot be read. */ }
   }
 }
 
@@ -265,13 +271,8 @@ export async function downloadClip(id: string, { fetch: get = fetch, files = cli
       stop.abort();
       const now = find(id);
       if (now?.state === 'downloading' || now?.state === 'paused') {
-        let kept = 0;
-        try {
-          kept = files.partSize(id);
-        } catch {
-          // unreadable: offer a fresh download
-        }
-        patch(id, { state: kept ? 'paused' : 'unit', downloaded: kept });
+        try { reconcileClip(now, files); }
+        catch { /* Retry reconciliation on the next open. */ }
       }
     }
   }
