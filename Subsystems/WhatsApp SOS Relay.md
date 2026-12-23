@@ -8,11 +8,14 @@ tags:
 aliases:
   - SOS Relay
   - relay server
-status: verified-end-to-end-via-script-app-test-pending
+status: retired
 updated: 2026-11-21
 ---
 
 # WhatsApp SOS Relay
+
+> [!warning] Retired (2026-12-21)
+> WhatsApp is gone and Baileys is out of the code. `relay/` is now the cloud SOS service v2: contacts, consent, push and emergencies. Current contract: `contracts/sos-relay/CONTRACT.md`; run it with `relay/README.md`. The rest of this page is history.
 
 Small server in `relay/` that turns a crash alert from the Sahi phone app into a WhatsApp message to the driver's emergency contacts. Spec: `contracts/sos-relay/CONTRACT.md` (v1). Code: `relay/` (README there has the run instructions). Related: [[Mobile App]], [[Phone-Pi Link]], [[Pi Runtime]].
 

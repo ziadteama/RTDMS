@@ -17,15 +17,25 @@ The single list of what is **not** done. Update it when something moves.
 
 Tasks live in Linear (project Sahi 1.0, team SAH). Sections below dated November are history where they disagree with this table: WhatsApp is retired, and PR #94, the CARLA, vehicle-signal, crash-alarm and Headlights branches are merged.
 
+The whole app is built on `app/sahi-1-0`. **Nothing from it is on `main` yet.**
+
 | Item | State |
 |---|---|
-| Wireframes (`app/wireframes`) | first full set done; redesign by Codex astra in progress; then owner approval, which unblocks the M2 screens |
-| SAH-7 SOS survives the app being killed (`app/sos-durable`) | built, reviewed, app checks pass; **not merged**: needs a build and the kill test on the realme (TC-SOS-RESUME in `app/docs/VALIDATION.md`) |
-| Local Android builds | SDK being installed on the dev machine, so builds no longer need the Expo cloud |
-| 3 failing Pi tests | fixed on `pi/fix-red-tests`, 248 pass; not merged |
-| Pi `POST /vehicle` has no authentication and can start a crash SOS | open; disable outside the simulator, with SAH-19 |
-| App still calls the v1 relay API | open; move to cloud v2 with a per-install secret |
-| CI: the physiology job fails (lint) | open |
+| SOS hardening from the review (`app/sos-hardening`, SAH-7, SAH-20, SAH-23) | in progress |
+| Unit: owner session per Bluetooth device, sensitivity, pause (`pi/link-hardening`, SAH-17, SAH-25) | sensitivity and pause built; per-device session being reworked so the Garmin and the phone work together |
+| Invites sent from the driver's phone (`app/driver-invites`, SAH-42) | in progress |
+| First real push alert on the realme (SAH-41) | needs the invite flow; Firebase is ready |
+| SOS on the phone: deep sleep, exact alarms denied, reboot, force-stop, two contacts, Android 16 | not tested |
+| App pause and capabilities from contract 1.9 | after the unit branch merges |
+| Side-by-side check of every screen against the wireframes | partly done |
+| Tests for the contact and settings screens (inbox, consent, invite, delete dialogs) | open |
+| Real Pi check: phone, Garmin, camera and buzzer together | needs the Pi |
+| Backup SOS text from the cloud (SAH-40) | parked for the pilot: no paid SMS provider |
+| Host the relay (SAH-44) | needs a Google Cloud billing decision |
+| Encrypt the phone-to-unit link (SAH-59) | before real customers |
+| Unit over-the-air updates (SAH-51) | not supported yet |
+| Drinking alerts | off: the camera flag cannot tell a cup from food |
+| CI: the physiology job fails (lint, SAH-4) | open |
 
 ## Live demo (23 Nov evening) — detail in [[Demo Prep 2026-11-23]]
 

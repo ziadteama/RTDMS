@@ -190,21 +190,20 @@ see `.cursor/rules/product-docs.mdc` and `.github/pull_request_template.md`.
 - `fusion/` — `decide()` → alert patterns; accepts the IR pipeline's debounced `call` / `texting` flags;
   now runs per frame inside `pi/`. Thresholds still fixed; GPIO buzzer is wired in `pi/`. Branch
   `fusion/vehicle-signal` adds a `vehicle` (driving-behaviour) input that may alert on its own.
-- `app/` — **Sahi**, the driver's Android app (Expo SDK 58, React Native, TypeScript strict, dev
-  build + a local Kotlin module for SMS / call / background sensors). **An end-user product, English
-  only**: tabs Drive / Trips / Settings, hidden Diagnostics. Runs on a real phone (realme GT 6T) and
-  has talked to the Pi's camera server; SOS = WhatsApp first via the relay + link-free SMS (**changing, 2026-12-21:** no WhatsApp; SOS = SMS + cloud push — see [Subsystems/Sahi 1.0 Build Plan.md](Subsystems/Sahi%201.0%20Build%20Plan.md)). Bluetooth
-  transport (BLE first, HTTP fallback, dev open pairing) merged and partly checked on the phone;
-  Wi-Fi-only-for-video and UI polish not built. Gates:
+- `app/` — **Sahi**, the driver's Android app (Expo SDK 58, React Native, TypeScript strict, local Kotlin
+  module). **An end-user product, English only**, Headlights theme (ADR-022): tabs Drive / Trips / Settings,
+  a contact-only role, hidden Diagnostics. **1.0 is built on branch `app/sahi-1-0`, not on `main` yet.** SOS is
+  owned by native code and texts from the driver's phone first (checked with real SMS); contacts with the app also
+  get a push. No WhatsApp; 123 is tap-to-call only. Gates:
   `cd app && npx tsc --noEmit && npx eslint . && npx jest`. Notes:
   [Subsystems/Mobile App.md](Subsystems/Mobile%20App.md), [Mobile App End-User Scope](Subsystems/Mobile%20App%20End-User%20Scope.md), code docs in `app/docs/`.
 - `pi/` — **Pi runtime** (per-frame fusion, buzzer patterns, Bluetooth phone service, incident
   recording, hotspot and systemd scripts, health/settings). Merged; 207 Docker tests. **The Bluetooth
   part runs on the Pi** (user service `rtdms-pi-user`, dev open mode, bench numbers in the Phone-Pi
   Link note); camera, buzzer and hotspot parts never run on the Pi. Notes: [Subsystems/Pi Runtime.md](Subsystems/Pi%20Runtime.md).
-- `relay/` — **SOS relay** (**WhatsApp retired 2026-12-21**; to be rebuilt as the cloud SOS + push service): Node service that sends the crash SOS over WhatsApp (unofficial
-  Baileys library, ban risk accepted by the user). Verified end to end with real messages. Notes:
-  [Subsystems/WhatsApp SOS Relay.md](Subsystems/WhatsApp%20SOS%20Relay.md).
+- `relay/` — **cloud SOS service v2** (Node, Postgres, FCM push): install secrets, contacts and consent,
+  emergencies, coordinates deleted within 24 h. WhatsApp and Baileys are gone. No SMS provider for the pilot, so it
+  sends no texts; not hosted yet. Run and test: `relay/README.md`; contract: `contracts/sos-relay/`.
 - `sim/` — **CARLA driving simulator** on the laptop (CARLA 0.9.16 at `D:\CARLA`, venv
   `D:\CARLA\venv`): the driver drives with a PlayStation pad while the real hardware watches.
   The car reacts to the Pi's `/alert` (speed caps + lane-keep assist; when the driver stops
@@ -220,9 +219,9 @@ see `.cursor/rules/product-docs.mdc` and `.github/pull_request_template.md`.
   Full build history: [Subsystems/CARLA Simulator Build Record.md](Subsystems/CARLA%20Simulator%20Build%20Record.md).
   Reference docs (modules, thresholds, run modes, tests): [Subsystems/CARLA Simulator Docs/CARLA Simulator Docs.md](Subsystems/CARLA%20Simulator%20Docs/CARLA%20Simulator%20Docs.md).
 - `contracts/` — `pi-link/` (phone↔Pi GATT layout, JSON Schemas, fixtures, `validate.py`) and
-  `sos-relay/` (app↔relay API). Coordinator-owned; change only through a CR on the coordination board.
+  `sos-relay/` (app↔cloud API). Coordinator-owned; change only through a CR on the coordination board.
 - Where things stand and what is next: [Subsystems/Open Items and Next Steps.md](Subsystems/Open%20Items%20and%20Next%20Steps.md);
-  decisions and lessons: [Subsystems/Project Log 2026-11.md](Subsystems/Project%20Log%202026-11.md);
+  decisions and lessons: [Dec log](Subsystems/Project%20Log%202026-12.md), [Nov log](Subsystems/Project%20Log%202026-11.md);
   how the agents work: [Subsystems/Orchestration Playbook.md](Subsystems/Orchestration%20Playbook.md).
 - Wearable firmware: not yet created.
 

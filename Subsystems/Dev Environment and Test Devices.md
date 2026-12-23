@@ -21,7 +21,7 @@ gitignored `app/.env.local`.
 
 | Device | Details | Notes |
 |---|---|---|
-| **realme GT 6T** (RMX3853) | Android 16 (API 36), ColorOS, 1264×2780, Google Play services present, Tailscale installed | **The development phone** (owner, 2026-12-23), over USB with `adb`. Holds a dev build from 22 Nov; any native change needs a new one. SMS permission is blocked for a sideloaded APK until "Allow restricted settings" is chosen (Settings → Apps → Sahi → ⋮). Keep it charging: it ran at 31–36% |
+| **realme GT 6T** (RMX3853) | Android 16 (API 36), ColorOS, 1264×2780, Google Play services present, Tailscale installed | **The development phone** (owner, 2026-12-23), over USB with `adb`. The old November build was removed on 23 Dec; it is used for push tests and Android 16 checks. SMS permission is blocked for a sideloaded APK until "Allow restricted settings" is chosen (Settings → Apps → Sahi → ⋮). Keep it charging: it ran at 31–36% |
 | HUAWEI FRL-L22 | Android 10 (API 29), EMUI 10.1, **no Google Play services** (HMS only) | **Second development phone** (owner, 2026-12-23), plugged into the `teamacs` server over USB. Reach it from the dev machine with `sahi-phone <adb command>` (below). It cannot prove ColorOS behaviour, Android 14+ background and exact-alarm rules, or Google push: use the realme for those |
 | Raspberry Pi 5 | Debian 13 (trixie), `eth0` + Tailscale, `wlan0` down. Linger on (user services start at boot). Camera ribbon detached on purpose (22 Nov), so `rtdms-camera` is stopped | **Tailscale is the normal route:** `ssh khalifa@100.113.107.122` (key auth). Sudo password in `~/RTDMS-coord/secrets/pi.env`. See [[Raspberry Pi 5 Target]] and "Pi on a direct cable" below |
 
@@ -67,7 +67,8 @@ Set up on 22 Nov when the Pi was cabled straight into the dev machine's `eno1`:
 
 ## Build and run the app
 
-1. **Build (cloud, no local Android SDK):** from `app/` run `npm ci`, then
+1. **Build locally (normal route since 23 Dec):** `export JAVA_HOME=~/Android/jdk-17 ANDROID_HOME=~/Android/Sdk`, `npx expo prebuild -p android --no-install`, then `cd android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a`. Push needs the Firebase config: `GOOGLE_SERVICES_JSON=<path>` or `~/.config/sahi/google-services.json`, never in the repo. Without it the app builds and says app alerts are unavailable.
+   **Cloud build (fallback):** from `app/` run `npm ci`, then
    `npx eas-cli build --profile development --platform android --non-interactive`. The Expo project
    is `@teamaziad/sahi`. The first upload was 290 MB because screenshots are included.
    A new build is needed only when native code or permissions change (the SMS delivery-report
@@ -80,7 +81,11 @@ Set up on 22 Nov when the Pi was cabled straight into the dev machine's `eno1`:
    The USB forward disappears whenever the server restarts: re-run it.
 5. **Connect to the Pi:** pair with `http://100.113.107.122:8080` (Diagnostics has the address field).
 
-## Run the WhatsApp relay
+## Run the SOS relay (v2)
+
+`relay/README.md` has the steps. Docker is installed on the dev machine (23 Dec); use `sudo docker` until the next login. Tests against Postgres: start `postgres:17-alpine` on a local port and set `TEST_DATABASE_URL`.
+
+## Run the WhatsApp relay (retired 2026-12-21, history)
 
 1. `cd relay && npm ci`, then load the env file (`RELAY_API_KEY`, `PORT=8088`, `RELAY_DB_PATH`,
    `RELAY_AUTH_DIR` pointing into `~/RTDMS-coord/relay-data/`) and `npm start`.
