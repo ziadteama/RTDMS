@@ -9,6 +9,9 @@ export type CloudContact = {
   phone_last4: string;
   status: 'invited' | 'accepted' | 'declined' | 'opted_out' | 'invalid';
   has_app: boolean;
+  /** Only on the answer that created the code; keep it in memory only. */
+  invite_code?: string;
+  invite_expires_at?: string;
 };
 export type CloudDelivery = {
   contact_id: string;

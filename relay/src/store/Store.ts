@@ -78,7 +78,7 @@ export interface Store {
   install(id: string): Promise<Install | undefined>;
   invited(digest: string): Promise<string | undefined>;
   inviteAttempt(install: string, source: string, now: number): Promise<number | undefined>;
-  optOut(phone: string, driver?: string): Promise<boolean>;
+  optOut(member: string, driver?: string): Promise<boolean>;
   update<T>(id: string, edit: (install: Install) => T): Promise<T>;
   create(owner: string, id: string, build: (driver: Install) => { event: Emergency; jobs: Job[] }): Promise<{ event: Emergency; fresh: boolean }>;
   get(id: string): Promise<Emergency | undefined>;

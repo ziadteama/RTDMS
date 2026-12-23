@@ -40,7 +40,7 @@ export default function Inbox() {
   return (
     <Page title={t('inbox.title')} onBack={onBack}>
       {inbox === 'signedOut'
-        ? state('lock', 'inbox.signedOut', 'inbox.signedOutCopy', <Button title={t('inbox.signIn')} onPress={() => router.push('/contact/verify')} />)
+        ? state('lock', 'inbox.signedOut', 'inbox.signedOutCopy', <Button title={t('inbox.signIn')} onPress={() => router.push('/contact/invite')} />)
         : inbox === 'error'
           ? state('failed', 'inbox.error', 'inbox.errorCopy', <Button title={t('common.retry')} onPress={() => void refreshInbox()} />)
           : inbox === 'offline'

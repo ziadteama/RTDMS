@@ -25,7 +25,14 @@ jest.mock('expo-sqlite/kv-store', () => ({
 }));
 jest.mock('expo-secure-store', () => ({ getItem: () => null, setItem: jest.fn(), deleteItemAsync: jest.fn(async () => {}) }));
 jest.mock('@/state/db', () => jest.requireActual('@/state/db.web'));
-jest.mock('@modules/sahi-native', () => ({ __esModule: true, default: null }));
+const mockSms = jest.fn();
+jest.mock('@modules/sahi-native', () => ({ __esModule: true, default: { sendTestSms: (...a: unknown[]) => mockSms(...a) } }));
+const mockInvite = jest.fn();
+let mockRelay = false;
+jest.mock('@/services/relay/client', () => ({ relay: {
+  configured: () => mockRelay, registered: () => false, syncContacts: async () => null, invite: () => mockInvite(),
+} }));
+jest.mock('@/services/sos-controller', () => ({ snapshots: () => [], active: () => false }));
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('@/services/pi', () => ({ pi: () => ({ get: () => mockHealth() }) }));
 jest.mock('@/pi/ble', () => ({ getBleLink: jest.fn() }));
@@ -38,6 +45,7 @@ let mockNeedsPairing = false;
 beforeEach(() => {
   jest.clearAllMocks();
   mockNeedsPairing = false;
+  mockRelay = false;
   db.wipe();
   useSettings.getState().reset();
   useLive.setState({ connection: 'online', link: 'ble' });
@@ -105,4 +113,27 @@ it('confirms before deleting saved heart rate and keeps the drive', async () => 
   expect(screen.getByText('Heart-rate history deleted.')).toBeTruthy();
   expect(db.hr(id)).toEqual([]);
   expect(db.getTrip(id)).not.toBeNull();
+});
+
+it('shows the exact invitation and sends it only on the tap', async () => {
+  mockRelay = true;
+  useSettings.getState().set({ driverName: 'Ahmed' });
+  useSecure.getState().setContacts([{ id: 'a', name: 'Sara', phone: '+201000000001', cloudId: 'c-a' }]);
+  mockInvite.mockResolvedValue({ status: 200, contact: {
+    id: 'c-a', name: 'Sara', phone_last4: '0001', status: 'invited', has_app: false,
+    invite_code: 'ABCDEFGH23', invite_expires_at: new Date(Date.now() + 60_000).toISOString(),
+  } });
+  mockSms.mockResolvedValue('sent');
+  await render(<Contacts />);
+  await fireEvent.press(screen.getByText('Invite to Sahi'));
+  await fireEvent.press(screen.getByLabelText('Sara'));
+  await act(async () => {});
+  expect(screen.getByTestId('invite-preview')).toHaveTextContent(
+    'Ahmed added you as an emergency contact on Sahi. In the Sahi app choose Emergency contact and enter code ABCDEFGH23.');
+  expect(screen.getByText('+201000000001')).toBeTruthy();
+  expect(mockSms).not.toHaveBeenCalled();
+  await act(async () => { await fireEvent.press(screen.getByText('Send text')); });
+  expect(mockSms).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Text handed to your network. No delivery report yet.')).toBeTruthy();
+  expect(screen.queryByText('Text delivered.')).toBeNull();
 });

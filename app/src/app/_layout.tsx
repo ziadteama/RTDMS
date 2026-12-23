@@ -10,7 +10,7 @@ import { dx } from '@/i18n/diagnostics';
 import { useDrivingLock } from '@/screens/drive/use-driving-lock';
 import { active, snapshots, watchSos } from '@/services/sos-controller';
 import { destination } from '@/state/navigation';
-import { refreshInbox, signedIn, useContact } from '@/services/contact-role';
+import { pushTarget, refreshInbox } from '@/services/contact-role';
 import { observeEmergencies } from '@/services/emergency';
 import { retryCloudDeletion } from '@/services/privacy';
 import { watchPush } from '@/services/push';
@@ -37,11 +37,10 @@ function hasEmergency() {
 
 const hidden = { headerShown: false };
 
-/** A tapped app alert leads to the inbox, or to the phone check first. Guards keep drivers on the road screens. */
+/** A tapped app alert leads to the inbox, or to the code screen. Guards keep drivers on the road screens. */
 function openFromPush() {
-  const { identity } = useContact.getState();
-  if (!identity) return;
-  const to = signedIn(identity) && identity.consented ? '/contact/inbox' : '/contact/verify';
+  const to = pushTarget();
+  if (!to) return;
   // A tap that starts the app arrives before the navigator has mounted.
   setTimeout(() => router.push(to), 0);
 }
@@ -79,7 +78,6 @@ function Navigator() {
         <Stack.Protected guard={!emergency && home !== '/driving'}>
           <Stack.Screen name="index" options={hidden} />
           <Stack.Screen name="contact/invite" options={hidden} />
-          <Stack.Screen name="contact/verify" options={hidden} />
           <Stack.Screen name="contact/consent" options={hidden} />
         </Stack.Protected>
         <Stack.Protected guard={setup || parked}>

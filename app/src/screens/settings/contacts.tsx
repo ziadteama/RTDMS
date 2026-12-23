@@ -16,19 +16,21 @@ import { useT, type StringKey } from '@/i18n';
 import { egyptianMobile } from '@/screens/setup/phone-numbers';
 import { sendTest, useSending } from '@/screens/setup/send-test';
 import {
-  activeContacts, contactInfo, hasUnsendableLetters, isLastActive, MAX_CONTACTS, removeContact, saveContact, syncContacts, type SyncResult,
+  activeContacts, contactInfo, hasUnsendableLetters, isLastActive, MAX_CONTACTS, removeContact, saveContact, syncContacts,
 } from '@/services/contact';
 import { relay } from '@/services/relay/client';
 import { buildSosSms } from '@/services/sos-message';
 import { useDbQuery } from '@/state/db';
 import type { ContactInfo } from '@/state/db-api';
-import { useSecure, type Contact } from '@/state/secure';
+import { getSharedPhone, useSecure, type Contact } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 import { spacing } from '@/theme';
 
+import { InviteContacts } from './invite-contacts';
 import { Page, useSubview } from './page';
+import { ShareNumber } from './share-number';
 
-type View_ = { at: 'add' } | { at: 'edit'; id: string } | { at: 'invite' } | { at: 'name' };
+type View_ = { at: 'add' } | { at: 'edit'; id: string } | { at: 'invite'; id?: string } | { at: 'name' } | { at: 'share' };
 
 const INVITE: Partial<Record<ContactInfo['enrolment'], StringKey>> = {
   invited: 'contacts.invited', declined: 'contacts.declined', optedOut: 'contacts.optedOut', enrolled: 'contacts.joined',
@@ -47,7 +49,8 @@ function useContactLine() {
 
 const push = () => void syncContacts().catch(() => {});
 
-function Editor({ id, onDone }: { id: string | null; onDone: () => void }) {
+/** `onDone` gets the id of a contact with a new number, so they can be invited. */
+function Editor({ id, onDone }: { id: string | null; onDone: (added?: string) => void }) {
   const t = useT();
   const contacts = useSecure((s) => s.contacts);
   const old = contacts.find((c) => c.id === id);
@@ -70,9 +73,10 @@ function Editor({ id, onDone }: { id: string | null; onDone: () => void }) {
     };
     setError(next);
     if (next.name || next.phone || !number) return;
-    saveContact({ id: old?.id ?? randomUUID(), name: name.trim(), phone: number, relayStatus: old?.phone === number ? old.relayStatus : undefined }, active);
+    const contactId = old?.id ?? randomUUID();
+    saveContact({ id: contactId, name: name.trim(), phone: number, relayStatus: old?.phone === number ? old.relayStatus : undefined }, active);
     push();
-    onDone();
+    onDone(active && old?.phone !== number ? contactId : undefined);
   };
 
   return (
@@ -115,37 +119,6 @@ function Editor({ id, onDone }: { id: string | null; onDone: () => void }) {
   );
 }
 
-function Invite({ onDone }: { onDone: () => void }) {
-  const t = useT();
-  const contacts = useSecure((s) => s.contacts);
-  const infos = useDbQuery(() => contacts.map((c) => contactInfo(c.id)));
-  const [result, setResult] = useState<SyncResult | 'busy' | null>(null);
-  const configured = relay.configured();
-  const send = async () => {
-    setResult('busy');
-    setResult(await syncContacts().catch(() => 'failed' as const));
-  };
-  return (
-    <>
-      <Scene><Envelope glyph="person" /></Scene>
-      <TitleCard title={t('contacts.inviteTitle')} copy={t(configured ? 'contacts.inviteCopy' : 'contacts.inviteUnavailable')}>
-        {result === 'ok' ? <Text accessibilityRole="alert">{t('contacts.inviteDone')}</Text> : null}
-        {result === 'failed' ? <Text accessibilityRole="alert">{t('contacts.inviteFailed')}</Text> : null}
-        {configured ? <Button title={t('contacts.inviteSend')} loading={result === 'busy'} disabled={!contacts.length} onPress={() => void send()} /> : null}
-        <Button title={t('alerts.done')} variant={configured ? 'ghost' : 'primary'} onPress={onDone} />
-      </TitleCard>
-      {configured && contacts.length ? (
-        <Section title={t('contacts.yours')}>
-          {contacts.map((c, i) => (
-            <Row key={c.id} icon="person" label={c.name}
-              detail={t(!infos[i]!.active ? 'contacts.inactive' : (INVITE[infos[i]!.enrolment] ?? 'contacts.notInvited'))} />
-          ))}
-        </Section>
-      ) : null}
-    </>
-  );
-}
-
 /** The name the SOS text carries, with the exact text the phone would send. */
 function DriverName({ onDone }: { onDone: () => void }) {
   const t = useT();
@@ -175,12 +148,14 @@ export default function Contacts() {
   // Picks up "accepted" and "has the app" from the service.
   useFocusEffect(useCallback(() => { if (useSecure.getState().contacts.length) push(); }, []));
   const done = () => setView(null);
+  const saved = (added?: string) => setView(added && relay.configured() ? { at: 'invite', id: added } : null);
 
   if (view) {
     return (
       <Page title={t('contacts.title')} onBack={done}>
-        {view.at === 'invite' ? <Invite onDone={done} /> : view.at === 'name' ? <DriverName onDone={done} />
-          : <Editor id={view.at === 'edit' ? view.id : null} onDone={done} />}
+        {view.at === 'invite' ? <InviteContacts first={view.id} onDone={done} /> : view.at === 'name' ? <DriverName onDone={done} />
+          : view.at === 'share' ? <ShareNumber />
+          : <Editor id={view.at === 'edit' ? view.id : null} onDone={saved} />}
       </Page>
     );
   }
@@ -207,6 +182,7 @@ export default function Contacts() {
       ) : null}
       <Section>
         <Row icon="sms" label={t('name.title')} detail={name || t('name.none')} chevron onPress={() => setView({ at: 'name' })} />
+        <Row icon="phone" label={t('myNumber.title')} detail={getSharedPhone()?.phone ?? t('myNumber.off')} chevron onPress={() => setView({ at: 'share' })} />
       </Section>
     </Page>
   );

@@ -9,10 +9,11 @@ export function endRole(c: Contact, status: "declined" | "opted_out" | "invalid"
   delete c.member;
 }
 
-export function optOutInProfile(i: Install, phone: string) {
+/** Ends what is linked to this install only: whoever saw an invite code cannot opt the number out elsewhere. */
+export function optOutInProfile(i: Install, id: string) {
   let found = false;
   for (const c of [...i.contacts, ...i.archived ?? []]) {
-    if (c.phone !== phone) continue;
+    if (c.member !== id) continue;
     endRole(c, "opted_out");
     found = true;
   }

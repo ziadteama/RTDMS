@@ -64,15 +64,15 @@ export class PgStore implements Store {
       await db.query("UPDATE invite_attempts SET attempts=$2 WHERE key=$1", [keys[1], JSON.stringify(result.perIp)]);
     });
   }
-  async optOut(phone: string, driver?: string) {
+  async optOut(member: string, driver?: string) {
     return transaction(this.pool, async db => {
       const drivers = await db.query<{ profile: Install }>(`
         SELECT profile FROM installations
         WHERE ($2::uuid IS NULL OR id=$2)
         AND (profile->'contacts' @> $1 OR profile->'archived' @> $1)
-        ORDER BY id FOR UPDATE`, [JSON.stringify([{ phone }]), driver ?? null]);
+        ORDER BY id FOR UPDATE`, [JSON.stringify([{ member }]), driver ?? null]);
       for (const { profile } of drivers.rows) {
-        optOutInProfile(profile, phone);
+        optOutInProfile(profile, member);
         await db.query("UPDATE installations SET profile=$2 WHERE id=$1", [profile.id, profile]);
       }
       return drivers.rows.length > 0;

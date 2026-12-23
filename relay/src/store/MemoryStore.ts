@@ -24,10 +24,10 @@ export class MemoryStore implements Store {
     this.inviteAttempts.set(id, result.perInstall!);
     this.inviteAttempts.set(ip, result.perIp!);
   }
-  async optOut(phone: string, driver?: string) {
+  async optOut(member: string, driver?: string) {
     let found = false;
     for (const i of this.installs.values()) {
-      if (!driver || i.id === driver) found = optOutInProfile(i, phone) || found;
+      if (!driver || i.id === driver) found = optOutInProfile(i, member) || found;
     }
     return found;
   }

@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 export type ContactRegisterStatus = 'pending' | 'ok' | 'opted_out' | 'invalid' | 'failed';
-export type Contact = { id: string; name: string; phone: string; relayStatus?: ContactRegisterStatus };
+export type Contact = { id: string; name: string; phone: string; relayStatus?: ContactRegisterStatus; cloudId?: string };
 export type WifiCredentials = { ssid: string; password: string };
 
 const CONTACTS = 'sahi.contacts';
@@ -71,6 +71,7 @@ export const useSecure = create<SecureState>((set) => ({
     write(CLOUD, null);
     write(CONTACT_CLOUD, null);
     write(CONTACT_ID, null);
+    write(SHARED_PHONE, null);
     set({ contacts: [], wifi: null, piToken: null });
   },
 }));
@@ -86,10 +87,14 @@ const CONTACT_ID = 'sahi.contact_identity';
 const PENDING = 'sahi.cloud_delete';
 export const getContactInstall = () => load<CloudInstall | null>(CONTACT_CLOUD, null);
 export const setContactInstall = (install: CloudInstall | null) => write(CONTACT_CLOUD, install && JSON.stringify(install));
-/** FR-ACC-2: the verified phone. An empty token means "verify again"; consent is kept. */
-export type ContactIdentity = { phone: string; token: string; expiresAt: number; consented: boolean };
+/** FR-ACC-2: the contact sign-in. An empty token means "enter a new invite code"; consent is kept. */
+export type ContactIdentity = { token: string; expiresAt: number; consented: boolean };
 export const getContactIdentity = () => load<ContactIdentity | null>(CONTACT_ID, null);
 export const setContactIdentity = (identity: ContactIdentity | null) => write(CONTACT_ID, identity && JSON.stringify(identity));
+/** FR-CON-4: the number the driver chose to share. Null = stopped sharing (the cloud is told); unset = never shared. */
+const SHARED_PHONE = 'sahi.shared_phone';
+export const getSharedPhone = () => load<{ phone: string | null } | null>(SHARED_PHONE, null);
+export const setSharedPhone = (phone: string | null) => write(SHARED_PHONE, JSON.stringify({ phone }));
 /** FR-SET-3: installs still to be deleted from the cloud. Survives `wipe()` until the service confirms. */
 export const getPendingDeletion = () => load<CloudInstall[]>(PENDING, []);
 export const setPendingDeletion = (installs: CloudInstall[]) => write(PENDING, installs.length ? JSON.stringify(installs) : null);
