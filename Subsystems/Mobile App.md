@@ -183,6 +183,7 @@ needed yet. Move to a WebSocket only if polling proves too slow.
 | GET | `/stream.mjpg` | ✅ exists | Live view (JPEG encoded only while someone is watching) |
 | GET | `/status` | ✅ exists | fps, face, drowsiness, hybrid (call / texting), ms, temp_c |
 | POST | `/calibrate` | ✅ exists | Starts calibration (10 s eyes open, 3 s closed) |
+| POST | `/reset` | ✅ v1.6 | Start drowsiness fresh (PERCLOS, blinks, closures); Drive tab → Reset drowsiness. See [[Eye Calibration#Fresh start after calibration (contract v1.6)]] |
 | GET | `/alert` | 🆕 | Latest fusion decision: `{pattern, reasons, t}` (`AlertPattern` from `fusion/`) |
 | GET | `/physio` | 🆕 | HR, RR, fatigue probability, watch connection |
 | GET / PUT | `/settings` | 🆕 | Thresholds, sensitivities, detectors on/off |

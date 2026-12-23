@@ -31,6 +31,7 @@ class FrameSource(Protocol):
     def stop(self) -> None: ...
     def start_calibration(self) -> None: ...
     def apply_phone_calibration(self, profile: dict[str, Any]) -> None: ...
+    def reset_drowsiness(self) -> None: ...
 
 
 class PhysioSource(Protocol):
@@ -41,6 +42,7 @@ class ScriptedFrameSource:
     def __init__(self, frames: list[FrameResult]) -> None:
         self.frames = tuple(frames)
         self.calibration_calls = 0
+        self.reset_calls = 0
         self.phone_profiles: list[dict[str, Any]] = []
         self._stop = threading.Event()
 
@@ -56,6 +58,9 @@ class ScriptedFrameSource:
 
     def apply_phone_calibration(self, profile: dict[str, Any]) -> None:
         self.phone_profiles.append(dict(profile))
+
+    def reset_drowsiness(self) -> None:
+        self.reset_calls += 1
 
     def stop(self) -> None:
         self._stop.set()
@@ -211,6 +216,12 @@ class StreamPipelineSource:
         if self.shared is None:
             raise RuntimeError("source not started")
         self.shared.submit_phone_calibration(profile)
+
+    def reset_drowsiness(self) -> None:
+        """Start PERCLOS / blink / closure history fresh (same driver profile)."""
+        if self.shared is None:
+            raise RuntimeError("source not started")
+        self.shared.reset = True
 
     def stop(self) -> None:
         if self.shared is not None:

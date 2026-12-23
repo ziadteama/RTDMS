@@ -10,6 +10,7 @@ anything malformed into `null`, never a guess.
 | GET | `/stream.mjpg` | ✅ `stream.py` | ✅ placeholder frames | — | Setup and calibration (never on Drive tab while driving) |
 | GET | `/status` | ✅ `stream.py` | ✅ | ✅ | Drive tab, trips, crash extras (5 Hz) |
 | POST | `/calibrate` | ✅ `stream.py` | ✅ | ✅ | Guided calibration / driving position |
+| POST | `/reset` | ✅ `stream.py` (v1.6) | ✅ | ✅ | Drive tab → Reset drowsiness |
 | GET | `/alert` | 🆕 proposed | ✅ | ✅ | Color, notification, voice, haptics (5 Hz) |
 | GET | `/physio` | 🆕 proposed | ✅ | ✅ | Diagnostics (1 Hz) |
 | GET / PUT | `/settings` | 🆕 proposed | ✅ | ✅ | Diagnostics → Detection / Thresholds |
@@ -70,6 +71,16 @@ No body. Response `{"ok": true}`. The pipeline thread then runs 10 s eyes open +
 the result appears in `/status` → `drowsiness.message`: `"calibrating"` → `"calibrated"` or
 `"calibration failed: <reason>"`. The app's calibration screen times the two steps and reads that
 message; nothing else is needed.
+
+When the run ends, the unit reports `drowsiness.state: "starting"` until the driver's eyes are
+seen open (at most 5 s), then starts PERCLOS, blinks and eye closures fresh, so the eyes-shut
+seconds of the run do not leave the driver "drowsy".
+
+## `POST /reset` (Pi-link v1.6)
+
+No body. Response `{"ok": true}`. Over BLE: `command` `{"cmd":"reset"}`. The unit empties its
+PERCLOS windows, blink and eye-closure history; the driver profile is kept. PERCLOS warms up again
+for about 10 s. Used by the Drive tab's "Reset drowsiness" button (hidden while driving).
 
 ## `GET /alert` (Pi-link v1.3)
 

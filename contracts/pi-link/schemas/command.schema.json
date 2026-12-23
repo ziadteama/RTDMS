@@ -11,6 +11,7 @@
       "enum": [
         "test_alert",
         "calibrate",
+        "reset",
         "restart",
         "shutdown"
       ]

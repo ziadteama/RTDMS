@@ -94,6 +94,8 @@ export const en = {
   'live.sosHint': 'Hold 2 seconds',
   'live.noVideo': 'No video',
   'live.calibrate': 'Set up driving position in Settings',
+  'live.reset': 'Reset drowsiness',
+  'live.resetDone': 'Drowsiness reset',
   'live.speed': '{v} {u}',
   'live.lastTrip': 'Last trip',
   'live.statusPill': 'Monitoring · unit connected',

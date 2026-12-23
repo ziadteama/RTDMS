@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 
 import { Banner } from '@/components/banner';
+import { Button } from '@/components/button';
 import { Dot } from '@/components/dot';
 import { HoldButton } from '@/components/hold-button';
 import { Screen } from '@/components/screen';
@@ -15,6 +16,7 @@ import { calibrationState } from '@/pi/calibration-state';
 import { driverState } from '@/pi/alert';
 import { triggerSos } from '@/services/emergency';
 import { gpsLost } from '@/services/monitor';
+import { pi } from '@/services/pi';
 import { db } from '@/state/db';
 import { useLive } from '@/state/live';
 import { useSettings } from '@/state/settings';
@@ -137,6 +139,24 @@ function ContextLine() {
   );
 }
 
+/** Empties the unit's PERCLOS / blink history, e.g. when eyes shut on purpose still read drowsy. */
+function ResetDrowsiness() {
+  const t = useT();
+  const online = useLive((s) => s.connection === 'online');
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const id = setTimeout(() => setDone(false), 2000);
+    return () => clearTimeout(id);
+  }, [done]);
+  const reset = () => {
+    pi().send('POST', '/reset').then(() => setDone(true), () => undefined);
+  };
+  return (
+    <Button title={done ? t('live.resetDone') : t('live.reset')} icon="restart" variant="ghost" disabled={!online} onPress={reset} />
+  );
+}
+
 function Sos() {
   const t = useT();
   return <HoldButton label={t('live.sos')} hint={t('live.sosHint')} onComplete={() => triggerSos('manual')} />;
@@ -168,6 +188,7 @@ export function Live() {
       <StatusPill />
       <State size="full" />
       <ContextLine />
+      <ResetDrowsiness />
       <Sos />
       <LastTrip />
     </Screen>

@@ -19,6 +19,7 @@ def handle_command(
     on_command: Callable[[str, dict[str, Any]], None],
     start_calibration: Callable[[], None] | None,
     apply_phone_calibration: Callable[[dict[str, Any]], None] | None,
+    reset_drowsiness: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {"ok": True}
     if "id" in payload:
@@ -40,6 +41,10 @@ def handle_command(
                     apply_phone_calibration(profile)
                 except ValueError as exc:
                     result.update(ok=False, error=str(exc)[:64] or "invalid profile")
+        elif cmd == "reset":
+            if reset_drowsiness is None:
+                raise RuntimeError("reset unavailable")
+            reset_drowsiness()
         elif cmd in ("restart", "shutdown"):
             on_command(cmd, payload)
         else:

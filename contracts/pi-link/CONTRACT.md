@@ -1,4 +1,4 @@
-# Pi ↔ phone link contract (version 1.5)
+# Pi ↔ phone link contract (version 1.6)
 
 Single source of truth for the Sahi app (`app/`) and the Pi runtime (`pi/`). Design rationale:
 `Subsystems/Phone-Pi Link.md`. **Owner: the coordinator.** Neither side edits this directory
@@ -130,6 +130,17 @@ ratio**:
   "driving position" run).
 - Status: `drowsiness.message = "calibrated (phone)"`, `calibrated: true`, `calibration: "ok"`.
 
+## Drowsiness reset (v1.6)
+
+`command` `{"cmd":"reset"}` (HTTP `POST /reset`, empty body) starts the unit's drowsiness fresh:
+PERCLOS windows, blink and eye-closure history are emptied; the driver profile is kept. Answered
+with `{"ok":true}`. The PERCLOS windows are 20 s and 60 s, so without it eyes-shut seconds (for
+example right after calibration) keep the driver "drowsy" for up to a minute.
+
+A Pi-camera calibration run does this by itself: when it ends, `drowsiness.state` is `"starting"`
+(nothing to alert on) until the driver's eyes are seen open, at most 5 s, then the history starts
+fresh.
+
 ## HTTP (Wi-Fi) endpoints that remain
 
 | Method | Path | Notes |
@@ -137,6 +148,7 @@ ratio**:
 | GET | `/stream.mjpg` | unchanged (`models/distraction/scripts/stream.py`): MJPEG, ~640 px, q70, ≤ 10 fps, encodes only while a viewer is connected |
 | GET | `/incidents`, `/incidents/<id>/{clip.mp4,data.jsonl,meta.json}` | as above |
 | POST | `/calibrate` | empty body = Pi-camera run; `phone_calibration` body = apply the phone ratio (see above) |
+| POST | `/reset` | empty body: start drowsiness fresh (v1.6, see above) |
 | POST | `/incident` | same body as `incident_request`, response `incident_response`; BLE fallback only |
 
 HTTP requests carry the token as `Authorization: Bearer <token>`. `GET /status`, `/alert`,
@@ -154,6 +166,7 @@ payloads as their BLE counterparts, but the app uses BLE for them once the BLE t
 | 1.3 | 2026-11-23 | CR-CLOCK-PHYSIO: one time model (§Time; `t_src`; `clock` every 60 s); `physio` drops `fatigue_probability`, adds `worn`, `hr_baseline_bpm`, `hr_delta_bpm`, `hr_trend_bpm_per_10min` (`quality` = heart-rate stream quality); `alert.emergency` (`"unresponsive"`); `health.physio_diag` (incl. watch alert round-trip p50/p95); characteristic 0b `watch_alert` for the Garmin watch |
 | 1.4 | 2026-11-23 | Additive (CR-CALIB-STEP): `status.calibration_step` (`waiting_face` / `countdown_open` / `open` / `countdown_closed` / `closed`) and `calibration_left_s` while the unit calibrates, so the phone follows the unit's run instead of its own timers |
 | 1.5 | 2026-11-23 | Additive (CR-ALERT-POLICY): `alert.episode` — the Pi's alert policy turns per-frame decisions into stable episodes (one alert at a time by priority, held 3 s after its cause clears, cooldown before the same alert restarts, silent while calibrating). Phone and watch start sound / voice / vibration once per episode or escalation, never per notify |
+| 1.6 | 2026-11-23 | Additive: `command` `"reset"` / `POST /reset` starts drowsiness fresh (PERCLOS, blinks, closures; profile kept); a Pi-camera calibration run starts fresh by itself once the eyes reopen (≤ 5 s, `state: "starting"` meanwhile) |
 
 ## Open questions for the spike (P1) and first integration
 

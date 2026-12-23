@@ -128,6 +128,13 @@ def test_command_and_failures(service: PhoneService) -> None:
     service.start_calibration = source.start_calibration
     write(service, Char.COMMAND, {"cmd": "calibrate"})
     assert source.calibration_calls == 1
+    write(service, Char.COMMAND, {"cmd": "reset", "id": "r"})
+    assert json.loads(service.port.notifications[-1][1]) == {
+        "ok": False, "id": "r", "error": "command failed"}  # no source wired: bounded failure
+    service.reset_drowsiness = source.reset_drowsiness
+    write(service, Char.COMMAND, {"cmd": "reset", "id": "r"})
+    assert source.reset_calls == 1
+    assert json.loads(service.port.notifications[-1][1]) == {"ok": True, "id": "r"}
     calls = []
     service.on_command = lambda cmd, body: calls.append(cmd)
     write(service, Char.COMMAND, {"cmd": "restart"})

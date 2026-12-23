@@ -81,6 +81,12 @@ export class BleTransport implements PiTransport {
         return res;
       }
 
+      if (path === '/reset') {
+        const res = (await this.link.command({ cmd: 'reset' }, timeoutMs)) as { ok?: boolean; error?: string } | null;
+        if (res && res.ok === false) throw new PiHttpError(400, path);
+        return res;
+      }
+
       if (path === '/incident') {
         const res = (await this.link.incident(body, timeoutMs)) as { ok?: boolean; error?: string } | null;
         if (res && res.ok === false) throw new PiHttpError(400, path);

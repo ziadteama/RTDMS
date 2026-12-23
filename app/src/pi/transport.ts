@@ -154,6 +154,7 @@ export class DemoTransport implements PiTransport {
       this.calibrating = Date.now() + 13_000;
       return { ok: true };
     }
+    if (path === '/reset') return { ok: true };
     if (path === '/test_alert') {
       this.test = { pattern: b.pattern as AlertPattern, until: Date.now() + 3000 };
       return { ok: true };

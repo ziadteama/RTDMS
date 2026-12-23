@@ -65,7 +65,9 @@ writes bypass phone auth and synchronously reuse `GarminPhysioSource.handle_writ
 and `GarminRrReceiver.handle_write`. Reads remain available without auth.
 Invalid JSON/schema writes are counted and dropped; unknown properties are stripped.
 Unknown command names fail the enum schema and are dropped; dispatch failures return
-bounded errors. Restart/shutdown callbacks only log by default.
+bounded errors. Restart/shutdown callbacks only log by default. `reset` (contract v1.6)
+calls `FrameSource.reset_drowsiness`, which starts PERCLOS / blink / closure history fresh on the
+pipeline thread (see `Subsystems/Eye Calibration.md`).
 
 `ble/contract.py` caches all validators once. It searches `RTDMS_CONTRACT_DIR`, then
 repository ancestors (`contracts/pi-link`, the single source of truth; no vendored copy,

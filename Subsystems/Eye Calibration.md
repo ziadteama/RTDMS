@@ -93,3 +93,49 @@ Intro (about 20 s, park first), framing (oval + three ticks: face in oval, good 
 - **Not verified on the device**: camera and face view on the real phone, voice and haptic cues, real sync to the Pi.
 - **Build**: all of the above is in the PR app/phone-calibration (guided screens, entry points, native view, maths, sync); dev build 00006dd7-29c3-48d8-8110-ea1f2838c5bf on EAS.
 - Pi-side limits (cross-camera assumption unvalidated, BLE untested) are listed under [[#Limitations and unvalidated assumptions]].
+
+## Fresh start after calibration (contract v1.6)
+
+Branch `pi/perclos-reset-after-calibration` (2026-11-23). Contract: `contracts/pi-link/CONTRACT.md` → "Drowsiness reset (v1.6)".
+
+### Problem
+
+The Pi-camera run ends with 3 s of eyes shut on purpose. The unit already rebuilt its drowsiness pipeline the moment the run ended, but the driver's eyes were usually still shut then. Those seconds landed in the brand-new PERCLOS windows (20 s fast, 60 s primary): 2–3 s closed out of the first 10 s reads as 20–30 %, above the drowsy threshold (25 %). PERCLOS only drops as open-eye time fills the window, so the unit kept reporting **drowsy** for up to a minute after a good calibration.
+
+### Automatic fresh start (Pi-camera run)
+
+`models/distraction/scripts/drowsiness.py` (`Drowsiness.feed`):
+
+1. When the run ends (success **or** failure), the unit reports nothing: `drowsiness.state` is `"starting"`, so fusion has nothing to alert on.
+2. It waits until the eyes are seen open (`EyeState.OPEN`), at most `REOPEN_GRACE_S` = 5 s.
+3. Then `Drowsiness.reset()` rebuilds the face pipeline: PERCLOS windows, blink and eye-closure history start empty; the new (or, after a failure, the old) driver profile is kept.
+4. PERCLOS then warms up for about 10 s (`min_window_s`) before it reports again; a long eye closure can still alert meanwhile.
+
+The phone-calibration path (`POST /calibrate` with a `phone_calibration` body) is unchanged: it already rebuilds the pipeline when the profile arrives, after the eyes are open again.
+
+### Manual reset
+
+For any other time eyes-shut seconds should not count (a test, a demo, a false start):
+
+| Path | How |
+|---|---|
+| App | Live tab → **Reset drowsiness** (hidden in the driving view, so it cannot clear a real alert while driving) |
+| BLE | `command` `{"cmd":"reset"}` → `{"ok":true}` |
+| HTTP | `POST /reset`, empty body → `{"ok":true}` (also a button on the `stream.py` camera page) |
+
+Effect: same as step 3 above. Profile and calibration stay; only the history is emptied. The request is queued (`Shared.reset`) and applied on the pipeline thread on the next frame.
+
+### Code
+
+- Pi vision: `models/distraction/scripts/drowsiness.py` (`reset()`, `reopen_deadline`, `REOPEN_GRACE_S`), `models/distraction/scripts/stream.py` (`Shared.reset`, `POST /reset`, page button).
+- Pi runtime: `pi/src/rtdms_pi/sources.py` (`FrameSource.reset_drowsiness`), `pi/src/rtdms_pi/ble/handlers_command.py` (`cmd == "reset"`), `ble/phone_service.py`, `ble/server.py`.
+- Contract: `contracts/pi-link/schemas/command.schema.json` (`reset` in the `cmd` enum), `CONTRACT.md` v1.6. Additive: `CONTRACT_VERSION` stays `1`, so old apps and units keep working (an old unit drops `reset` as not in its command enum; the app's request times out and the button just does not confirm).
+- App: `app/src/screens/live/index.tsx` (`ResetDrowsiness`), `app/src/pi/ble/codec.ts`, `app/src/pi/ble/transport.ts` (`/reset` → BLE command), `app/src/pi/transport.ts` (demo), `app/mock-pi/server.ts`, `app/src/i18n/en.ts` (`live.reset`, `live.resetDone`).
+
+### Tests and status
+
+- `models/distraction/tests/test_fresh_after_calibration.py` (4 tests: quiet until eyes open then fresh, grace ends after 5 s, failed run also starts fresh, manual reset). With the existing calibration tests: 26 passed, `ruff` clean.
+- `pi/tests/test_ble_service.py`: `reset` without a source → bounded failure, with a source → `{"ok":true}`. Touched `pi/` suites: 85 passed. `contracts/pi-link/validate.py`: all fixtures ok.
+- App: `transport.test.ts` gained a `reset` case. **Not run**: Jest and `tsc` (no Node.js on the machine that made the change).
+- **Not verified on hardware**: the reopen detection and the reset on the real Pi, and the button on a phone.
+- Contract change still needs the coordinator's ACK (see the contract's change process).

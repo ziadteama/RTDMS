@@ -45,6 +45,7 @@ class PhoneService:
         garmin: GarminPhysioSource | None = None,
         start_calibration: Callable[[], None] | None = None,
         apply_phone_calibration: Callable[[dict[str, Any]], None] | None = None,
+        reset_drowsiness: Callable[[], None] | None = None,
         validate_outgoing: bool = False,
         watch_alert: WatchAlert | None = None,
     ) -> None:
@@ -54,6 +55,7 @@ class PhoneService:
         self.auth, self.health_fn, self.on_command = auth, health_fn, on_command
         self.start_calibration = start_calibration
         self.apply_phone_calibration = apply_phone_calibration
+        self.reset_drowsiness = reset_drowsiness
         self.stats = ServiceStats()
         self.watch_alert = watch_alert if watch_alert is not None else WatchAlert()
         self.notifier = Notifier(
@@ -188,6 +190,7 @@ class PhoneService:
                     self.on_command,
                     self.start_calibration,
                     self.apply_phone_calibration,
+                    self.reset_drowsiness,
                 ),
             )
         elif char == Char.INCIDENT:

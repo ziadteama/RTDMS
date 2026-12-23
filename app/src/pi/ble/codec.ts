@@ -80,7 +80,7 @@ export function clockPayload(nowMs: number = Date.now()): { phone_ms: number } {
   return { phone_ms: Math.round(nowMs) };
 }
 
-export type CommandType = 'test_alert' | 'calibrate' | 'restart' | 'shutdown';
+export type CommandType = 'test_alert' | 'calibrate' | 'reset' | 'restart' | 'shutdown';
 
 export type CommandPayloadOptions = {
   pattern?: 'none' | 'short_beep' | 'repeated' | 'continuous' | 'max';

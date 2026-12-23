@@ -60,6 +60,7 @@ td{padding:2px 10px 2px 0}h1{font-size:18px;margin:0 0 8px}</style></head><body>
 <img src="/stream.mjpg" alt="camera"><div id="s"><h1>RTDMS distraction</h1>
 <button onclick="fetch('/calibrate',{method:'POST'})">
 Calibrate drowsiness (10 s open, 3 s closed)</button>
+<button onclick="fetch('/reset',{method:'POST'})">Reset drowsiness</button>
 <table id="t"></table></div>
 </main><script>
 async function tick(){try{const r=await fetch('/status');const s=await r.json();
@@ -102,6 +103,7 @@ class Shared:
         self.running = True
         self.exit_code = 0  # non-zero when the pipeline thread died (camera missing, crash)
         self.calibrate = False  # set by POST /calibrate, consumed by the pipeline thread
+        self.reset = False  # set by POST /reset: start drowsiness fresh (PERCLOS, blinks)
 
         self.phone_calibration: dict | None = None  # guarded by cond
         self.calibration_error: str | None = None  # guarded by cond
@@ -187,6 +189,9 @@ def pipeline_loop(args, shared: Shared) -> None:
                 if shared.calibrate:
                     shared.calibrate = False
                     drowsy.start_calibration()
+                if shared.reset:
+                    shared.reset = False
+                    drowsy.reset()
                 with shared.cond:
                     payload = shared.phone_calibration
                     error = shared.calibration_error
@@ -320,6 +325,9 @@ def make_handler(shared: Shared):
                     self._send(json.dumps({"ok": False, "error": reason}).encode(),
                                "application/json", 400)
                     return
+                self._send(b'{"ok": true}', "application/json")
+            elif self.path.startswith("/reset"):
+                shared.reset = True
                 self._send(b'{"ok": true}', "application/json")
             else:
                 self.send_error(404)

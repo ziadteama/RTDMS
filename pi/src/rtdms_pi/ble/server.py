@@ -72,6 +72,7 @@ async def run_ble(
         garmin=garmin if isinstance(garmin, GarminPhysioSource) else None,
         start_calibration=runtime.frame_source.start_calibration,
         apply_phone_calibration=runtime.frame_source.apply_phone_calibration,
+        reset_drowsiness=runtime.frame_source.reset_drowsiness,
         validate_outgoing=config.debug_validate,
         watch_alert=runtime.watch_alert,
     )

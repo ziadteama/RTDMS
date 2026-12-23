@@ -127,6 +127,10 @@ class Drowsiness:
         self.banner: list[str] = []
         self.message = "" if self.calibrated else "not calibrated: press Calibrate"
         self.report = None
+        # Set when a Pi-camera calibration ends: the driver's eyes are usually still shut, and those
+        # seconds would sit in the fresh PERCLOS window (and flag drowsy) for up to a minute. Until
+        # the eyes are seen open (or REOPEN_GRACE_S passes) nothing is reported; then a clean start.
+        self.reopen_deadline: float | None = None
 
     def _new_pipeline(self):
         from dms_face.pipeline import FacePipeline
@@ -136,6 +140,14 @@ class Drowsiness:
         self.given = _GivenLandmarks()
         pipe.landmarker = self.given
         return pipe
+
+    REOPEN_GRACE_S = 5.0
+
+    def reset(self) -> None:
+        """Start drowsiness fresh: empty PERCLOS / blink / closure history, same profile."""
+        self.pipe.close()
+        self.pipe = self._new_pipeline()
+        self.report, self.reopen_deadline = None, None
 
     def start_calibration(self) -> None:
         self.calib = Calibration(self.cfg, self.profile_name)
@@ -168,6 +180,7 @@ class Drowsiness:
 
     def feed(self, t: float, landmarks) -> dict:
         """landmarks: (478, 2) driver-view pixels from the distraction pipeline, or None."""
+        from dms_face.blink import EyeState
         from dms_face.landmarker import LandmarkFrame
 
         if landmarks is None:
@@ -176,7 +189,10 @@ class Drowsiness:
             pts = np.asarray(landmarks, dtype=np.float64)[:, :2]
             self.given.frame = LandmarkFrame(None, pts, len(pts) >= 478, None, None)
         res = self.pipe.process(None, t)
-        if res.report is not None:
+        if self.reopen_deadline is not None:
+            if res.eye_state is EyeState.OPEN or t >= self.reopen_deadline:
+                self.reset()
+        elif res.report is not None:
             self.report = res.report
         if self.calib is not None:
             self.banner, done = self.calib.update(res)
@@ -189,6 +205,7 @@ class Drowsiness:
                 except ValueError as e:  # eyes did not separate: keep the old profile
                     self.message = f"calibration failed: {e}"
                 self.calib, self.banner = None, []
+                self.report, self.reopen_deadline = None, t + self.REOPEN_GRACE_S
         r = self.report
         return {
             "state": r.state.value if r else "starting",

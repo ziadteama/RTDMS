@@ -190,6 +190,7 @@ const server = createServer(async (req, res) => {
         calibration = { until: now() + 13 }; // stream.py: 10 s eyes open + 3 s closed
         return json(res, { ok: true });
       }
+      if (path === '/reset') return json(res, { ok: true }); // stream.py: drowsiness starts fresh
       if (path === '/test_alert') {
         const b = (await body(req)) as { pattern?: string };
         const pattern = ALERT_PATTERNS.find((p) => p === b.pattern);

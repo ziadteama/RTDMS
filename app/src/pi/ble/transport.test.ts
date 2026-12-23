@@ -121,6 +121,16 @@ describe('BleTransport', () => {
       expect(res).toEqual({ ok: true });
     });
 
+    it('sends reset as the reset command', async () => {
+      fakeLink.handlers.command = (b) => {
+        expect(b).toEqual({ cmd: 'reset' });
+        return { ok: true };
+      };
+
+      const res = await transport.send('POST', '/reset');
+      expect(res).toEqual({ ok: true });
+    });
+
     it('sends calibrate with profile in body', async () => {
       const profile = { closed_ratio: 0.35, ear_open: 0.28 };
       fakeLink.handlers.command = (b) => {
