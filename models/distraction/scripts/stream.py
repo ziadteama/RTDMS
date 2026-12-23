@@ -190,7 +190,9 @@ def pipeline_loop(args, shared: Shared) -> None:
                 break
             if args.rotate:
                 gray = cv2.rotate(gray, ROTATE[args.rotate])
-            res = pipe.process(gray, t)
+            # The drinking check's last pose (at most ~0.15 s old) lets the phone rule drop a
+            # phone lying away from both hands; the pipeline's own pose is off without texting.
+            res = pipe.process(gray, t, held.kp if held is not None else None)
             n += 1
             dz = None
             if drowsy is not None:

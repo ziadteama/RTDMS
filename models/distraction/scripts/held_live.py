@@ -5,8 +5,8 @@ Hand at the mouth + something in the hand -> DRINKING (IR product; eating not re
 - pose (YOLO26n-pose 320, NCNN) ~6.7 / s gives the wrists;
 - hand within K = 1.25 face heights of the mouth -> a hand-weighted square that also covers the
   bottle body (not the old face-centred 2× face-height box);
-- held_food3.onnx on that 128 px grey crop: cup_bottle / empty_hand / food; P(cup)+P(food) is the
-  object score. Alert name is always drinking.
+- held_food3.onnx on that 128 px grey crop: cup_bottle / empty_hand / food; P(cup) is the
+  drinking score, and it must be above P(food). Alert name is always drinking.
 - ON when >= 3 of the last 5 samples have an object (threshold from held_params.json p); OFF at
   <= 1 of 5. Phone veto while call/texting is on OR the ear crop already sees a phone (> 0.5).
 
@@ -25,7 +25,8 @@ import cv2
 import numpy as np
 
 DIST = Path(__file__).resolve().parents[1]
-sys.path.append(str(DIST / "action_v1" / "src"))  # after scripts/: action_v1/src has its own hybrid.py etc.
+# action_v1/src goes after scripts/: it has its own hybrid.py
+sys.path.append(str(DIST / "action_v1" / "src"))
 
 from held_runtime import H, K, pose_mouth, square_cover  # noqa: E402
 
@@ -138,9 +139,9 @@ class HeldLive:
         obj, has, seen = None, False, None
         if near:
             p_cup, p_food = self._classify(gray)
-            # Cup + food mass = "something in hand"; IR product alert is drinking only.
-            has = (p_cup + p_food) >= self.p_object
-            obj = round(p_cup + p_food, 2)
+            # Drinking needs a cup or bottle. Food at the mouth is not drinking.
+            has = p_cup >= self.p_object and p_cup > p_food
+            obj = round(p_cup, 2)
             if has:
                 seen = "drink"
         self.window.append(has)

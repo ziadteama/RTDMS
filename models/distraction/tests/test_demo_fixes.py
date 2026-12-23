@@ -21,7 +21,8 @@ def make_hybrid(monkeypatch, top: str, p: float = 0.9):
     h.ear = lambda crop: np.array([0.0])
     h.logic = hybrid.AlertLogic(alerts=("call",), use_talk=False, phone_p=hybrid.EAR_P)
     h.last, h.boxes = {}, None
-    monkeypatch.setattr(hybrid, "crops", lambda g, lm: ((None, None, None, None), None, 0.0))
+    crop = np.zeros((4, 4), np.uint8)
+    monkeypatch.setattr(hybrid, "crops", lambda g, lm: ((crop,) * 4, None, 0.0))
     return h
 
 

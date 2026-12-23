@@ -184,8 +184,11 @@ class DistractionPipeline:
 
     # -- per frame -------------------------------------------------------------
 
-    def process(self, frame: np.ndarray, t: float) -> FrameResult:
-        """frame: grayscale (H, W) as on the IR camera, or BGR (H, W, 3) (live colour mode)."""
+    def process(self, frame: np.ndarray, t: float,
+                kpts: np.ndarray | None = None) -> FrameResult:
+        """frame: grayscale (H, W) as on the IR camera, or BGR (H, W, 3) (live colour mode).
+        kpts: simple mode only, the driver's COCO-17 keypoints (view pixels) from a pose model
+        the caller already runs; used when the pipeline's own pose gives no person."""
         tm: dict[str, float] = {}
         p = self.pcfg
 
@@ -212,7 +215,7 @@ class DistractionPipeline:
         tm["facemesh"] = (time.perf_counter() - t0) * 1000
 
         if self.simple is not None:
-            return self._simple_result(view, face, t, tm, ran)
+            return self._simple_result(view, face, t, tm, ran, kpts)
 
         t0 = time.perf_counter()
         if self.hands is not None and self._i % max(1, p.hands.every_n) == 0:
@@ -289,7 +292,8 @@ class DistractionPipeline:
                            ear_levels, variant, self._person if self.pose_on else None, clf,
                            mouth, clf_alt)
 
-    def _simple_result(self, view, face, t: float, tm: dict, ran: bool) -> FrameResult:
+    def _simple_result(self, view, face, t: float, tm: dict, ran: bool,
+                       kpts: np.ndarray | None) -> FrameResult:
         t0 = time.perf_counter()
         if self.pose is not None and self.pose_on and self._i % max(1, self.pcfg.pose.every_n) == 0:
             from .pose import driver_person
@@ -301,7 +305,8 @@ class DistractionPipeline:
         t0 = time.perf_counter()
         dets = [d for d in self._dets if d.cls in ("phone", "drink", "food")]
         person = self._person if self.pose_on else None
-        behaviours = self.simple.update(t, face, dets, person.kpts if person is not None else None)
+        behaviours = self.simple.update(t, face, dets,
+                                        person.kpts if person is not None else kpts)
         level = max((v["level"] for v in behaviours.values()), key=LEVEL_RANK.__getitem__)
         zone = self.simple.zone
         ev = FrameEvidence(behaviours={}, head_down=None, head_down_s=0.0, chewing=None,

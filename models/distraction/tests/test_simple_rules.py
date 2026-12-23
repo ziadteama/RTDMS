@@ -56,6 +56,50 @@ def test_phone_alerts_without_a_face():
     assert out["phone"]["level"] == "alert"
 
 
+PHONE = [Detection("phone", 0.7, Box(100, 100, 140, 180))]  # reach = 1.5 x 80 = 120 px
+FAR, NEAR = (500, 500), (120, 170)
+
+
+def _wrists(left, right, conf=(0.9, 0.9)):
+    k = np.zeros((17, 3))
+    k[9], k[10] = (*left, conf[0]), (*right, conf[1])
+    return k
+
+
+@pytest.mark.parametrize("kpts, level", [
+    (_wrists(FAR, FAR), "none"),  # resting phone: both hands seen elsewhere
+    (_wrists(NEAR, FAR), "alert"),  # either hand
+    (_wrists(FAR, NEAR), "alert"),
+    (_wrists((140, 290), FAR), "alert"),  # wrist joint a hand's length below the phone
+    (_wrists(FAR, FAR, conf=(0.9, 0.1)), "alert"),  # the hidden hand may hold it
+    (_wrists(FAR, FAR, conf=(0.1, 0.1)), "alert"),
+    (None, "alert"),  # no pose
+])
+def test_phone_rejected_only_when_both_wrists_are_away(kpts, level):
+    r = SimpleRules(SimpleRulesConfig())
+    for i in range(45):
+        out = r.update(i / FPS, face(), PHONE, kpts)
+    assert out["phone"]["level"] == level
+
+
+def test_resting_phone_does_not_hide_a_held_one():
+    held = Detection("phone", 0.5, Box(480, 480, 520, 540))
+    r = SimpleRules(SimpleRulesConfig())
+    for i in range(45):
+        out = r.update(i / FPS, face(), [*PHONE, held], _wrists(FAR, FAR))
+    assert out["phone"]["level"] == "alert" and out["phone"]["confidence"] == 0.5
+
+
+def test_missed_boxes_and_wrists_do_not_restart_the_phone_alert():
+    r, levels = SimpleRules(SimpleRulesConfig()), []
+    for i in range(300):
+        dets = [] if i % 5 == 0 else PHONE  # the detector misses every fifth frame
+        kpts = _wrists(FAR, FAR) if i % 7 == 0 else _wrists(NEAR, FAR)  # a bad pose now and then
+        levels.append(r.update(i / FPS, face(), dets, kpts)["phone"]["level"])
+    assert levels[-1] == "alert"
+    assert sum(a != b for a, b in zip(levels, levels[1:], strict=False)) == 1
+
+
 def test_drink_only_at_the_lower_face():
     r = SimpleRules(SimpleRulesConfig())
     lap = [Detection("drink", 0.8, Box(300, 400, 340, 470))]  # cup in the lap

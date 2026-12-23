@@ -5,7 +5,7 @@ One Pi-sized detector (yolo26n, 416 px, NCNN `models/det_v2b_416_ncnn_model`) an
 
 | rule | |
 |---|---|
-| phone box in >= 60 % of the last 1 s | phone ALERT |
+| phone box in >= 60 % of the last 1 s; when a pose is available, a box more than 1.5 box lengths from both visible wrists does not count (a hidden wrist or no pose never rejects it) | phone ALERT |
 | drink box overlapping the lower face (nose tip .. chin + 0.35 fw), 0.5 s | drinking ALERT |
 | food box overlapping the lower face, 0.5 s | eating ALERT |
 

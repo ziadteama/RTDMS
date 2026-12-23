@@ -132,3 +132,21 @@ def test_simple_mode_needs_no_hand_model(tmp_path):
     s = Script(timeline)
     pipe = DistractionPipeline(p, r, (640, 640), detector=s, facemesh=s)
     assert pipe.hands is None and pipe.simple is not None
+
+
+def test_simple_mode_uses_the_callers_wrists():
+    """The stream passes the drinking check's pose: a phone away from both hands stays quiet."""
+    p = PipelineConfig()
+    p.rectify.enabled = p.pose.enabled = False
+    r = RulesConfig()
+    r.mode, r.simple.texting = "simple", False
+    s = Script(lambda t: ({"pitch": 0.0}, [det("phone", 330, 450, 40, 70)]))
+    away = np.zeros((17, 3))
+    away[[9, 10]] = (50, 50, 0.9)
+    levels = {}
+    for name, kpts in (("resting", away), ("no pose", None)):
+        pipe = DistractionPipeline(p, r, (640, 640), detector=s, facemesh=s)
+        for i in range(2 * FPS):
+            res = pipe.process(np.zeros((640, 640), np.uint8), i / FPS, kpts)
+        levels[name] = (res.level, res.behaviours["phone"]["level"])
+    assert levels == {"resting": ("none", "none"), "no pose": ("alert", "alert")}
