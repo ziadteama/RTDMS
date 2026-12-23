@@ -120,7 +120,7 @@ A phone `incident` write is mapped onto Pi monotonic time with the clock offset 
 
 **ffmpeg is a system package** (`sudo apt install ffmpeg`); `install.sh` only warns when it is missing.
 
-Limits: clips recorded while a viewer is connected carry the stream's overlays (mesh dots, alert banner) for that part. The Pi has no "monitoring paused" state (the app's pause only stops the phone), so frames are still buffered in memory. A runtime stop inside the 5 s tail loses that incident.
+Limits: clips recorded while a viewer is connected carry the stream's overlays (mesh dots, alert banner) for that part. `settings.paused` (contract 1.9) silences alerts and the buzzer only; frames are still buffered in memory. A runtime stop inside the 5 s tail loses that incident.
 
 Tests (`tests/incidents/test_clip_frames.py`) push synthetic JPEGs through the source, ring, sink, store, real ffmpeg and HTTP route and check codec, pixel format, faststart, frame count and duration with ffprobe; they ran on an x86 laptop. They skip without ffmpeg/ffprobe or Pillow, so the Docker `verify` image skips the end-to-end one. The OpenCV encoder (`encode_view`) has not been executed anywhere: the test environment has no OpenCV.
 

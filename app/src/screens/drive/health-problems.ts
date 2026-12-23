@@ -11,6 +11,8 @@ export type Problem = { title: StringKey; detail: StringKey; fix: Fix };
 
 export type HealthInputs = {
   paused: boolean;
+  /** Paused, but the unit has not confirmed it. */
+  unitMayAlert?: boolean;
   online: boolean;
   /** null while connected = the unit's health could not be read. */
   health: PiHealth | null;
@@ -31,7 +33,7 @@ export type HealthInputs = {
 export function healthProblems(i: HealthInputs): Problem[] {
   const out: Problem[] = [];
   const add = (title: StringKey, detail: StringKey, fix: Fix) => out.push({ title, detail, fix });
-  if (i.paused) add('banner.paused', 'live.paused.sub', 'resume');
+  if (i.paused) add('banner.paused', i.unitMayAlert ? 'live.paused.unitOn' : 'live.paused.sub', 'resume');
   if (i.online) {
     const h = i.health;
     if (!h) add('health.unknown', 'health.unknownSub', 'recheck');

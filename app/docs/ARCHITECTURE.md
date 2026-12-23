@@ -268,4 +268,4 @@ web the module is `null` and callers fall back (open the SMS composer / dialer, 
 | Emergency contacts unreadable | Sahi retries at SOS start. If the read still fails, the countdown and result say that SOS contacts are unavailable and offer the manual call path. |
 | Crash while the app is in the background | `sos` notification with a full-screen intent opens the countdown |
 | App killed mid-trip | the open trip is closed at its last recorded moment on next start |
-| Monitoring paused | poller, trips, alerts and crash detection all stop; the unit keeps buzzing |
+| Monitoring paused | poller, trips, alerts and crash detection all stop. The Bluetooth link stays up and `pause-sync.ts` tells the unit (pi-link 1.9); until the unit confirms, the screen says it may still sound alerts |

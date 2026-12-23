@@ -18,6 +18,7 @@ import { calibrationState } from '@/pi/calibration-state';
 import { parseHealth } from '@/pi/parse';
 import type { PiHealth } from '@/pi/types';
 import { activeContacts } from '@/services/contact';
+import { useUnitMayAlert } from '@/services/pause-sync';
 import { permission, type PermissionKey } from '@/services/permissions';
 import { pi } from '@/services/pi';
 import { useDbQuery } from '@/state/db';
@@ -81,6 +82,7 @@ export default function Health() {
 
   const now = useNow(5000);
   const paused = useSettings((s) => s.paused);
+  const unitMayAlert = useUnitMayAlert();
   const crashEnabled = useSettings((s) => s.crashDetection);
   const gpsFresh = useLive((s) => !gpsLost(s.gpsAt, Math.max(now, Date.now())));
   const motionOk = useLive((s) => s.armReason !== 'no_motion');
@@ -112,7 +114,7 @@ export default function Health() {
   const current = checked?.online === online ? checked : null;
   const problems = checked && current
     ? healthProblems({
-        paused, online, health: checked.health, seesFace, calibrationNeeded, crashEnabled, gpsFresh, motionOk, serviceRefused,
+        paused, unitMayAlert, online, health: checked.health, seesFace, calibrationNeeded, crashEnabled, gpsFresh, motionOk, serviceRefused,
         batteryRestricted: checked.batteryRestricted, permissionsMissing: checked.missing.length > 0, contacts, contactsUnavailable, exactAlarmsDenied: checked.exactAlarmsDenied,
       })
     : [];

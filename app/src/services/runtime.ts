@@ -13,12 +13,13 @@ import { syncContactsIfNeeded } from './contact';
 import { startIncidentDelivery } from './incident-delivery';
 import { startMonitor } from './monitor';
 import { startMonitorStatus } from './monitor-status';
+import { startPauseSync } from './pause-sync';
 import { startPoller } from './poller';
 import { startTripManager } from './trips';
 
 /**
  * Starts the background services once the driver has consented and finished onboarding, and
- * stops all of them while monitoring is paused. Restarts them when the Pi source changes.
+ * stops them while monitoring is paused, except the link that tells the unit so. Restarts them when the Pi source changes.
  */
 export function useRuntime(): void {
   const onboarded = useSettings((s) => s.onboarded);
@@ -53,9 +54,11 @@ export function useRuntime(): void {
 
   // Not gated on onboarding: pairing happens during it and the pair screen waits for the link.
   // The service watches the pairing in the stores itself (and sits idle with no timers if none).
+  // It stays up during a pause: the unit resumes its own alerts once this phone is gone.
   useEffect(() => {
-    if (!paused) return startBleLink();
-  }, [paused]);
+    const stops = [startBleLink(), startPauseSync()];
+    return () => stops.forEach((stop) => stop());
+  }, []);
 
   useEffect(() => {
     if (!onboarded || paused) return;

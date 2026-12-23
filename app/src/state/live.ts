@@ -36,6 +36,8 @@ export type LiveState = {
   serviceRefused: boolean;
   /** Per-category sensitivity on the unit: `saved` only after the unit sent it back. */
   sensitivitySync: 'waiting' | 'saved' | 'unsupported' | 'failed';
+  /** Whether the unit confirmed the driver's pause or resume (pi-link 1.9). */
+  unitPause: 'waiting' | 'confirmed' | 'unsupported';
 };
 
 export const INITIAL_LIVE: LiveState = {
@@ -57,6 +59,7 @@ export const INITIAL_LIVE: LiveState = {
   armReason: 'no_gps',
   serviceRefused: false,
   sensitivitySync: 'waiting',
+  unitPause: 'waiting',
 };
 
 export const useLive = create<LiveState>(() => INITIAL_LIVE);

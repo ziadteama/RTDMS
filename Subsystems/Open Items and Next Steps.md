@@ -22,11 +22,11 @@ The whole app is built on `app/sahi-1-0`. **Nothing from it is on `main` yet.** 
 | Item | State |
 |---|---|
 | SOS hardening from the review (SAH-7, SAH-20, SAH-23) | merged into `app/sahi-1-0`; not run on a phone yet |
-| Unit: owner session per Bluetooth device, sensitivity, pause (`pi/link-hardening`, SAH-17, SAH-25) | built, checks pass, both devices work together in tests; needs review, merge and a real Pi check |
-| Invites sent from the driver's phone (`app/driver-invites`, SAH-42) | built, checks pass; needs `app/sahi-1-0` merged in (5 conflicts) and review |
+| Unit: owner session per Bluetooth device, sensitivity, pause (`pi/link-hardening`, SAH-17, SAH-25) | reviewed and merged into `app/sahi-1-0`; needs a real Pi check with phone and Garmin together |
+| Invites sent from the driver's phone (`app/driver-invites`, SAH-42) | reviewed and merged into `app/sahi-1-0`; 60 relay tests pass, Postgres included. Not tried on a phone |
 | First real push alert on the realme (SAH-41) | needs the invite branch merged; Firebase is ready |
 | SOS on the phone: deep sleep, exact alarms denied, reboot, force-stop, two contacts, Android 16 | not tested |
-| App pause and capabilities from contract 1.9 | after the unit branch merges |
+| App pause and capabilities from contract 1.9 | built (`services/pause-sync.ts`), unit tests; needs a real unit |
 | Side-by-side check of every screen against the wireframes | partly done |
 | Tests for the contact and settings screens (inbox, consent, invite, delete dialogs) | open |
 | Real Pi check: phone, Garmin, camera and buzzer together | needs the Pi |

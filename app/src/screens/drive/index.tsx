@@ -18,6 +18,7 @@ import { driverState } from '@/pi/alert';
 import { calibrationState } from '@/pi/calibration-state';
 import { useNeedsPairing } from '@/services/ble-link';
 import { activeContacts } from '@/services/contact';
+import { useUnitMayAlert } from '@/services/pause-sync';
 import { triggerSos } from '@/services/emergency';
 import { lastDriveHasGap } from '@/services/monitor-status';
 import { driveView, type DriveView } from '@/services/monitor-view';
@@ -90,6 +91,7 @@ function ParkedPanel({ view }: { view: ParkedView }) {
   const insets = useInsets();
   const { height } = useWindowDimensions();
   const paused = view === 'paused';
+  const unitMayAlert = useUnitMayAlert();
   const online = useLive((s) => s.connection === 'online');
   const connecting = view === 'connecting';
   const state = useLive((s) => driverState(s.status, s.connection === 'online'));
@@ -99,7 +101,7 @@ function ParkedPanel({ view }: { view: ParkedView }) {
   return (
     <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', paddingTop: insets.top + spacing.md, paddingBottom: spacing.lg, paddingHorizontal: spacing.xl, gap: spacing.sm, alignItems: 'center' }}>
       <PanelStatusBar dark={scheme === 'light'} />
-      {/* pausing also stops the link, so its state says nothing then */}
+      {/* a pause stops the live data, so the connection state says nothing then */}
       {paused ? null : (
         <Chip label={t(connecting ? 'drive.connecting' : online ? 'live.connected' : 'live.notConnected')} dot={online ? colors.path.low : colors.textTertiary} />
       )}
@@ -108,7 +110,7 @@ function ParkedPanel({ view }: { view: ParkedView }) {
           {t(spec.title)}
         </Text>
         <Text tone="secondary" align="center">
-          {t(spec.copy)}
+          {t(paused && unitMayAlert ? 'live.paused.unitOn' : spec.copy)}
         </Text>
       </View>
       {paused ? null : <Notices />}

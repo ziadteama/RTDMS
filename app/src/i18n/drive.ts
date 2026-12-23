@@ -54,6 +54,7 @@ export const drive = {
   'live.connecting.sub': 'This takes a few seconds.',
   'live.offline': 'Can’t find your unit',
   'live.paused.sub': 'No alerts, trips or crash detection.',
+  'live.paused.unitOn': 'No trips or crash detection. Your unit may still sound alerts.',
   'live.connected': 'Unit connected',
   'live.notConnected': 'Unit not connected',
   'live.pause': 'Pause',

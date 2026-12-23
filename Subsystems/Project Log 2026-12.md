@@ -104,3 +104,8 @@ period: 2026-12-21 to
 - Have the design reviewed as pictures. The checker passed while text overlapped, a trip contradicted itself, and the chosen logo was missing.
 - Passing tests do not show a broken product setup. Read a fix for what it removes: the Garmin problem passed all 290 unit tests.
 - Keep job briefs somewhere that survives a restart. The laptop rebooted during the work; the code survived in the worktrees, but the briefs had to be recovered from Codex's session files.
+
+### Unit and invite branches merged (local `app/sahi-1-0`)
+- Review of `pi/link-hardening` found that development open mode was broken: the app sends no auth write without a token, so the unit refused its first write. Every test passed because none joined the Bluetooth adapter to open mode. Fixed, with a test.
+- Review of `app/driver-invites` found that a lost reply to "Agree" left the contact stuck: the code was used up and the driver could not send another. The same install can now accept again until the code expires.
+- Pausing in the app now silences the unit too (FR-DRV-5, contract 1.9). If the phone is gone for 10 minutes after its session ends, the unit resumes its alerts by design.
