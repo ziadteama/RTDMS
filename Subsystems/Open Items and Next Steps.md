@@ -44,7 +44,7 @@ Built 2026-11-30 overnight (all 6 phases, 12/12 headless scenarios pass). Branch
 | Pi vision thread can die while the service stays `active` (empty eye crop, fixed 2 Dec); make a dead thread end the process so systemd restarts it | open |
 | Phone crash alarm + speakerphone call (branch `app/crash-alarm`): compile in an EAS build, install on the new Android phone, test siren in silent mode, strobe, lock screen (Android 14+ grant), voice "I'm OK" in English and Arabic, call on speaker | built and unit-tested; **Kotlin not compiled** (no local Android SDK, not logged in to EAS) |
 | Volunteer sessions (protocol in `sim/README.md`), then calibrate the vehicle thresholds | open |
-| Fusion gap: eyes shut, then face lost **before** the 8 s trigger → no alarm at all | finding, needs a fusion decision |
+| Fusion gap: eyes shut, then face lost **before** the 8 s trigger → no alarm at all | **fixed 22 Dec** (D58), also for a nodding head; not run on the Pi |
 | Face model: looking down (e.g. at a keyboard) reads as eyes closed; seen in webcam mode | finding; check on the Pi camera |
 
 ## Hardware work (needs the Pi, the phone or a car)
@@ -86,7 +86,7 @@ All code merged and the Pi runtime deployed (23 Nov). What is left needs hands o
 | Camera mounted at eye level, then retest with frames: normal / call / texting / looking down | needs the user |
 | Head-pitch guard for the false "eyes closed" when looking down | not started |
 | Watch echo latency (p50 0.9 s): send the echo ahead of the watch's queue | next watch build |
-| App detection settings (sensitivity) applied on the Pi | not started |
+| App detection settings (sensitivity) applied on the Pi | **dropped 22 Dec** (D59): the control leaves the app instead |
 | Eating/drinking in fusion (D28: ignored until decided) | later |
 | Optional agy cross-review of the alert policy (#90, #91) | optional |
 | Pi: BLE open mode off once pairing mode exists; hotspot on `wlan0` | see Hardware work |
@@ -132,6 +132,6 @@ All code merged and the Pi runtime deployed (23 Nov). What is left needs hands o
 - BLE numbers that missed budget: command round trip p95 96–135 ms (< 100 ms), reconnect including a scan 2.8–6.6 s (< 5 s). Re-measure with the phone; the app connects directly to the remembered device.
 - Not measured: Garmin watch with the phone service, 5 GHz hotspot next to BLE, fps with camera plus BLE, Android background behaviour.
 
-- Fusion thresholds (`eye_closure_s`, `offroad_gaze_s`, `phone_s`, sensitivity) are stored by the Pi runtime but not applied; the face and fusion owners must read them.
+- Fusion thresholds (`eye_closure_s`, `offroad_gaze_s`, `phone_s`) are stored by the Pi runtime but not applied; the face and fusion owners must read them.
 - Camera frames do not yet reach the Pi's incident buffer, so a saved clip has no video yet.
 - The incident HTTP server uses temporary port 8081 until merged into :8080.

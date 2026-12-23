@@ -88,8 +88,13 @@ Plan and reasons: [[Physiology New Approach]].
   WESAD model, no `fatigue_probability`, nothing written to disk.
 - **Safety:** `safety.py` owns the fusion `EmergencyMonitor` (eyes closed ≥ 8 s → MAX "driver not
   responding"; no response for 10 s with the watch / 20 s without / 5 s if HR is clearly abnormal
-  → `alert.emergency = "unresponsive"`, which starts the phone's SOS countdown), the 2 h
+  → `alert.emergency = "unresponsive"`, which starts the phone's SOS countdown; a closure of
+  1.5 s or more keeps counting while the face is lost or tipped too far to judge, unless the
+  camera failed or the car is parked), the 2 h
   `BreakReminder`, and the MPD-DF shadow score (counted in `health.physio_diag`, never acted on).
+- **Monitoring not working:** `status` tells the phone why (contract v1.9): `fps` 0 = no pictures,
+  `camera_covered` = lens covered or far too dark, `face` false = nobody visible, `closure_ms`
+  absent with a face = eyes cannot be judged. It never sounds the buzzer.
 - **Watch alert:** characteristic 0b `watch_alert` = 2 raw bytes `[pattern, seq]` on every
   change + 5 s keep-alive; the watch echoes the seq, giving round-trip p50/p95 in `physio_diag`.
 
