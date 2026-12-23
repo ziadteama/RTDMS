@@ -12,7 +12,7 @@ dependencies = ["dms-fusion", "jsonschema"]
 pi = ["gpiozero"]
 ble = ["bless>=0.2.6,<0.3", "bleak"]
 qr = ["qrcode"]
-dev = ["qrcode", "pytest", "pytest-asyncio", "ruff", "mypy", "jsonschema", "types-jsonschema"]
+dev = ["gpiozero", "qrcode", "pytest", "pytest-asyncio", "ruff", "mypy", "jsonschema", "types-jsonschema"]
 
 [project.scripts]
 rtdms-pi = "rtdms_pi.main:main"

@@ -29,7 +29,8 @@ class GpioBuzzer:
     """gpiozero TonalBuzzer; not verified on hardware."""
 
     def __init__(self, pin: int = 18) -> None:
-        self._buzzer = importlib.import_module("gpiozero").TonalBuzzer(pin)
+        # The default single octave (220-880 Hz) refuses the 1200 and 1800 Hz tones.
+        self._buzzer = importlib.import_module("gpiozero").TonalBuzzer(pin, octaves=3)
         self._tone = importlib.import_module("gpiozero.tones").Tone
 
     def play(self, tone_hz: int, seconds: float) -> None:
