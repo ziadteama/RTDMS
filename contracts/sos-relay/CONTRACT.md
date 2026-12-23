@@ -1,4 +1,4 @@
-# Sahi SOS relay contract v2
+# Sahi SOS relay contract v3
 
 The phone sends SMS first. The relay handles fallback SMS and alerts enrolled contacts through Android push. This contract covers FR-SOS-5/6/8/9, FR-CON-1–6, FR-ACC-1–4, AC-SOS-6, AC-CON-1–3 and ADR-019.
 
@@ -6,7 +6,7 @@ The phone sends SMS first. The relay handles fallback SMS and alerts enrolled co
 
 Use HTTPS and JSON objects. The maximum body size is 8,192 bytes. The paths below start with `/v2`. Phone numbers use E.164, with a plus sign and 7–15 digits beginning with a nonzero digit. IDs are UUIDs, and timestamps in responses are ISO 8601 UTC strings. In requests, `t_event` and `fix_at` are integer epoch milliseconds.
 
-Driver and install operations use `Authorization: Bearer <install_id>.<secret>`. Verified contact operations accept the same install bearer or the scoped token returned by OTP verification. The scoped token grants invitation, opt-out, token registration, inbox, emergency read and acknowledgement access. Contact reads and acknowledgements also need a current accepted relationship and a matching emergency recipient snapshot.
+Driver and install operations use `Authorization: Bearer <install_id>.<secret>`. Verified contact operations accept the same install bearer or the scoped contact token returned by accepting an invitation (or by OTP verification). The scoped token grants invitation, opt-out, token registration, inbox, emergency read and acknowledgement access. Contact reads and acknowledgements also need a current accepted relationship and a matching emergency recipient snapshot.
 
 ## Install and contact endpoints
 
@@ -14,13 +14,14 @@ Driver and install operations use `Authorization: Bearer <install_id>.<secret>`.
 |---|---|---|
 | `POST /installs` | `{"app_version":"2","platform":"android","attestation":"..."}`. The two fields after `app_version` are optional. Attestation is accepted as a string. | `201 {"install_id":"<uuid>","secret":"<32 bytes, base64url>"}`. Save the secret securely. |
 | `DELETE /installs/me` | Install bearer, empty body. | `204` empty. Deletes the install, its profile, token, owned emergencies and jobs. Ends links to this install as a contact. |
-| `PUT /contacts` | `{"driver_name":"Ahmed","driver_phone":"+201001234567","contacts":[{"name":"Friend","phone":"+201101234567","active":true,"sms_only":false}]}`. | `200 {"contacts":[Contact]}`. |
+| `PUT /contacts` | `{"driver_name":"Ahmed","driver_phone":"+201001234567","contacts":[{"name":"Friend","phone":"+201101234567","active":true,"sms_only":false}]}`. Sends no text. | `200 {"contacts":[Contact]}`. A row whose invitation was created by this call also has `invite_code` and `invite_expires_at`, once. |
 | `POST /contacts/{contact_id}/revoke` | Driver bearer, empty body. | `200 Contact`. Ends current and future app access for this relationship. `404` for a contact outside the current list. |
-| `POST /identity/otp` | Install bearer, `{"phone":"+201101234567"}`. | `202` empty. Starts a five-minute, five-attempt challenge. A new request replaces the challenge. `503 sms_unavailable` when the service has no working SMS provider. |
-| `POST /identity/verify` | Install bearer, `{"phone":"+201101234567","code":"123456"}`. | `200 {"token":"<install_id>.<secret>","expires_at":"<ISO>"}`. Verifies one phone per install and starts a 30-day session. |
-| `POST /contacts/invites/{code}/accept` | Verified contact, empty body. | `200 {"driver_id":"<uuid>","driver_name":"Ahmed","status":"accepted"}`. |
-| `POST /contacts/invites/{code}/decline` | Verified contact, empty body. | `200 {"status":"declined"}`. Uses up the invitation. |
-| `POST /contacts/opt-out` | Verified contact. `{"driver_id":"<uuid>"}` ends one driver's relationship, including an archived one. `{}` ends all existing relationships for the verified number. | `204` empty. A targeted request with no match returns `404`. |
+| `POST /contacts/{contact_id}/invite` | Driver bearer, empty body. The driver's explicit "invite again". | `200 Contact` with a new `invite_code` and `invite_expires_at`; the old code stops working. A declined, opted-out or revoked contact becomes `invited`. `404` outside the current list, `409` if accepted, switched off or SMS-only. |
+| `POST /identity/otp` | Kept for later; the app does not call it. Install bearer, `{"phone":"+201101234567"}`. | `202` empty. Starts a five-minute, five-attempt challenge. A new request replaces the challenge. `503 sms_unavailable` when the service has no working SMS provider. |
+| `POST /identity/verify` | Kept for later; the app does not call it. Install bearer, `{"phone":"+201101234567","code":"123456"}`. | `200 {"token":"<install_id>.<secret>","expires_at":"<ISO>"}`. Verifies one phone per install and starts a 30-day session. |
+| `POST /contacts/invites/{code}/accept` | Plain install bearer (or a contact token), empty body. | `200 {"token":"<install_id>.<secret>","expires_at":"<ISO>","driver_id":"<uuid>","driver_name":"Ahmed","status":"accepted"}`. Marks the install verified for the invited number. A caller that signed with a contact token gets that token back. `409` if the install is verified for another number. |
+| `POST /contacts/invites/{code}/decline` | Plain install bearer (or a contact token), empty body. | `200 {"status":"declined"}`. Uses up the invitation; verifies nothing. `409` as above. |
+| `POST /contacts/opt-out` | Verified contact. `{"driver_id":"<uuid>"}` ends one driver's relationship, including an archived one. `{}` ends all of them. Only relationships accepted by **this install** are touched. | `204` empty. A targeted request with no match returns `404`. |
 | `PUT /device-tokens` | Install or scoped bearer, `{"platform":"android","fcm_token":"<nonempty string>"}`. | `204` empty. Replaces the installation's Android token. |
 
 `Contact` has this shape:
@@ -32,9 +33,17 @@ Driver and install operations use `Authorization: Bearer <install_id>.<secret>`.
 - Names are trimmed and must be nonempty, with at most 60 characters before trimming. The list accepts at most five entries. The first entry wins for duplicate numbers.
 - `active` defaults to true. Turning it off stops eligibility for new emergencies and suspends app access. `sms_only` defaults to false. When true, it suspends app access and keeps SMS eligibility if active. Omitted flags keep their stored values for returning numbers. Omission from the list suspends app access and eligibility for new emergencies. Re-adding a number restores its retained consent state, including acceptance, decline, opt-out or revocation.
 - Status is `invited`, `accepted`, `declined`, `opted_out` or `invalid`. `revoked:true` records driver revocation. A revoked pending or accepted contact uses the existing `invalid` status. `has_app` indicates a currently eligible accepted contact with a verified install and saved token.
-- FR-CON-6 keeps active contacts eligible for fallback SMS through decline, opt-out and app revocation. Preferences apply to the app role. Opt-out for all covers current relationships, including archived entries. A future invitation from a different driver requires separate acceptance.
+- FR-CON-6 keeps active contacts eligible for fallback SMS through decline, opt-out and app revocation. Preferences apply to the app role. Opt-out for all covers the relationships this install accepted, including archived entries. A future invitation from a different driver requires separate acceptance.
 - `driver_phone` is optional. Omission preserves the current setting, and explicit `null` deletes it. It is stored on the driver profile, which is deleted with the install.
-- Invitations use ten case-insensitive characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`. Legacy 48-character codes work until expiry. A matching verified phone is required. Unknown or mismatched codes return `404`. Expired or used codes return `410`. Unverified contact calls return `401`. Invitations expire after seven days.
+- Invitations use ten case-insensitive characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, work once and expire after seven days. If the accept reply is lost, the same install may accept again with its plain install bearer before the code expires. It gets a new token, and the lost one stops working. Unknown or replaced codes return `404`, expired or used codes `410`.
+
+## Invitation trust model
+
+There is no SMS provider for the pilot. The service returns the code to the driver, and the **driver's phone** texts it to the contact from its own SIM. Whoever enters the code is treated as holding the contact's number. The invite verification does not expire, so a contact who does not open the app for months still gets alerts; revoking, opting out or deleting the install ends it.
+
+- **The driver sees the code.** So the driver can accept it on a phone of their own and be recorded as that contact. What that gets them: app alerts for **their own** emergencies, and a false "accepted" and false acknowledgements shown to themselves. Fallback SMS still goes to the contact's real number.
+- **What it does not get them:** anything about another driver's emergencies, another driver's invitation to the same number (that needs that driver's code), or the power to opt the number out of other drivers (opt-out only touches what the calling install accepted).
+- A code is proof of the number only as far as the driver sent it to that number. The service cannot check this. A later design that needs real proof can require `/identity/verify`, which is kept.
 
 ## Emergency endpoints
 
@@ -95,7 +104,8 @@ Errors use `application/problem+json` with `{"type":"invalid_phone","title":"inv
 | PUT contacts | 30/minute per socket IP, 10/minute per install |
 | New emergency | 30/hour per socket IP, 5/hour per install |
 | OTP request | 3/minute per install |
-| Accept and decline combined | 20/rolling day per socket IP and 10/rolling day per verified install, shared by all workers using the same Postgres database |
+| New invite code (`/contacts/{id}/invite`) | 10/hour per install, 20/hour per socket IP |
+| Accept and decline combined | 20/rolling day per socket IP and 10/rolling day per install, shared by all workers using the same Postgres database |
 
 Secrets, OTPs and invite codes are stored as digests. The relay logs fixed event names and never logs personal fields, codes, credentials or coordinates. The relay keeps coordinates only in the emergency record, strips them from reads and outgoing text by 24 hours from server creation, and sweeps that field during retention. Jobs store IDs and dispatch facts without coordinates. Emergency metadata and jobs expire after 30 days. No trips, footage or biometrics are stored. Production database backups, history, proxies and SMS providers must honor applicable retention limits. The relay cannot remove copies of SMS delivered to recipients.
 
@@ -103,3 +113,4 @@ Secrets, OTPs and invite codes are stored as digests. The relay logs fixed event
 |---|---|
 | 1 | Retired WhatsApp relay. |
 | 2 | Install-authenticated phone SMS fallback, Postgres outbox and alerts through FCM. Adds role consent controls, shared driver phone and emergency facts. |
+| 3 | No invitation SMS from the service: the code goes to the driver, who texts it. Accepting a code verifies the install and returns the contact token. Adds `/contacts/{id}/invite`; opt-out is limited to the calling install's relationships. |

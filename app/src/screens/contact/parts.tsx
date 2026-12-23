@@ -12,7 +12,7 @@ export const backTo = (fallback: '/role' | '/contact/inbox') => () =>
   (router.canGoBack() ? router.back() : router.replace(fallback));
 
 export function Page({ title, onBack, step, children }: { title: string; onBack?: () => void; step?: number; children: ReactNode }) {
-  return <GuidedPage title={title} onBack={onBack} progress={step ? { step, total: 3 } : undefined}>{children}</GuidedPage>;
+  return <GuidedPage title={title} onBack={onBack} progress={step ? { step, total: 2 } : undefined}>{children}</GuidedPage>;
 }
 
 /** Nothing here works without the cloud service, and nothing pretends to. */

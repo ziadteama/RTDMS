@@ -1,6 +1,6 @@
 /**
- * Emergency-contact mode (FR-CON-1..5): invitation, phone verification, consent, inbox. Requests are
- * held in memory only, their coordinates are dropped after 24 h, and nothing is shown as done before
+ * Emergency-contact mode (FR-CON-1..5): invite code, consent, inbox. The code, texted to this phone's
+ * number, proves the number. Requests are held in memory only, their coordinates are dropped after 24 h, and nothing is shown as done before
  * the server answers.
  */
 import { create } from 'zustand';
@@ -13,16 +13,14 @@ import { createContactApi, parseRequest, type ContactRequest } from './relay/con
 import { createCloudSession } from './relay/session';
 
 export const contactApi = createContactApi(createCloudSession({ store: { read: getContactInstall, write: setContactInstall } }));
-/** How long before another code can be asked for (the service allows 3 a minute). */
-export const RESEND_MS = 30_000;
-
 export type InboxState = 'idle' | 'loading' | 'ready' | 'offline' | 'error' | 'signedOut';
+export type InviteProblem = 'wrong' | 'expired' | 'wait' | 'otherNumber' | 'offline';
 type State = {
   identity: ContactIdentity | null;
-  /** Typed on F1, spent on F3. */
+  /** Typed on F1, spent on F3. Memory only. */
   invite: string;
-  phone: string;
-  codeSentAt: number | null;
+  /** Why the service refused the code, shown where it is typed. */
+  problem: InviteProblem | null;
   requests: ContactRequest[];
   inbox: InboxState;
   /** null = not tried yet; false = this phone only gets texts. */
@@ -30,7 +28,7 @@ type State = {
 };
 
 const initial = (): State => ({
-  identity: getContactIdentity(), invite: '', phone: '', codeSentAt: null, requests: [], inbox: 'idle', push: null,
+  identity: getContactIdentity(), invite: '', problem: null, requests: [], inbox: 'idle', push: null,
 });
 export const useContact = create<State>(initial);
 export const resetContact = () => useContact.setState(initial());
@@ -42,52 +40,67 @@ function setIdentity(identity: ContactIdentity | null) {
 
 export const signedIn = (identity: ContactIdentity | null, now = Date.now()) => !!identity?.token && identity.expiresAt > now;
 
-/** The service refused the token: keep the consent, ask to verify again, forget the requests. */
+/** The service refused the token: keep the consent, ask for a new code, forget the requests. */
 function expired() {
   const identity = useContact.getState().identity;
   if (identity) setIdentity({ ...identity, token: '' });
   useContact.setState({ requests: [], inbox: 'signedOut' });
 }
 
-export type CodeResult = 'sent' | 'wait' | 'bad' | 'offline';
-export async function sendCode(phone: string, now = Date.now()): Promise<CodeResult> {
-  const { codeSentAt, phone: last } = useContact.getState();
-  if (codeSentAt && phone === last && now - codeSentAt < RESEND_MS) return 'wait';
-  const res = await contactApi.sendCode(phone);
-  if (!res) return 'offline';
-  if (res.status === 429) return 'wait';
-  if (res.status !== 202) return 'bad';
-  useContact.setState({ phone, codeSentAt: now });
-  return 'sent';
+/** Spaces and dashes are ignored, any case. Null = not a code (10 characters, no 0, 1, I or O). */
+export function normalizeCode(raw: string): string | null {
+  const code = raw.replace(/[\s\-–—]/g, '').toUpperCase();
+  return /^[2-9A-HJ-NP-Z]{10}$/.test(code) ? code : null;
 }
 
-export type VerifyResult = 'verified' | 'wrong' | 'wait' | 'offline';
-export async function verifyCode(code: string): Promise<VerifyResult> {
-  const { phone, identity } = useContact.getState();
-  const res = await contactApi.verify(phone, code);
-  if (!res) return 'offline';
-  if (res.status === 429) return 'wait';
+const PROBLEMS: Partial<Record<number, InviteProblem>> = { 404: 'wrong', 409: 'otherNumber', 410: 'expired', 429: 'wait' };
+
+async function answer(send: 'accept' | 'decline'): Promise<{ body: unknown } | InviteProblem> {
+  const { identity, invite } = useContact.getState();
+  const token = identity && signedIn(identity) ? identity.token : '';
+  const res = await contactApi[send](invite, token);
+  // A dead token must not block a good code: sign with the install instead.
+  if (res?.status === 401 && token) {
+    expired();
+    return answer(send);
+  }
+  if (res?.status === 200) return { body: res.body };
+  return PROBLEMS[res?.status ?? 0] ?? 'offline';
+}
+
+/** F3 "Agree": nothing is active, and no consent recorded, until the service links the invitation. */
+export async function acceptInvite(): Promise<'accepted' | InviteProblem> {
+  const res = await answer('accept');
+  if (typeof res === 'string') return res;
   const body = res.body as { token?: unknown; expires_at?: unknown } | null;
   const expiresAt = Date.parse(String(body?.expires_at));
-  if (res.status !== 200 || typeof body?.token !== 'string' || Number.isNaN(expiresAt)) return 'wrong';
-  setIdentity({ phone, token: body.token, expiresAt, consented: identity?.phone === phone && identity.consented });
-  return 'verified';
-}
-
-export type AcceptResult = 'accepted' | 'mismatch' | 'expired' | 'signedOut' | 'offline';
-/** F3 "Agree": the consent is recorded only once the service has linked the invitation. */
-export async function acceptInvite(): Promise<AcceptResult> {
-  const { identity, invite } = useContact.getState();
-  if (!identity || !signedIn(identity)) return 'signedOut';
-  const res = await contactApi.accept(identity.token, invite);
-  if (!res) return 'offline';
-  if (res.status === 401) { expired(); return 'signedOut'; }
-  if (res.status === 410) return 'expired';
-  if (res.status !== 200) return 'mismatch';
-  setIdentity({ ...identity, consented: true });
-  useContact.setState({ invite: '' });
+  if (typeof body?.token !== 'string' || Number.isNaN(expiresAt)) return 'offline';
+  setIdentity({ token: body.token, expiresAt, consented: true });
+  useContact.setState({ invite: '', problem: null });
   void enablePush();
   return 'accepted';
+}
+
+export async function declineInvite(): Promise<'declined' | InviteProblem> {
+  const res = await answer('decline');
+  if (typeof res === 'string') return res;
+  useContact.setState({ invite: '', problem: null });
+  return 'declined';
+}
+
+/** This phone is a contact under another number: drop that registration so this code can be used. */
+export async function startOver(): Promise<boolean> {
+  if (!(await contactApi.leave())) return false;
+  setIdentity(null);
+  useContact.setState({ requests: [], inbox: 'signedOut', push: null });
+  return true;
+}
+
+/** Where a tapped app alert leads; null = this phone is nobody's contact. */
+export function pushTarget(): '/contact/inbox' | '/contact/invite' | null {
+  const { identity } = useContact.getState();
+  if (!identity) return null;
+  return signedIn(identity) && identity.consented ? '/contact/inbox' : '/contact/invite';
 }
 
 /** A driver who also helps someone keeps both roles; anyone else becomes contact-only. */
@@ -162,8 +175,10 @@ export async function acknowledge(id: string): Promise<boolean> {
 
 /** F7 opt out. False = the service did not confirm, so app alerts are still on. */
 export async function optOut(): Promise<boolean> {
-  if (!(await contactApi.leave())) return false;
+  const res = await contactApi.optOut(useContact.getState().identity?.token ?? '');
+  // 401 = the service holds no sign-in for this phone, so there is nothing left to turn off.
+  if (res?.status !== 204 && res?.status !== 401) return false;
   setIdentity(null);
-  useContact.setState({ requests: [], inbox: 'signedOut', push: null, invite: '' });
+  useContact.setState({ requests: [], inbox: 'signedOut', push: null, invite: '', problem: null });
   return true;
 }

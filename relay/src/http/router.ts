@@ -5,7 +5,7 @@ import type { SmsProvider } from "../transport/channels.ts";
 import type { RateLimiter } from "../domain/limiter.ts";
 import { emergency, isValidUuid } from "../domain/validate.ts";
 import { applyFacts, buildEmergency, present, stop } from "../service/emergencies.ts";
-import { answerInvite, contactDriver, otp, replace, revoke, verified, verify } from "../service/contacts.ts";
+import { answerInvite, contactDriver, otp, reinvite, replace, revoke, verified, verify } from "../service/contacts.ts";
 import { retention } from "../service/retention.ts";
 import { parseJsonBody } from "./bodyParser.ts";
 import { authenticate, digest, matches } from "./auth.ts";
@@ -56,7 +56,7 @@ function contactAllowed(route: string) {
 }
 
 async function dispatch(req: IncomingMessage, res: ServerResponse, d: RouterDependencies) {
-  const { store, sms, clock = Date.now } = d;
+  const { store, clock = Date.now } = d;
   const path = req.url?.split("?")[0] ?? "";
   const route = req.method + " " + path;
   const header = req.headers.authorization;
@@ -88,13 +88,10 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, d: RouterDepe
   if (route === "PUT /v2/contacts") {
     limit(d, "contacts:" + i.id, 10);
     limit(d, "contacts-ip:" + ip, 30);
-    return sendJson(res, 200, await replace(store, sms, i.id, await body(req), clock()));
+    return sendJson(res, 200, await replace(store, i.id, await body(req), clock()));
   }
-  const revocation = /^POST \/v2\/contacts\/([^/]+)\/revoke$/.exec(route);
-  if (revocation) {
-    if (!isValidUuid(revocation[1])) fail(404, "not_found");
-    return sendJson(res, 200, await revoke(store, i.id, revocation[1].toLowerCase(), clock()));
-  }
+  const action = /^POST \/v2\/contacts\/([^/]+)\/(revoke|invite)$/.exec(route);
+  if (action) return sendJson(res, 200, await driverAction(d, i.id, ip, action[1]!, action[2]!));
   if (route === "PUT /v2/device-tokens") {
     const { platform, fcm_token } = await body(req);
     if (platform !== "android" || typeof fcm_token !== "string" || !fcm_token) fail(400, "invalid_token");
@@ -102,11 +99,20 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, d: RouterDepe
     return sendJson(res, 204);
   }
   if (route.startsWith("POST /v2/identity/") || path.startsWith("/v2/contacts/invites/") || route === "GET /v2/inbox" || route === "POST /v2/contacts/opt-out")
-    return contactRoutes(req, res, d, i, route);
+    return contactRoutes(req, res, d, i, route, auth.contactOnly ? header!.slice("Bearer ".length) : undefined);
   return emergencyRoutes(req, res, d, i, route, auth.contactOnly);
 }
 
-async function contactRoutes(req: IncomingMessage, res: ServerResponse, d: RouterDependencies, i: Install, route: string) {
+async function driverAction(d: RouterDependencies, id: string, ip: string | undefined, contact: string, action: string) {
+  const { store, clock = Date.now } = d;
+  if (!isValidUuid(contact)) fail(404, "not_found");
+  if (action === "revoke") return revoke(store, id, contact.toLowerCase(), clock());
+  limit(d, "invite:" + id, 10, 3600000);
+  limit(d, "invite-ip:" + ip, 20, 3600000);
+  return reinvite(store, id, contact.toLowerCase(), clock());
+}
+
+async function contactRoutes(req: IncomingMessage, res: ServerResponse, d: RouterDependencies, i: Install, route: string, held?: string) {
   const { store, sms, clock = Date.now } = d;
   if (route === "POST /v2/identity/otp") {
     limit(d, "otp:" + i.id, 3);
@@ -119,16 +125,15 @@ async function contactRoutes(req: IncomingMessage, res: ServerResponse, d: Route
   }
   const invite = /^POST \/v2\/contacts\/invites\/([^/]+)\/(accept|decline)$/.exec(route);
   if (invite) {
-    if (!verified(i, clock())) fail(401, "unauthorized");
     const retry = await store.inviteAttempt(i.id, digest(req.socket.remoteAddress ?? "unknown"), clock());
     if (retry) throw new Problem(429, "rate_limited", retry);
-    return sendJson(res, 200, await answerInvite(store, i, invite[1]!, invite[2] === "decline", clock()));
+    return sendJson(res, 200, await answerInvite(store, i.id, invite[1]!, invite[2] === "decline", clock(), held));
   }
   if (route === "POST /v2/contacts/opt-out") {
     if (!verified(i, clock())) fail(401, "unauthorized");
     const { driver_id } = await body(req);
     if (driver_id !== undefined && !isValidUuid(driver_id)) fail(400, "invalid_driver_id");
-    const found = await store.optOut(i.verified!, driver_id?.toLowerCase());
+    const found = await store.optOut(i.id, driver_id?.toLowerCase());
     if (!found && driver_id) fail(404, "not_found");
     return sendJson(res, 204);
   }

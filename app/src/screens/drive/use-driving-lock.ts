@@ -29,6 +29,9 @@ export function resetDrivingLock() {
   unknownSince = null;
 }
 
+/** The lock as it stands, for code outside React. */
+export const drivingNow = () => locked && !useSettings.getState().paused;
+
 export function useDrivingLock(): boolean {
   const paused = useSettings((s) => s.paused);
   const moving = useLive((s) => {

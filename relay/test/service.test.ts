@@ -1,119 +1,14 @@
-import { randomUUID, createHash } from "node:crypto";
-import { IncomingMessage } from "node:http";
-import { Socket } from "node:net";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createRelayServer } from "../src/http/server.ts";
-import { SlidingWindowLimiter } from "../src/domain/limiter.ts";
-import { MemoryStore } from "../src/store/MemoryStore.ts";
-import { Pool } from "pg";
-import { PgStore } from "../src/store/PgStore.ts";
-import { migrate } from "../src/store/migrate.ts";
+import { createHash } from "node:crypto";
+import { describe, expect, test, vi } from "vitest";
 import { digest } from "../src/http/auth.ts";
-import { DAY, type Store } from "../src/store/Store.ts";
-import { FakeSmsProvider, FakePushSender } from "../src/transport/channels.ts";
-import { OutboxWorker } from "../src/service/outboxWorker.ts";
-
-const phone = "+201001234567";
-const contacts = { driver_name: "Driver", contacts: [{ phone, name: "Friend" }] };
-function input(kind = "crash") {
-  return { client_id: randomUUID(), kind, t_event: 42, location: { lat: 12.34, lon: 56.78 } };
-}
-
-function setup(store: Store) {
-  let now = 123456789;
-  const clock = () => now;
-  const sms = new FakeSmsProvider();
-  const push = new FakePushSender();
-  const worker = new OutboxWorker(store, sms, push, clock);
-  const { server } = createRelayServer({ store, sms, clock, limiter: new SlidingWindowLimiter(clock), opsToken: "ops" });
-
-  // Drive the actual server listener without binding a network socket.
-  const responses: number[] = [];
-  async function call(method: string, path: string, status: number | number[], token?: string, data?: unknown) {
-    const req = new IncomingMessage(new Socket());
-    req.method = method;
-    req.url = "/v2/" + path;
-    if (token) req.headers.authorization = "Bearer " + token;
-    if (data) {
-      const raw = JSON.stringify(data);
-      req.headers["content-length"] = String(Buffer.byteLength(raw));
-      req.push(Buffer.from(raw));
-    }
-    req.push(null);
-    const headers: Record<string, string> = {};
-    let actual = 0;
-    const raw = await new Promise<string>(resolve => server.emit("request", req, {
-      setHeader(key: string, value: string) { headers[key] = value; },
-      writeHead(code: number, h: object) { actual = code; Object.assign(headers, h); },
-      end: resolve,
-    }));
-    responses.push(actual);
-    expect(Array.isArray(status) ? status : [status], path).toContain(actual);
-    const result = raw && JSON.parse(raw);
-    if (actual >= 400) {
-      expect(headers["content-type"]).toBe("application/problem+json");
-      expect(result).toMatchObject({ status: actual, type: expect.any(String), title: expect.any(String) });
-    }
-    if (actual === 429) expect(Number(headers["Retry-After"])).toBeGreaterThan(0);
-    return result;
-  }
-  async function signup() {
-    const i = await call("POST", "installs", 201, undefined, { app_version: "2" });
-    return i.install_id + "." + i.secret;
-  }
-  async function driver() {
-    const token = await signup();
-    await call("PUT", "contacts", 200, token, contacts);
-    return token;
-  }
-  async function verifyContact() {
-    const token = await signup();
-    await call("POST", "identity/otp", 202, token, { phone });
-    const code = [...sms.sent.values()].at(-1)!.text.split(" ").pop();
-    await call("POST", "identity/verify", 401, token, { phone, code: "000000" });
-    const member = (await call("POST", "identity/verify", 200, token, { phone, code })).token;
-    return member as string;
-  }
-  async function connect() {
-    const invite = [...sms.sent.values()][0]!.text.split(" ").pop();
-    const member = await verifyContact();
-    await call("POST", "contacts/invites/" + invite + "/accept", 200, member);
-    await call("POST", "contacts/invites/" + invite + "/accept", 410, member);
-    await call("PUT", "device-tokens", 204, member, { platform: "android", fcm_token: "device" });
-    return member;
-  }
-  return { call, worker, sms, push, store, signup, driver, connect, verifyContact, responses, advance: (ms: number) => now += ms };
-}
+import { DAY } from "../src/store/Store.ts";
+import { database, useStore, setup, contacts, phone, input } from "./harness.ts";
 
 describe.each(["memory", "postgres"])("%s relay", backend => {
-  const database = process.env.TEST_DATABASE_URL;
-  let backendStore: Store;
-  let admin: Pool | undefined;
-  let pool: Pool | undefined;
-  let schema: string | undefined;
-
-  beforeEach(async () => {
-    if (backend === "memory") {
-      backendStore = new MemoryStore();
-    } else if (database) {
-      schema = "relay_test_" + randomUUID().replaceAll("-", "");
-      admin = new Pool({ connectionString: database });
-      await admin.query("CREATE SCHEMA " + schema);
-      pool = new Pool({ connectionString: database, options: "-c search_path=" + schema });
-      await migrate(pool);
-      backendStore = new PgStore(pool);
-    }
-  });
-
-  afterEach(async () => {
-    await pool?.end();
-    await admin?.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
-    await admin?.end();
-  });
-
+  const ref = useStore(backend);
   const check = test.skipIf(backend === "postgres" && !database);
   check("install credentials are hashed, validated and revoked", async () => {
-    const { call, signup, store } = setup(backendStore);
+    const { call, signup, store } = setup(ref.store);
     const token = await signup();
     const [id, secret] = token.split(".");
     expect(Buffer.from(secret!, "base64url")).toHaveLength(32);
@@ -128,7 +23,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check.each(["manual", "crash", "unresponsive"])("concurrent %s is idempotent and isolated", async kind => {
-    const { call, driver, signup, worker, sms, responses } = setup(backendStore);
+    const { call, driver, signup, worker, sms, responses } = setup(ref.store);
     const token = await driver();
     const event = input(kind);
     sms.sent.clear();
@@ -147,7 +42,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("independent deliveries, private push, human acknowledgement and retraction", async () => {
-    const { call, driver, connect, worker, sms, push } = setup(backendStore);
+    const { call, driver, connect, worker, sms, push } = setup(ref.store);
     const token = await driver();
     const member = await connect();
     const list = await call("PUT", "contacts", 200, token, {
@@ -155,7 +50,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
         ...contacts.contacts, { phone: "+12345678", name: "Other" }]
     });
     expect(list.contacts[0]).toMatchObject({ has_app: true, status: "accepted" });
-    expect(sms.sent.size).toBe(3);
+    expect(sms.sent.size).toBe(0);
     sms.sent.clear();
     const event = input();
     const path = "emergencies/" + event.client_id;
@@ -179,7 +74,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("cancel suppresses pending sends", async () => {
-    const { driver, worker, call } = setup(backendStore);
+    const { driver, worker, call } = setup(ref.store);
     const token = await driver();
     const event = input();
     await call("POST", "emergencies", 201, token, event);
@@ -188,7 +83,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("retry only after backoff, with the same key", async () => {
-    const { driver, sms, worker, call, advance } = setup(backendStore);
+    const { driver, sms, worker, call, advance } = setup(ref.store);
     const token = await driver();
     sms.failures = 1;
     const send = vi.spyOn(sms, "send");
@@ -203,7 +98,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("hard read and send cutoff, scheduler purges at both boundaries", async () => {
-    const { driver, call, advance, store, worker, sms } = setup(backendStore);
+    const { driver, call, advance, store, worker, sms } = setup(ref.store);
     const token = await driver();
     const event = input();
     const path = "emergencies/" + event.client_id;
@@ -225,7 +120,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("limits and duplicate exemption", async () => {
-    const { driver, signup, call, advance } = setup(backendStore);
+    const { driver, signup, call, advance } = setup(ref.store);
     const token = await driver();
     const e = input();
     for (let n = 0; n < 5; n++) await call("POST", "emergencies", 201, token, n ? input() : e);
@@ -242,7 +137,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("validation and readiness", async () => {
-    const { signup, call, store } = setup(backendStore);
+    const { signup, call, store } = setup(ref.store);
     const token = await signup();
     await call("POST", "emergencies", 422, token, input());
     await call("POST", "emergencies", 400, token, input("bad"));
@@ -255,7 +150,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("in-flight SMS is included in retraction", async () => {
-    const { driver, sms, worker, call } = setup(backendStore);
+    const { driver, sms, worker, call } = setup(ref.store);
     const token = await driver();
     const event = input();
     const path = "emergencies/" + event.client_id;
@@ -270,7 +165,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("contact credentials cannot act for the driver and removal revokes access", async () => {
-    const { driver, connect, call } = setup(backendStore);
+    const { driver, connect, call } = setup(ref.store);
     const token = await driver();
     const member = await connect();
     await call("DELETE", "installs/me", 401, member);
@@ -282,9 +177,9 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("decline spends the invite and preserves active SMS coverage", async () => {
-    const { call, driver, verifyContact, sms, push, worker } = setup(backendStore);
+    const { call, driver, codes, verifyContact, sms, push, worker } = setup(ref.store);
     const owner = await driver();
-    const code = [...sms.sent.values()][0]!.text.split(" ").at(-1)!;
+    const code = codes[0]!;
     expect(code).toMatch(/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}$/);
     const contact = await verifyContact();
     const path = "contacts/invites/" + code.toLowerCase();
@@ -302,12 +197,11 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("one-driver and all-driver opt-outs block queued push and reads", async () => {
-    const { call, driver, connect, sms, worker, push } = setup(backendStore);
+    const { call, driver, codes, connect, sms, worker, push } = setup(ref.store);
     const first = await driver();
     const contact = await connect();
     const second = await driver();
-    const secondInvite = [...sms.sent.values()].at(-1)!.text.split(" ").at(-1)!;
-    await call("POST", "contacts/invites/" + secondInvite + "/accept", 200, contact);
+    await call("POST", "contacts/invites/" + codes[1] + "/accept", 200, contact);
     const a = input();
     const b = input();
     await call("POST", "emergencies", 201, first, a);
@@ -325,7 +219,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("sharing, disabling, re-adding and revoking preserve consent boundaries", async () => {
-    const { call, driver, connect, sms, store } = setup(backendStore);
+    const { call, driver, connect, sms, store } = setup(ref.store);
     const owner = await driver();
     const member = await connect();
     const shared = { ...contacts, driver_phone: "+201555555555" };
@@ -356,10 +250,10 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("legacy codes work and accept and decline share daily attempt budgets", async () => {
-    const { call, driver, verifyContact, advance } = setup(backendStore);
+    const { call, driver, verifyContact, advance } = setup(ref.store);
     const owner = await driver();
     const code = "ab".repeat(24);
-    await backendStore.update(owner.split(".")[0]!, i => { i.contacts[0]!.invite = digest(code); });
+    await ref.store.update(owner.split(".")[0]!, i => { i.contacts[0]!.invite = digest(code); });
     const members = [await verifyContact(), await verifyContact(), await verifyContact()];
     for (const member of members.slice(0, 2)) {
       for (let n = 0; n < 10; n++) {
@@ -373,7 +267,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("phone delivery reported before handoff suppresses the cloud SMS", async () => {
-    const { call, driver, sms, worker } = setup(backendStore);
+    const { call, driver, sms, worker } = setup(ref.store);
     const owner = await driver();
     const event = input();
     const created = await call("POST", "emergencies", 201, owner, event);
@@ -389,7 +283,7 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
   });
 
   check("late facts are once-only and all clear corrects each eligible number once", async () => {
-    const { call, signup, sms, worker, advance } = setup(backendStore);
+    const { call, signup, sms, worker, advance } = setup(ref.store);
     const owner = await signup();
     const p2 = "+201101234567";
     const p3 = "+201201234567";

@@ -7,7 +7,7 @@ export type ContactRequest = {
   kind: 'crash' | 'manual' | 'unresponsive';
   status: 'active' | 'resolved' | 'retracted';
   driverName: string;
-  /** Not sent by the service yet; shown only if it ever is. */
+  /** Only when the driver chose to share it. */
   driverPhone: string | null;
   createdAt: number;
   locationExpiresAt: number;
@@ -52,18 +52,20 @@ export function createContactApi(cloud: CloudSession) {
   const at = (id: string) => `/emergencies/${encodeURIComponent(id)}`;
   return {
     configured: cloud.configured,
-    /** Both OTP calls are signed by this phone's contact install (registered on first use). */
-    sendCode: (phone: string) => cloud.request({ method: 'POST', path: '/identity/otp', body: { phone } }),
-    verify: (phone: string, code: string) => cloud.request({ method: 'POST', path: '/identity/verify', body: { phone, code } }),
-    accept: (token: string, invite: string) =>
+    /** An empty token signs with this phone's contact install (registered on first use). */
+    accept: (invite: string, token: string) =>
       cloud.request({ method: 'POST', path: `/contacts/invites/${encodeURIComponent(invite)}/accept`, token }),
+    decline: (invite: string, token: string) =>
+      cloud.request({ method: 'POST', path: `/contacts/invites/${encodeURIComponent(invite)}/decline`, token }),
+    /** Ends app alerts from every driver linked to this phone. */
+    optOut: (token: string) => cloud.request({ method: 'POST', path: '/contacts/opt-out', body: {}, token }),
     inbox: (token: string) => cloud.request({ method: 'GET', path: '/inbox', token }),
     get: (token: string, id: string) => cloud.request({ method: 'GET', path: at(id), token }),
     acknowledge: (token: string, id: string, kind: AckKind) =>
       cloud.request({ method: 'POST', path: `${at(id)}/acknowledgements`, body: { kind }, token }),
     deviceToken: (token: string, fcm: string) =>
       cloud.request({ method: 'PUT', path: '/device-tokens', body: { platform: 'android', fcm_token: fcm }, token }),
-    /** Deletes this phone's contact install: no more app alerts. */
+    /** Deletes this phone's contact install, to start over with a different number. */
     leave: cloud.remove,
   };
 }

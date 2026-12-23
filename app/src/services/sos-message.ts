@@ -29,8 +29,8 @@ const valid = (fix: SosMessageFix) =>
   fix && Math.abs(fix.lat) <= 90 && Math.abs(fix.lon) <= 180 ? fix : null;
 const place = (fix: { lat: number; lon: number }) => `${fix.lat.toFixed(5)},${fix.lon.toFixed(5)}`;
 
-/** Printable GSM-7 only, shortened so the whole text stays one message. */
-function fitted(name: string | undefined, render: (who: string) => string): string {
+/** Printable GSM-7 only, with the name shortened so the whole text stays one message. */
+export function fitted(name: string | undefined, render: (who: string) => string): string {
   const plain = (name ?? '').normalize('NFD').replace(/\p{M}+/gu, '').replace(/[^A-Za-z0-9 .'-]/g, '')
     .replace(/ +/g, ' ').trim();
   const who = !plain || plain === 'Driver' ? 'The driver' : plain;

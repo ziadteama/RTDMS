@@ -101,7 +101,7 @@ Edge: no mobile signal (SMS queued); airplane mode; contact without Egypt prefix
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
 | FR-CON-1 | A person can install Sahi as **contact-only**: no driver onboarding, no unit, no camera permission | Must | app built (role at A1, no driver permissions); not tried on a phone |
-| FR-CON-2 | Contact enrolment: invitation link/code from the driver, phone OTP verification, explicit consent; opt out any time (both sides) | Must | app built (code, OTP, consent, app opt out); invitation links and a decline or opt-out record on the service are not built; unit tests only |
+| FR-CON-2 | Contact enrolment: the driver's phone texts an invite code from its own SIM (after the driver sees it and confirms), explicit consent; entering the code proves the number, no separate OTP (owner, 2026-12-23); opt out any time (both sides) | Must | app and service built (send, code, consent, decline, app opt out); invitation links are not built; unit and service tests only, no real phone yet |
 | FR-CON-3 | Emergency inbox: push on SOS carries the alert only; driver name, location and timestamp are fetched after the contact signs in (ADR-019); actions call driver, open Maps, acknowledge ("I'm on it") | Must | app built (inbox, detail, push registration); no push sender or Firebase config yet, the service sends no driver phone, and no inbox while the phone is moving in driver mode |
 | FR-CON-4 | Acknowledgement (a person acting) is propagated to the driver's delivery row as a state separate from delivery (`openapi` `delivery_attempts` vs `acknowledgements`) | Should | driver row in C2, live service unverified |
 | FR-CON-5 | A user may hold both roles (dual-role) without re-onboarding | Could | app built; unit tests |
@@ -168,7 +168,7 @@ Edge: Wi-Fi out of range; storage full; unit overwrote the clip; download interr
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
 | FR-ACC-1 | Anonymous install identity (random UUID in Keystore) plus a per-install secret authenticates cloud calls; revocable and rotatable; one install cannot read another's data; wiped on reset | Must | app registers and authenticates per install (`services/relay/session.ts`, driver and contact installs separate); rotation pending |
-| FR-ACC-2 | Optional phone-OTP verified identity, required to enrol as a contact | Should | app built for contacts; not tried against a live service |
+| FR-ACC-2 | Verified contact identity, required to enrol as a contact: the invite code texted to the contact's number (owner, 2026-12-23). Phone OTP is not used in the pilot (no SMS provider); the service keeps the endpoints for later | Should | app and service built; not tried against a live service |
 | FR-ACC-3 | Device management: list/revoke paired unit and contact registrations | Should | app built (forget unit, remove a contact's app access by re-sending the list without them; the service has no revoke) |
 | FR-ACC-4 | The cloud stores only SOS records (id, kind, coordinates, timestamps, delivery state); coordinates deleted within 24 h hard maximum including queues and logs; coordinate-free emergency metadata kept 30 days (assumption — confirm); no trips, biometrics or footage | Must | new (`relay/` rebuild, `contracts/sos-relay` v2) |
 

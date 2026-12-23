@@ -54,7 +54,6 @@ export default function Preferences() {
     <Page title={t('prefs.title')} onBack={back}>
       <Scene><PhoneSettings glyph="check" switches={false} /></Scene>
       <Section title={t('prefs.role')}>
-        <Row icon="phone" label={t('prefs.phone')} detail={identity?.phone ?? t('common.unknown')} />
         <Row icon="notifications" label={t('prefs.alerts')}
           value={t(!signedIn(identity) ? 'prefs.off' : push === false ? 'prefs.smsOnly' : push ? 'prefs.on' : 'common.unknown')}
           chevron={!!identity} onPress={identity ? () => setAsk(true) : undefined} />

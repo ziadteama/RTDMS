@@ -9,14 +9,18 @@ const STATES = ['not_applicable', 'queued', 'sent', 'delivered', 'failed', 'unkn
 const CONTACT = ['invited', 'accepted', 'declined', 'opted_out', 'invalid'] as const;
 const ACKS = ['seen', 'on_my_way', 'called_driver'] as const;
 
+export function parseContact(c: unknown): CloudContact | null {
+  if (!isObj(c) || !isStr(c.id) || !isStr(c.name) || !isStr(c.phone_last4) || !oneOf(c.status, CONTACT)) return null;
+  return {
+    id: c.id, name: c.name, phone_last4: c.phone_last4, status: c.status, has_app: c.has_app === true,
+    ...(isStr(c.invite_code) && isStr(c.invite_expires_at) ? { invite_code: c.invite_code, invite_expires_at: c.invite_expires_at } : {}),
+  };
+}
+
 export function parseContacts(v: unknown): CloudContact[] | null {
   if (!isObj(v) || !Array.isArray(v.contacts)) return null;
-  const out: CloudContact[] = [];
-  for (const c of v.contacts) {
-    if (!isObj(c) || !isStr(c.id) || !isStr(c.name) || !isStr(c.phone_last4) || !oneOf(c.status, CONTACT)) return null;
-    out.push({ id: c.id, name: c.name, phone_last4: c.phone_last4, status: c.status, has_app: c.has_app === true });
-  }
-  return out;
+  const out = v.contacts.map(parseContact);
+  return out.every((c) => c !== null) ? (out as CloudContact[]) : null;
 }
 
 export function parseEmergency(v: unknown): CloudEmergency | null {

@@ -155,7 +155,8 @@ Settings pages are parked-only. `services/contact.ts` stores names, numbers and 
 SecureStore (FR-SOS-8). Older contacts use their SQLite flag until it can be copied. An unreadable legacy
 flag counts as on. SQLite keeps roles, enrolment and test results. An unreadable contact list is retried
 at SOS start and shown as unavailable in Detection health, on the countdown and on the result if it
-still cannot be read. Only active contacts are used for SOS or mirrored to the cloud.
+still cannot be read. Only active contacts are used for SOS. The cloud mirrors all of them
+with an `active` flag.
 
 Delete Everything (FR-SET-3) first asks native to check and clear the journal in one operation.
 An SOS, outstanding SMS callbacks, scheduled sends or retries, and pending all-clears can block it.
@@ -163,7 +164,9 @@ Forget unit is a separate action in unit settings. Delete Everything removes pho
 cloud registrations that cannot be reached in `sahi.cloud_delete` for the next start. The unit update
 flow exists only in demo mode. A real unit shows its version.
 
-The contact role uses its own cloud install (`services/contact-role.ts`, `relay/contact-role.ts`), so opting out never touches the driver's one. Requests are held in memory only (no offline list after a restart), coordinates are dropped after 24 h, and an acknowledgement shows only after the service returns 201. `services/push.ts` loads `expo-notifications` lazily; without Firebase configuration no token is stored and the screens say the phone gets SMS only.
+**Invitations** (FR-CON-2): the cloud sends nothing. The code comes back to the driver's app once (`syncContacts`, or `POST /contacts/{id}/invite` for a fresh one), is held in memory only, and `services/invite.ts` texts it from the driver's SIM through the same native call as the test message, only after the driver has read the text and tapped send, never while driving or during an SOS. The state shown is Android's: delivered, sent, failed or unconfirmed. The driver's number is shared only if they turn it on (`screens/settings/share-number.tsx`).
+
+The contact role (`services/contact-role.ts`, `relay/contact-role.ts`) takes the code (F1), then consent (F3); the code is used on the server only at consent or decline, and accepting it is the proof of the phone number, so there is no phone-check step. The sign-in token does not expire in practice; if it is refused, a new code is needed. The role uses its own cloud install, so opting out never touches the driver's one. Requests are held in memory only (no offline list after a restart), coordinates are dropped after 24 h, and an acknowledgement shows only after the service returns 201. `services/push.ts` loads `expo-notifications` lazily; without Firebase configuration no token is stored and the screens say the phone gets SMS only.
 
 ## Incident retry queue (`services/incident-queue.ts`)
 

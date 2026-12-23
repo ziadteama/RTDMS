@@ -1,6 +1,6 @@
 # Sahi cloud SOS service v2
 
-The app sends phone SMS first. The relay provides fallback SMS and alert-only Android push. See the [v2 contract](../contracts/sos-relay/CONTRACT.md) for endpoints, field shapes, access, and limits. Contact decline, opt-out and driver revocation end app access. Active contacts remain eligible for SMS under FR-CON-6.
+The app sends phone SMS first. The relay provides fallback SMS and alert-only Android push. See the [v2 contract](../contracts/sos-relay/CONTRACT.md) for endpoints, field shapes, access, and limits. Contact decline, opt-out and driver revocation end app access. The service sends no invitation text: the driver's phone sends the code (see the trust model in the contract). Active contacts remain eligible for SMS under FR-CON-6.
 
 ## Local run
 
@@ -25,12 +25,12 @@ curl -sS -X POST http://localhost:8080/v2/installs \
 
 ## Calling the API
 
-- Save the install secret and use `Authorization: Bearer <install_id>.<secret>`. `POST /identity/verify` returns a scoped alternative for the contact role.
-- `PUT /contacts` replaces the current list. Use the `active` or `sms_only` flag to suspend app access without dropping prior consent, `POST /contacts/{id}/revoke` to end it, and `driver_phone: null` to remove a shared callback number.
-- A verified contact can accept or decline at `POST /contacts/invites/{code}/accept` or `/decline`. `POST /contacts/opt-out` takes a specific `driver_id` or an empty JSON object for all existing relationships. App access to an emergency requires both the snapshot and current consent.
+- Save the install secret and use `Authorization: Bearer <install_id>.<secret>`. Accepting an invitation returns a scoped contact token.
+- `PUT /contacts` replaces the current list and returns each new invite code once. `POST /contacts/{id}/invite` makes a fresh one. Use the `active` or `sms_only` flag to suspend app access without dropping prior consent, `POST /contacts/{id}/revoke` to end it, and `driver_phone: null` to remove a shared callback number.
+- Any install holding a code can accept or decline at `POST /contacts/invites/{code}/accept` or `/decline`; accepting verifies it for the invited number. `POST /contacts/opt-out` takes a specific `driver_id` or an empty JSON object for all relationships this install accepted. App access to an emergency requires both the snapshot and current consent.
 - The inbox is `GET /inbox`. Emergency operations use `/emergencies`: create with POST, read by client ID with GET, or POST to a particular emergency's `/facts`, `/acknowledgements`, `/cancel` or `/retract`. Use `/cancel` to stop pending sends without correction. Use `/retract` for all clear after dispatch, including when the original alert used just phone SMS. Supply the `phone_sms` facts on the same request and include any phone all clear that already reached or may have reached the contact.
 - `PUT /device-tokens` stores one Android token per install. `DELETE /installs/me` deletes that install. `GET /health` and `GET /ready` are public.
-- The invite alphabet gives 32^10 = 2^50 possibilities. An invite lives seven days. Over that life each verified install can try at most 70 codes, and each socket IP 140. A single IP's chance of guessing one particular invite is at most 140 / 2^50, about 1.25 × 10^-13, even before matching the verified phone. Both invitation actions share the same rolling budgets in Postgres. The remaining rate limits are per process. The service uses the socket address and ignores forwarding headers. A shared proxy socket shares one quota.
+- The invite alphabet gives 32^10 = 2^50 possibilities. An invite lives seven days. Over that life each install can try at most 70 codes, and each socket IP 140. A single IP's chance of guessing one particular invite is at most 140 / 2^50, about 1.25 × 10^-13, and a correct guess would give app access to that one contact's view of one driver. Both invitation actions share the same rolling budgets in Postgres. The remaining rate limits are per process. The service uses the socket address and ignores forwarding headers. A shared proxy socket shares one quota.
 
 ## Set up Firebase push
 
@@ -43,7 +43,7 @@ An unregistered response removes the matching saved token. Network failures, 408
 
 ## Storage, retention and provider behavior
 
-Emergency creation and its jobs commit together. The worker claims jobs with a 60-second lease and retries at 1/2/4/8 seconds, using the same key. Any real SMS adapter must deduplicate by that key after restarts and uncertain results. There is no SMS vendor or inbound STOP handler. The running service's default fake channels discard sends, and tests can capture simulated sends. OTP and invitation sends are synchronous.
+Emergency creation and its jobs commit together. The worker claims jobs with a 60-second lease and retries at 1/2/4/8 seconds, using the same key. Any real SMS adapter must deduplicate by that key after restarts and uncertain results. There is no SMS vendor or inbound STOP handler. The running service's default fake channels discard sends, and tests can capture simulated sends. OTP sends are synchronous and the app does not use them.
 
 Only the emergency row stores coordinates. API reads and SMS composition hide the field by 24 hours; the worker process runs a sweep every 30 seconds with a one-minute lead. Startup, new emergencies and the ops endpoint also run retention. At 30 days the relay purges the emergency and jobs. Keep the process scheduled, run authenticated retention frequently, and configure Postgres history, backups and any provider-side copies for the deployment's retention requirements. SMS already delivered to recipients is outside relay storage.
 
