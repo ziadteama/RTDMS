@@ -5,9 +5,12 @@ import { parseAlert } from '@/pi/parse';
 import type { AlertPattern } from '@/pi/types';
 import { INITIAL_LIVE, setLive, useLive } from '@/state/live';
 import { speak, startAlertEngine } from './alerts';
+import { clipFor, playClip, stopClip } from './voice-clips';
 
 jest.mock('expo-speech', () => ({ stop: jest.fn().mockResolvedValue(undefined), speak: jest.fn() }));
 jest.mock('@modules/sahi-native', () => ({ __esModule: true, default: { notify: jest.fn(), cancel: jest.fn() } }));
+// No recording by default: these tests follow the phone's own voice. Clip tests are at the end.
+jest.mock('./voice-clips', () => ({ clipFor: jest.fn(() => null), loadClips: jest.fn(), playClip: jest.fn(), stopClip: jest.fn() }));
 // present() cancels before notify so the Android channel re-alerts on the same id.
 const mockOn = { enabled: true, sensitivity: 'normal', sound: true, vibration: true };
 const mockSettings = {
@@ -139,4 +142,29 @@ test('drinking is a mild reminder with its own words', async () => {
   sendReason('short_beep', 'drinking'); await flush();
   expect(Speech.speak).toHaveBeenCalledWith('Both hands on the wheel.', expect.anything());
   expect(notify().mock.calls[0]?.[2]).toBe('Both hands on the wheel');
+});
+
+test('a recorded line plays instead of the English voice, and ending the alert stops it', async () => {
+  jest.mocked(clipFor).mockReturnValueOnce('phone');
+  sendReason('continuous', 'phone call'); await flush();
+  expect(clipFor).toHaveBeenCalledWith('voice.phone', undefined);
+  expect(playClip).toHaveBeenCalledWith('phone', expect.any(Function));
+  expect(Speech.speak).not.toHaveBeenCalled();
+  expect(vibrate).toHaveBeenCalledTimes(1);
+  expect(SahiNative?.notify).toHaveBeenCalledTimes(1);
+  jest.mocked(stopClip).mockClear();
+  send('none');
+  expect(stopClip).toHaveBeenCalled();
+});
+
+test('a clip that fails is said in English, unless a newer line replaced it', async () => {
+  jest.mocked(clipFor).mockReturnValueOnce('danger').mockReturnValueOnce('sos30');
+  speak('voice.max');
+  const late = jest.mocked(playClip).mock.calls[0]![1];
+  speak('voice.sos', { s: 30 });
+  late(); await flush();
+  expect(Speech.speak).not.toHaveBeenCalled();
+  jest.mocked(playClip).mock.calls[1]![1](); await flush();
+  expect(Speech.speak).toHaveBeenCalledTimes(1);
+  expect(Speech.speak).toHaveBeenCalledWith(expect.stringContaining('30 seconds'), expect.anything());
 });

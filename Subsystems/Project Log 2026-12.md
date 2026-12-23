@@ -109,3 +109,8 @@ period: 2026-12-21 to
 - Review of `pi/link-hardening` found that development open mode was broken: the app sends no auth write without a token, so the unit refused its first write. Every test passed because none joined the Bluetooth adapter to open mode. Fixed, with a test.
 - Review of `app/driver-invites` found that a lost reply to "Agree" left the contact stuck: the code was used up and the driver could not send another. The same install can now accept again until the code expires.
 - Pausing in the app now silences the unit too (FR-DRV-5, contract 1.9). If the phone is gone for 10 minutes after its session ends, the unit resumes its alerts by design.
+- Saying "أنا مش تمام" or "I am not OK" during the SOS voice check cancelled the SOS. Any "not" word or a call for help now keeps it running.
+
+### Egyptian Arabic alert voice (branch `app/egyptian-voice`, SAH-61)
+- Owner decisions: the voice Laila; the phone line tells the driver to put the phone down; the danger line is calm, because the first, shouted take was scary for someone driving; no English inside the Arabic SOS line; the on-screen button stays English for now (SAH-60). See [[ADR-023 Recorded Egyptian Arabic alert voice]].
+- A clip held back by a phone call would have played after the call as a stale alert. It is now dropped after 0.5 s and the English voice speaks instead.

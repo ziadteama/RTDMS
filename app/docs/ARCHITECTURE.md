@@ -104,6 +104,8 @@ Sensitivity per category goes to the unit as pi-link 1.8 `category_sensitivity`,
 The driver state behind the car's face on Drive comes from the models' categorical states in `/status`
 (`drowsiness.state`, `hybrid.call` / `texting`). No model score is compared with a threshold anywhere in the app (`grep` for the scores: they are only displayed).
 
+**Voice** (`services/voice-clips.ts`, ADR-023): alert lines and the SOS countdown are recorded Egyptian Arabic clips in `assets/voice/`, loaded when the alert engine starts and played with `expo-audio` over quietened music, screen off included. A clip that has not started after 0.5 s (missing native module, phone call) is dropped and `expo-speech` says the English line. Calibration prompts have no clip and stay English. The crash alarm's "Are you OK?" is separate native code.
+
 ## Drive screen and monitoring (FR-DRV-1..6, FR-SET-7)
 
 - `services/monitor-view.ts` is the one priority order: active SOS, strongest alert, lost protection, normal. Parked Drive and the notification use it.

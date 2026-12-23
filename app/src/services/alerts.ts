@@ -1,6 +1,7 @@
 /**
  * Phone-side alert output (FR-ALT-2). Input: fusion's AlertPattern. When the pattern escalates the
- * phone vibrates, speaks an English line and posts a notification, following the driver's choices
+ * phone vibrates, speaks a recorded Egyptian Arabic line (ADR-023; the phone's English voice if
+ * the clip fails) and posts a notification, following the driver's choices
  * for that category, at the same moment the unit's buzzer sounds.
  */
 import * as Speech from 'expo-speech';
@@ -14,6 +15,7 @@ import { useLive } from '@/state/live';
 import { useSettings } from '@/state/settings';
 
 import { alertCategory, alertLine, alertOutput, decideAlert, initialAlertState, repeatVoice, suppressed, type Output } from './alert-policy';
+import { clipFor, loadClips, playClip, stopClip } from './voice-clips';
 
 const NOTIFICATION_ID = 1001;
 
@@ -34,11 +36,20 @@ function channel(pattern: AlertPattern, out: Output): NotifyChannel {
 let speechRequest = 0;
 function stopSpeech(): void {
   speechRequest += 1;
+  stopClip();
   void Speech.stop().catch(() => undefined);
 }
 
-function say(line: string): void {
+function say(key: StringKey, params?: Record<string, string | number>): void {
   const request = ++speechRequest;
+  stopClip();
+  const clip = clipFor(key, params);
+  if (!clip) return sayInEnglish(t(key, params), request);
+  void Speech.stop().catch(() => undefined);
+  playClip(clip, () => sayInEnglish(t(key, params), request));
+}
+
+function sayInEnglish(line: string, request: number): void {
   void (async () => {
     try {
       await Speech.stop();
@@ -56,7 +67,7 @@ function say(line: string): void {
 
 /** Spoken line outside the alert ladder (SOS countdown). No setting silences it. */
 export function speak(key: StringKey, params?: Record<string, string | number>): void {
-  say(t(key, params));
+  say(key, params);
 }
 
 /** What the unit is saying right now, in the driver's words. */
@@ -73,7 +84,7 @@ export function presentAlert(pattern: AlertPattern, { voice = true, notify = tru
   const out = alertOutput(pattern, category, useSettings.getState().alerts);
   if (!out || !line || pattern === 'none') return;
   if (out.vibration && Platform.OS !== 'web') Vibration.vibrate(VIBRATION[pattern]);
-  if (voice && out.sound) say(t(line.voice));
+  if (voice && out.sound) say(line.voice);
   // Media volume is often 0, so the notification channel sounds too (cancel first so Android
   // re-alerts on the same id). With the screen off it also carries the vibration.
   const background = AppState.currentState !== 'active';
@@ -86,6 +97,7 @@ export function presentAlert(pattern: AlertPattern, { voice = true, notify = tru
 }
 
 export function startAlertEngine(): () => void {
+  loadClips();
   let state = initialAlertState;
   let muted = false;
   let repeat: ReturnType<typeof setInterval> | null = null;

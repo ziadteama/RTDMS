@@ -37,5 +37,6 @@ sources: [Subsystems/Project Log 2026-11.md, Subsystems/Project Log 2026-12.md, 
 | ADR-020 | Watch "I'm OK" cancel disabled until authenticated and incident-bound | accepted | 2026-12-21 | [[ADR-020 Watch cancel disabled until authenticated]] |
 | ADR-021 | Heart rate stored on the phone by default, with disclosure and delete | accepted | 2026-12-21 | [[ADR-021 Heart rate stored on the phone by default with disclosure]] |
 | ADR-022 | Headlights is the app theme; the Night Road logo stays (replaces the palette and type of ADR-016) | accepted | 2026-12-23 | [[ADR-022 Headlights is the app theme]] |
+| ADR-023 | Alerts speak recorded Egyptian Arabic; screens stay English (replaces ADR-008 for spoken alerts) | accepted | 2026-12-23 | [[ADR-023 Recorded Egyptian Arabic alert voice]] |
 
 Backfilled 2026-12-21 from the vault; dates marked "(assumption — confirm)" inside an ADR are inferred. Decision numbers (D1…D35) refer to [[Project Log 2026-11]].

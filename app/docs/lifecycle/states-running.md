@@ -35,7 +35,7 @@ Part of [Sahi lifecycle](../LIFECYCLE.md).
   - Screen: Device homescreen or alternative user-facing application.
   - Notification:
     - Persistent notification: "Sahi is monitoring this trip".
-    - On Alert Escalation: High-priority heads-up notification with vibration and `expo-speech` voice cue (`app/src/services/alerts.ts`).
+    - On Alert Escalation: High-priority heads-up notification with vibration and a recorded Egyptian Arabic voice cue, `expo-speech` in English as the fallback (`app/src/services/alerts.ts`, `voice-clips.ts`).
     - On Crash / Impact: Full-screen intent notification on channel `sos` waking the display and opening `/sos` countdown (`SahiNativeModule.kt` line 106).
   - Status Pill: Not visible until app is reopened.
 - Failure Handling: Android OS low-memory killer will reclaim background activities; the foreground service protects the process from standard low-memory drops.

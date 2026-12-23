@@ -27,6 +27,8 @@ The whole app is built on `app/sahi-1-0`. **Nothing from it is on `main` yet.** 
 | First real push alert on the realme (SAH-41) | needs the invite branch merged; Firebase is ready |
 | SOS on the phone: deep sleep, exact alarms denied, reboot, force-stop, two contacts, Android 16 | not tested |
 | App pause and capabilities from contract 1.9 | built (`services/pause-sync.ts`), unit tests; needs a real unit |
+| Egyptian Arabic alert voice (SAH-61, ADR-023, branch `app/egyptian-voice`) | built, unit tests; try on the Huawei then the realme: delay, music, Bluetooth, screen off, during a call. Re-record on a paid plan before real users |
+| Arabic and English screens, including «أنا تمام» on the SOS button (SAH-60) | later, when both languages are supported |
 | Side-by-side check of every screen against the wireframes | partly done |
 | Tests for the contact and settings screens (inbox, consent, invite, delete dialogs) | open |
 | Real Pi check: phone, Garmin, camera and buzzer together | needs the Pi |

@@ -58,7 +58,7 @@ Edge cases: no GPS fix; unit out of BLE range; phone rebooted mid-trip (hard-cas
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
 | FR-ALT-1 | The unit shall raise buzzer patterns `none / short_beep / repeated / continuous / max` from `fusion.decide()` per frame; the app shall map every pattern, never quieter as severity rises | Must | exists (`fusion/`, `pi/`, `pi/alert.ts`) |
-| FR-ALT-2 | The phone shall mirror unit alerts with notification, voice and vibration, including screen-off | Must | exists (`services/alerts.ts`) |
+| FR-ALT-2 | The phone shall mirror unit alerts with notification, voice (recorded Egyptian Arabic, English fallback; ADR-023) and vibration, including screen-off | Must | exists (`services/alerts.ts`, `services/voice-clips.ts`); recorded voice not yet tried on a phone |
 | FR-ALT-3 | Alert categories: drowsiness (eye closure/PERCLOS/microsleep), distraction (gaze/head pose off road), phone use (call, texting), drinking. Eating is unsupported | Must | exists (`models/face`, `models/distraction`) |
 | FR-ALT-4 | Driver shall set sensitivity Low/Normal/High and toggle sound/vibration per category; no numeric thresholds in driver UI | Should | extend |
 | FR-ALT-5 | Repeat suppression and a gradual first-week introduction shall limit alert fatigue | Should | new |
@@ -225,7 +225,7 @@ Fusion mapping (CLAUDE.md): none = normal; short_beep = short distraction/mild g
 | NFR-11 | Accessibility | Reduce-motion honoured; touch targets and contrast per DESIGN.md; severity never colour-only (icon+text); TalkBack labels; large SOS cancel | D3, flow-8 §4 |
 | NFR-12 | Environment | Unit operates −10 °C to 50 °C, day and night; thermal throttle reported | TC-ENV (not yet run) |
 | NFR-13 | Offline | Driving, alerts, crash detection and the phone's own SMS (primary path) work with no mobile data; cloud push and OTA degrade gracefully; app never blocks on the network | D7, AC-SOS-4 |
-| NFR-14 | Compatibility | Android 12+ (API 31+), realme GT 6T/ColorOS primary; English only | VALIDATION §3 |
+| NFR-14 | Compatibility | Android 12+ (API 31+), realme GT 6T/ColorOS primary; English screens, Egyptian Arabic alert voice (ADR-023) | VALIDATION §3 |
 | NFR-15 | Quality gates | tsc, eslint, jest, expo-doctor, Android build pass; Pi tests in Docker | VALIDATION §1 |
 
 ## 4. Traceability
