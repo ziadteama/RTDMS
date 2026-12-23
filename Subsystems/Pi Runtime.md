@@ -127,8 +127,20 @@ Goal: whenever the Pi has power, everything for the product or a presentation is
 
 ## All models together (22 Dec)
 
-> [!warning] Not run on the Pi yet
-> Built and tested on the laptop, uncommitted. The steps to measure it on the Pi are at the end of this section.
+> [!warning] First Pi run (22 Dec): incomplete, not a pass yet
+> 637 of 900 s were saved; the user then switched the Pi off, so this was not a fault. Up to then:
+>
+> - 18.0 fps at worst, 20 in the middle (limit 20, pass mark 15); no throttle flag, 5.1 V or more.
+> - Temperature climbed from 56 to 69 °C (highest 71 °C) and had not clearly levelled off. One stream viewer was connected.
+> - 23 % of the four cores in the middle, up to 74 %; 0.93 GB of memory for the whole Pi.
+> - Detector on 1 thread on the Pi: **INT8 4:3 46 ms**, FP32 4:3 53 ms, INT8 square 65 ms, FP32 square 73 ms. INT8 stays.
+> - **Held phone is unreliable:** in the three worst minutes the face was found only 42-60 % of the time (driver looking down or side-on), and no face switches the check off. Fixed on the laptop, see [[Distraction Subsystem]]. Scores also sit near the 0.50 limit. The square models and the wrist rule are not the cause (checked on the live view).
+> - `deploy.sh` does not work from Windows (CRLF in the archive, `md5sum` output format, no `python3`): it reports "0 files differ". The files were copied by hand and checked by checksum. Backup on the Pi: `~/rtdms-pi/.bak-20261222-all-models`.
+
+> [!warning] Eye calibration belongs to one camera position (live review, 23 Dec)
+> The Pi still used a calibration of 17 Dec, quality "poor", made with the camera elsewhere: closed-eye ratio 0.179, while
+> shut eyes measured about 0.085. Looking down therefore counted as closed, and DROWSINESS showed WARNING for 42 of 131 s.
+> With values from the same session, 1 of 8 long closures is left, the real one. Calibrate again after every camera move.
 
 Everything on: face, drowsiness, calls, drinking, held phone, eating. `rtdms-pi` now accepts `--eating` beside `--held-phone`. Three changes in `models/distraction`:
 

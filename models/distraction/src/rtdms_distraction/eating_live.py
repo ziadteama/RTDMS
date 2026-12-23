@@ -3,7 +3,7 @@
 Information only: it never raises an alert. BiteTracker (eating.py) says when a hand-at-mouth
 moment is due a verdict, and the model judges it on one background thread, so the camera loop
 never waits for it. A bite turns the flag on for 20 s; two separate bites within 60 s are a meal.
-While the driver is on the phone or drinking (veto), bites do not count.
+While the driver is on the phone or drinking (veto), new bites do not count.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from .eating import BiteTracker, crop
 HOLD_S = 20.0  # on for this long after the latest bite
 MEAL_S = 60.0
 SAME_S = 3.0  # the pose can lose a hand for a moment: bites closer than this are one bite
+CANCEL_S = 5.0  # a cup or phone seen this soon after a bite: it was no bite
 JUMP_S = 5.0  # a larger step in time, or any step back, starts over
 
 
@@ -43,6 +44,11 @@ class EatingFlag:
         self.last, self.visit = at, visit
         if new:
             self.moments = [m for m in self.moments if at - m <= MEAL_S] + [at]
+
+    def cancel(self, t: float) -> None:
+        """A cup or phone is at the face: drop the bite it was taken for, keep the earlier ones."""
+        self.moments = [m for m in self.moments if t - m > CANCEL_S]
+        self.last, self.visit = max(self.moments, default=-math.inf), None
 
     def on(self, t: float) -> bool:
         return t - self.last < HOLD_S
@@ -110,7 +116,7 @@ class EatingLive:
         was_on = self.state["on"]
         self._collect(veto)
         if veto:
-            self.flag.reset()
+            self.flag.cancel(t)
             self.p = None
         # Cropped on every sample: the model needs the pictures from before the hand arrived.
         picture = crop(gray, mouth, fh) if mouth is not None and fh and fh > 1 else None

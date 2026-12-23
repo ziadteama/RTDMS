@@ -65,12 +65,12 @@ there comes from the hand-at-mouth check below.
 
 ### Held phone (`--held-phone`, 22 Dec 2026)
 
-> [!warning] Off by default, not run on the Pi yet
-> Built and tested on the laptop only, uncommitted. The numbers come from the 10 SynDD development drivers that also chose the timing, so expect worse on our camera.
+> [!warning] Off by default, on in the Pi's settings since 22 Dec
+> Unreliable on our camera so far, see the live review below. The numbers come from the 10 SynDD development drivers that also chose the timing, so expect worse on our camera.
 
 `src/rtdms_distraction/held_phone.py` runs the phone box detector (`det_v2d`) 2.5 times a second beside the
-other checks, so `--no-detect` stays on. It alerts when a phone scores at least 0.50 in 60 % of the last
-5 s, and stops at 30 %. During a call alert it rests. A lost face gives false.
+other checks, so `--no-detect` stays on. It alerts when a phone scores at least 0.40 in 60 % of the last
+3 s, and stops at 30 % (0.50 over 5 s until 23 Dec; the table is for that older rule). During a call alert it rests. A lost face: see below.
 
 | Detector runs every | Held-phone events caught | False starts in 47 min | Median delay |
 |---|---|---|---|
@@ -83,12 +83,49 @@ other checks, so `--no-detect` stays on. It alerts when a phone scores at least 
 - **Wrist rule:** a phone more than 1.5 box lengths from both visible wrists does not count. A hidden wrist never rejects it. It dropped 1.4 % of the detections and changed no event. SynDD has no phone lying on a seat or mount, so its benefit is unproven.
 - **Idle rate:** while no phone is in sight the detector runs every 0.8 s, and the checks it skips count as "no phone". Same replay: 42 of 54, 2 false starts, median delay 3.2 s, 45 % fewer runs.
 - **Cost:** 61 ms per run was measured on the Pi earlier, alone, with the square input. It no longer holds up the camera loop, see [[Pi Runtime#All models together (22 Dec)]]. The 15 fps floor still has to be checked on the Pi.
-- **Known limit:** for the first seconds after start-up or a lost face the window is only half full, so about 2.5 s of phone is enough.
+- **Known limit:** for the first seconds after start-up or a lost face the window is only half full, so about 1.5 s of phone is enough.
+
+**Face lost (22 Dec, after the first Pi run).** Looking down at a phone hides the face, and no face used to switch this
+check off. It now goes on for 10 s after the last face while the pose sees a body, and the Pi passes the alert on without a
+face. Replay of 20 development videos, 54 held phones: with half of the face time removed the old rule found 28, the new one
+41, no more false alerts; on the videos as recorded 42 and 41. The live view draws the phone with its score. The TEXTING row
+is gone from that page: its model was removed earlier, so it could only say "none". This check covers texting.
+
+**Live review (23 Dec): the phone must be inside the picture.** A phone held low for about 14 s never alerted. The scores
+were like those of 22 Dec (median 0.53 against 0.55), but the phone was seen only in short bursts. The camera pointed too
+high, so the phone touched the bottom edge. Moving the best saved picture down by 20 of 480 pixels took its score from 0.46
+to 0.05; the face sat about 25 pixels lower than in the two pictures left from 22 Dec. The wrist rule rejected no phone in
+the 23 saved pictures. **Mount the camera so that the
+face is in the upper half and both hands and the lap are visible.** The model itself is weak on our camera: even a phone in
+full view scores 0.4-0.7.
+
+**Faster rule (23 Dec).** The demo of 21-22 Dec felt far better to the user. It ran the same detector with 0.40 over 1 s,
+at nearly every second frame and without the wrist rule, and drew a red box on every phone. Both model shapes score the
+saved pictures alike, so the alert rule was the difference. Same development videos, 0.4 s between checks, 0.8 s when idle:
+
+| Rule | Texting found | False starts in 47 min | Median delay |
+|---|---|---|---|
+| Demo: 0.40, 1 s, every look | 13 of 17 | 10 | 0.6 s |
+| Before: 0.50, 5 s | 15 of 17 | 0 | 3.0 s |
+| 0.40, 2 s | 15 of 17 | 2 (5 on a hot Pi) | 1.4 s |
+| **Now: 0.40, 3 s** | 15 of 17 | 0 (1 when warm or with the face hidden half the time) | 1.9 s |
+
+The red box is back and shows before the alert. The rule was chosen on these same videos, so expect more false starts live.
+It would not have saved the 14 s of 23 Dec: there the phone mostly scored under 0.40, at the edge of the picture.
 
 ### Drinking check (`--held`, 22 Dec 2026)
 
-> [!warning] Not run on the Pi yet
-> Changed and tested on the laptop only, uncommitted. Try the plastic bottle and the black flask on the Pi before relying on it.
+> [!warning] First Pi run (22 Dec): false alerts with an empty hand on the ear and while eating
+> The cup model scored an empty hand 0.71-0.92 while the action classifier gave drinking only 0.02-0.04. Fixed on the
+> laptop the same day, not on the Pi yet: the action classifier must also have scored drinking 0.4 or more in the last
+> 1.6 s. On 192 moments of 6 SynDD drivers that classifier never saw: real drinks 12 / 12 before and after, false
+> alerts 4 before and 1 after of 180. Any limit from 0.2 to 0.5 did the same. SynDD shows no empty-hand-on-ear false
+> alert to begin with. Live on the Pi on 23 Dec an empty hand on the ear gave no alert; the black flask is still unchecked.
+>
+> **Tilted bottle (23 Dec):** seen from the side it scored only 0.05-0.5 with the cup model while the action classifier gave
+> 0.6-1.0, so about 7 s of drinking alerted for 0.6 s. Drinking now also alerts without a cup when that classifier stays at 0.7
+> or more for 2 s with the hand at the mouth and no phone at the ear. Replay of the logged scores: 5.1 s. Same 192 moments:
+> drinks 12 / 12, false alerts 1 / 180, eating 11 / 12, all unchanged. One live bottle is all the evidence so far; this part is not on the Pi yet.
 
 `models/distraction/scripts/held_live.py` finds a hand at the mouth, then asks a small cup model whether
 it holds a cup or bottle. On 22 Dec the model changed from `held_food3` to **IR-4** (`held_cup_ir4.onnx`,
@@ -117,11 +154,11 @@ somewhat worse results on new drivers.
 
 ## Eating: bite model, information only (22 Dec 2026)
 
-> [!warning] Off by default, never an alert, not yet run on the Pi or on the project's camera
+> [!warning] Never an alert. On in the Pi's settings since 22 Dec, but its hit rate on the project's camera is not measured
 
 `scripts/stream.py --held --eating` adds an `eating` entry to `/status`: `on` for 20 s after a bite, `meal`
 after two bites within 60 s. Each time a hand is at the mouth, a small model judges the last 4 s of hand and
-face movement plus 16 small pictures. A phone or drinking alert switches it off.
+face movement plus 16 small pictures. A phone or a drink cancels the bites of the last 5 s, not the earlier ones.
 
 | Test (drivers kept sealed until the model was frozen) | Caught | False alarms/h | F1 |
 |---|---|---|---|

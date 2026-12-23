@@ -10,7 +10,11 @@ Hand at the mouth + something in the hand -> DRINKING (IR product; eating not re
   the object score. Food is not detected.
 - ON when >= 3 of the last 5 samples have a cup (2 when the pose rate is reduced; threshold
   from held_params.json p); OFF at <= 1 of 5.
+- the action classifier must agree: a drinking score >= SIP_P in the last SIP_S. The cup model alone
+  takes an empty hand on the ear, or food, for a cup (first Pi run, 22 Dec 2026).
   Phone veto while call/texting is on OR the ear crop already sees a phone (> 0.5).
+- ON also without a cup when that classifier is sure: drinking >= SURE_P for SURE_S with the hand at
+  the mouth. The cup model misses a tilted bottle seen from the side (live, 23 Dec 2026).
 
 OpenCV DNN for the ONNX cup model (the Pi has no onnxruntime).
 """
@@ -37,6 +41,8 @@ from rtdms_distraction.pose import PoseEstimator, driver_person  # noqa: E402
 POSE_DT = 0.15  # pose + cup check ~6.7 / s (was 10 / s; frees Pi headroom for the stream)
 P_OBJECT_DEFAULT = 0.7
 WIN, ON_N, OFF_N = 5, 3, 1
+SIP_P, SIP_S = 0.4, 1.6  # 0.2-0.5 does the same on 6 SynDD drivers new to the classifier
+SURE_P, SURE_S = 0.7, 2.0  # same drivers: no new false alert in 180 moments; 0.6 or 1.5 s adds one
 # Crop was mouth↔wrist midpoint at 2× face height: the bottle body fell outside → object ~0.
 # Hand-weighted, taller box keeps the bottle in the 128 px patch on this IR mount.
 HAND_W, DOWN_FH, SIDE_FH, SIDE_DIST = 0.75, 0.25, 2.8, 1.8
@@ -80,6 +86,10 @@ def square(gray: np.ndarray, center, side: float, size: int) -> np.ndarray:
 
 
 class HeldLive:
+    last_sip = -1e9  # when the action classifier last saw drinking
+    sure_t = None  # start of its present run of sure drinking scores
+    sure = False  # that run is long enough to alert without a cup
+
     def __init__(self, folder: Path, pose_weights: str = "models/yolo26n_pose_320_ncnn_model"):
         folder = Path(folder)
         sel = json.loads((folder / "held_params.json").read_text())
@@ -123,9 +133,14 @@ class HeldLive:
             best = max(best, float(self.model.forward().reshape(-1)[0]))
         return best
 
-    def feed(self, t: float, gray: np.ndarray, lm, pitch, phone_on: bool) -> dict:
+    def feed(self, t: float, gray: np.ndarray, lm, pitch, phone_on: bool,
+             p_drinking: float | None = SIP_P) -> dict:
         """gray: driver view; lm: face mesh (N, 2) in view pixels or None; pitch: unused;
-        phone_on: the v2 call / texting alert is on."""
+        phone_on: the v2 call / texting alert is on; p_drinking: drinking score of the action
+        classifier (None = no face, so no score; left out when that classifier is off, which then
+        neither blocks a cup nor alerts by itself)."""
+        if p_drinking is not None and p_drinking >= SIP_P:
+            self.last_sip = t
         if t - self.last_pose < self.pose_dt:
             return dict(self.state, onsets=[])
         t0 = time.perf_counter()
@@ -145,20 +160,30 @@ class HeldLive:
         if near:
             crops = [c for c in (hand_geometry(self.kp, mouth, fh)[1], self.hand) if c]
             p_cup = self._classify(gray, crops)
-            has = p_cup >= self.p_object
+            has = p_cup >= self.p_object and 0 <= t - self.last_sip <= SIP_S
             obj = round(p_cup, 2)
             if has:
                 seen = "drink"
+        # A hidden face (no score) does not end the run, up to SIP_S.
+        unsure = p_drinking is not None and p_drinking < SURE_P
+        if not near or unsure or t - self.last_sip > SIP_S:
+            self.sure_t = None
+        elif self.sure_t is None and p_drinking is not None:
+            self.sure_t = t
+        self.sure = (self.sure_t is not None and t - self.sure_t >= SURE_S) or (
+            self.sure and near and t - self.last_sip <= SIP_S)
+        if self.sure:
+            seen = "drink"
         self.window.append(has)
         hits = sum(self.window)
         onsets = []
         # Slower pose on a hot Pi: a sip spans fewer samples (SynDD val: 3 hits lose 5 of 19).
         need = ON_N if self.pose_dt <= 0.2 else ON_N - 1
-        if not self.on and hits >= need:
+        if not self.on and (hits >= need or self.sure):
             self.on = True
             self.kind = "drinking"
             onsets.append(self.kind)
-        elif self.on and hits <= OFF_N:
+        elif self.on and hits <= OFF_N and not self.sure:
             self.on, self.kind = False, None
         self.near = near
         self.state = dict(eating_drinking=self.on, kind=self.kind, near=bool(near), object=obj,

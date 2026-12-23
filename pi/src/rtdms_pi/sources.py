@@ -134,6 +134,9 @@ def map_status(status: dict[str, Any], t: float) -> FrameResult:
             sustained_phone_ms=number(hybrid.get("sustained_phone_ms")),
             eating_drinking=isinstance(held, dict) and held.get("eating_drinking") is True,
         )
+    elif in_hand_on:
+        # Looking down at a phone hides the face. The check itself decides how long it may go on.
+        phone = PhoneReport(texting=True, phone_p=number(in_hand.get("p")))
     return FrameResult(
         face, phone, number(status.get("fps")) or 0.0, number(status.get("temp_c")), True, t
     )

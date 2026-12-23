@@ -160,6 +160,9 @@ def test_held_phone_alerts_through_the_texting_flag() -> None:
     status = {"face": True, "hybrid": {"call": False}, "held_phone": {"on": True, "p": 0.8}}
     phone = map_status(status, 100).phone
     assert phone is not None and phone.texting and phone.phone_p == 0.8 and not phone.call
+    hidden = {**status, "face": False, "hybrid": {"face": False, "call": True}}  # looking down
+    phone = map_status(hidden, 100).phone
+    assert phone is not None and phone.texting and phone.phone_p == 0.8 and not phone.call
     status["held_phone"] = {"on": False, "p": 0.8}
     phone = map_status(status, 100).phone
     assert phone is not None and not phone.texting and phone.phone_p is None

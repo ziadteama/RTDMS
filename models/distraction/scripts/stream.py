@@ -11,7 +11,7 @@
     python scripts/stream.py --drowsiness --hybrid --held --no-detect --mesh
         # + drinking: hand at the mouth + cup (held_live.py). The phone path is unchanged.
     python scripts/stream.py --drowsiness --hybrid --held --held-phone --no-detect --mesh
-        # + a phone held in the hand for about 3 s of the last 5 (held_phone.py)
+        # + a phone held in the hand for about 2 of the last 3 s (held_phone.py)
     python scripts/stream.py --drowsiness --hybrid --held --eating --no-detect --mesh
         # + eating, information only, never an alert (rtdms_distraction/eating_live.py)
 
@@ -77,14 +77,14 @@ async function tick(){try{const r=await fetch('/status');const s=await r.json();
 let h=`<tr><td>fps</td><td>${s.fps}</td></tr><tr><td>face</td><td>${s.face?'yes':'NO'}</td></tr>`+
 `<tr><td>baseline</td><td>${Math.round(s.baseline*100)}%</td></tr>`;
 for(const [b,l] of Object.entries(s.levels))h+=`<tr><td>${b}</td><td class="${l}">${l}</td></tr>`;
-const y=s.hybrid;if(y){for(const k of ['call','texting'])h+=`<tr><td>${k==='call'?'PHONE CALL':'TEXTING'}</td>`+
-`<td class="${y[k]?'alert':''}">${y[k]?'ALERT':'none'}</td></tr>`;
+const y=s.hybrid;if(y){h+=`<tr><td>PHONE CALL</td>`+
+`<td class="${y.call?'alert':''}">${y.call?'ALERT':'none'}</td></tr>`;
 h+=`<tr><td>action</td><td>${y.action ?? '-'} ${y.p ?? ''}</td></tr>`+
-`<tr><td>phone at ear / lap</td><td>${y.ear ?? '-'} / ${y.lap ?? '-'}</td></tr>`;}
+`<tr><td>phone at ear</td><td>${y.ear ?? '-'}</td></tr>`;}
 const g=s.held;if(g){h+=`<tr><td>DRINKING</td>`+
 `<td class="${g.eating_drinking&&g.kind==='drinking'?'alert':''}">${g.eating_drinking&&g.kind==='drinking'?'ALERT':'none'}</td></tr>`+
 `<tr><td>hand at mouth</td><td>${g.near?'yes':'no'}</td></tr>`;}
-const p=s.held_phone;if(p){h+=`<tr><td>PHONE IN HAND</td>`+
+const p=s.held_phone;if(p){h+=`<tr><td>PHONE IN HAND / TEXTING</td>`+
 `<td class="${p.on?'alert':''}">${p.on?'ALERT':'none'} ${p.p ?? ''}</td></tr>`;}
 const e=s.eating;if(e){h+=`<tr><td>EATING (info)</td>`+
 `<td class="${e.on?'warning':''}">${e.meal?'MEAL':e.on?'YES':'none'} ${e.p ?? ''}</td></tr>`;}
@@ -204,7 +204,8 @@ class Checks:
                     or (isinstance(ear, (int, float)) and float(ear) > 0.5)
                 )
             )
-            hl = self.held.feed(t, v, lm, None if face is None else face.pitch_deg, phone_on)
+            hl = self.held.feed(t, v, lm, None if face is None else face.pitch_deg, phone_on,
+                                **({} if hy is None else {"p_drinking": hy.get("p_drinking")}))
             for a in hl["onsets"]:
                 print(f"[event] t={t:.2f} {a} ALERT", flush=True)
             if self.eating is not None and self.held.last_pose == t:  # a fresh pose sample
@@ -407,6 +408,8 @@ def pipeline_loop(args, shared: Shared) -> None:
                     hybrid.draw(frame)
                 if held is not None:
                     held.draw(frame)
+                if phone is not None:
+                    phone.draw(frame)
                 if frame.shape[1] > args.max_width:
                     s = args.max_width / frame.shape[1]
                     frame = cv2.resize(frame, (args.max_width, round(frame.shape[0] * s)),

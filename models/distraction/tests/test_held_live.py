@@ -42,11 +42,11 @@ def make(monkeypatch, cup_scores, wrist=(320, 260)):
     return h
 
 
-def play(h, n=6, phone_on=False):
+def play(h, n=6, phone_on=False, sip=(1.0,)):
     lm = np.zeros((478, 2))
     lm[10], lm[152], lm[13], lm[14] = (320, 150), (320, 270), (320, 238), (320, 242)
     gray = np.zeros((480, 640), np.uint8)
-    return [h.feed(i * 0.2, gray, lm, None, phone_on) for i in range(n)]
+    return [h.feed(i * 0.2, gray, lm, None, phone_on, sip[i % len(sip)]) for i in range(n)]
 
 
 @pytest.mark.parametrize("scores", [(0.9, 0.1), (0.1, 0.9)])
@@ -68,6 +68,39 @@ def test_empty_hand_phone_and_far_hand_stay_quiet(monkeypatch):
     assert not play(make(monkeypatch, (0.6, 0.6)))[-1]["eating_drinking"]
     assert not play(make(monkeypatch, (0.9, 0.9)), phone_on=True)[-1]["eating_drinking"]
     assert not play(make(monkeypatch, (0.9, 0.9), wrist=(20, 470)))[-1]["eating_drinking"]
+
+
+def test_the_action_classifier_must_agree(monkeypatch):
+    # empty hand on the ear, first Pi run: cup model 0.71-0.92, drinking score 0.02-0.04
+    cup = (0.92, 0.92)
+    assert not any(o["eating_drinking"] for o in play(make(monkeypatch, cup), 12, sip=(0.04,)))
+    assert not any(o["eating_drinking"] for o in play(make(monkeypatch, cup), 12, sip=(None,)))
+    # one look in five is enough: a cup hides the face now and then
+    assert play(make(monkeypatch, cup), 12, sip=(0.9, None, 0.1, 0.1, 0.1))[-1]["eating_drinking"]
+
+
+def test_a_sure_action_classifier_alerts_without_a_cup(monkeypatch):
+    # tilted bottle, live 23 Dec 2026: cup model 0.05-0.5, drinking score 0.8-1.0
+    def on(n=20, **kw):
+        wrist = kw.pop("wrist", (320, 260))
+        out = play(make(monkeypatch, (0.2, 0.2), wrist), n, **kw)
+        return [o["eating_drinking"] for o in out]
+
+    got = on(sip=(0.9,))
+    assert got.index(True) == 10 and all(got[10:])  # after 2 s, one alert that stays
+    assert on(sip=(0.9, None))[-1]  # the bottle hides the face now and then
+    assert not any(on(sip=(0.9, 0.9, 0.9, 0.5)))  # not steady
+    assert not any(on(sip=(0.6,)))  # not sure
+    assert not any(on(sip=(0.9,) + (None,) * 19))  # one look, then no face
+    assert not any(on(sip=(0.9,), phone_on=True))
+    assert not any(on(sip=(0.9,), wrist=(20, 470)))
+    assert not any(on(sip=(held_live.SIP_P,)))  # stream.py without the action classifier
+
+
+def test_a_sure_alert_ends_with_the_sip(monkeypatch):
+    h = make(monkeypatch, (0.2, 0.2))
+    got = [o["eating_drinking"] for o in play(h, 30, sip=(0.9,) * 15 + (0.0,) * 15)]
+    assert got[14] and not got[-1]
 
 
 def test_shipped_params_name_a_cup_model():

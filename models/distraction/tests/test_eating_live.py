@@ -160,6 +160,15 @@ def test_veto_at_due_time_and_turns_the_flag_off(inline):
     assert not r.play(1)["on"]
 
 
+def test_veto_keeps_the_earlier_bites(inline):
+    r = Run(Judge())
+    r.bite()
+    r.play(6)
+    s = r.play(3, veto=True)  # a sip between two bites
+    assert s["on"] and s["p"] is None
+    assert not r.play(12)["on"]  # still ends 20 s after the bite
+
+
 def test_veto_when_the_verdict_finishes(inline):
     r = Run(Judge())
     r.play(0.6, at_mouth=True)
