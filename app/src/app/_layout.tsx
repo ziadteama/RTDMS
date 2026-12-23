@@ -1,14 +1,14 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
 import { DarkTheme, DefaultTheme, router, usePathname, Stack, ThemeProvider as NavigationTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { AppState, View } from 'react-native';
+import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Text } from '@/components/text';
 import { useT } from '@/i18n';
 import { dx } from '@/i18n/diagnostics';
 import { useDrivingLock } from '@/screens/drive/use-driving-lock';
-import { active, snapshots, watchSos } from '@/services/sos-controller';
+import { useEmergency } from '@/screens/sos/use-sos';
 import { destination } from '@/state/navigation';
 import { pushTarget, refreshInbox } from '@/services/contact-role';
 import { observeEmergencies } from '@/services/emergency';
@@ -22,17 +22,6 @@ import { useAppFonts } from '@/theme/fonts';
 function DriverRuntime() {
   useRuntime();
   return null;
-}
-
-function subscribeSos(refresh: () => void) {
-  const stop = watchSos(refresh);
-  const sub = AppState.addEventListener('change', refresh);
-  return () => { stop(); sub.remove(); };
-}
-
-function hasEmergency() {
-  try { return snapshots().some(active); }
-  catch { return false; } // observeEmergencies reports unavailable protection.
 }
 
 const hidden = { headerShown: false };
@@ -53,7 +42,7 @@ function Navigator() {
   const moving = useDrivingLock();
   // Local demo countdowns start with a route push. Recheck on navigation as well as native events.
   usePathname();
-  const emergency = useSyncExternalStore(subscribeSos, hasEmergency, () => false);
+  const emergency = useEmergency();
   const home = destination(onboarded, role, emergency, moving);
   const parked = home === '/live';
   const setup = home === '/role';
@@ -75,8 +64,8 @@ function Navigator() {
       <Stack
         screenOptions={stackOptions(colors)}
       >
+        <Stack.Screen name="index" options={hidden} />
         <Stack.Protected guard={!emergency && home !== '/driving'}>
-          <Stack.Screen name="index" options={hidden} />
           <Stack.Screen name="contact/invite" options={hidden} />
           <Stack.Screen name="contact/consent" options={hidden} />
         </Stack.Protected>
@@ -139,7 +128,7 @@ function Navigator() {
         {/* Never guarded: an active SOS must reach delivery and call for help. */}
         <Stack.Screen
           name="sos"
-          options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false, headerShown: false }}
+          options={{ presentation: 'fullScreenModal', animation: 'none', gestureEnabled: false, headerShown: false }}
         />
         <Stack.Screen name="sos/delivery" options={hidden} />
         <Stack.Screen name="sos/recovered" options={hidden} />

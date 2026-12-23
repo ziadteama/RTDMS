@@ -12,6 +12,7 @@ export type CloudRequest = {
   /** Under /v2, e.g. '/emergencies'. */
   path: string;
   body?: unknown;
+  beforeSend?: () => boolean;
   /** A contact identity token from /identity/verify, instead of this install's secret. */
   token?: string;
 };
@@ -31,7 +32,8 @@ export function createCloudSession({
 }: SessionDeps = {}) {
   let registering: Promise<CloudInstall | null> | null = null;
 
-  async function send(url: string, { method, path, body }: CloudRequest, headers: Record<string, string>): Promise<CloudResponse | null> {
+  async function send(url: string, { method, path, body, beforeSend }: CloudRequest, headers: Record<string, string>): Promise<CloudResponse | null> {
+    if (beforeSend && !beforeSend()) return null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {

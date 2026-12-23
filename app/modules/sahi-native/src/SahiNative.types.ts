@@ -24,10 +24,11 @@ export type SosStart = {
   seconds: number;
   contacts: Pick<SosContact, 'id' | 'name' | 'phone'>[];
   fix: SosFix | null;
+  contactsUnavailable?: boolean;
   /** Name in the SMS texts. */
   driver?: string;
 };
-export type SosSnapshot = Pick<SosStart, 'id' | 'uuid' | 'kind'> & {
+export type SosSnapshot = Pick<SosStart, 'id' | 'uuid' | 'kind' | 'contactsUnavailable'> & {
   stage: 'COUNTDOWN' | 'DISPATCHING' | 'DISPATCHED' | 'CANCELLED';
   trigger: number;
   deadline: number;

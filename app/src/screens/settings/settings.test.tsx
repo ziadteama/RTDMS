@@ -137,3 +137,15 @@ it('shows the exact invitation and sends it only on the tap', async () => {
   expect(screen.getByText('Text handed to your network. No delivery report yet.')).toBeTruthy();
   expect(screen.queryByText('Text delivered.')).toBeNull();
 });
+
+it('shows lost SOS protection instead of an empty contact list when SecureStore is unreadable', async () => {
+  useSecure.setState({ contacts: [], contactsUnavailable: true });
+  const retry = jest.spyOn(useSecure.getState(), 'reloadContacts').mockReturnValue(null);
+  try {
+    await render(<Contacts />);
+    expect(screen.getByText('SOS contacts unavailable')).toBeTruthy();
+    expect(screen.queryByText('Add contact')).toBeNull();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(retry).toHaveBeenCalledTimes(2); // Focus and the driver's retry.
+  } finally { retry.mockRestore(); }
+});

@@ -20,6 +20,7 @@ const MAX = 5;
 
 export default function EmergencyContacts() {
   const t = useT();
+  const unavailable = useSecure((s) => s.contactsUnavailable);
   const contacts = useSecure((s) => s.contacts);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
@@ -36,13 +37,23 @@ export default function EmergencyContacts() {
     setError(next);
     if (next.name || next.phone || !number || contacts.length >= MAX) return;
     const id = randomUUID();
-    useSecure.getState().setContacts([...contacts, { id, name: name.trim(), phone: number }]);
+    useSecure.getState().setContacts([...contacts, { id, name: name.trim(), phone: number, active: true }]);
     db.saveContact({ id, role: 'sms', active: true, enrolment: 'unknown', lastTest: null });
     setName('');
     setPhone('');
     setAdding(false);
   };
   const test = (id?: string) => router.push({ pathname: '/test-message', params: id ? { id } : {} });
+
+  if (unavailable) {
+    return (
+      <SetupPage step="contacts">
+        <TitleCard title={t('health.contactsUnavailable')} copy={t('health.contactsUnavailableSub')}>
+          <Button title={t('common.retry')} onPress={() => { useSecure.getState().reloadContacts(); }} />
+        </TitleCard>
+      </SetupPage>
+    );
+  }
 
   if (adding) {
     return (

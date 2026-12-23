@@ -1,16 +1,16 @@
 # Pi API, as Sahi uses it
 
 Base URL: `http://10.42.0.1:8080` (the unit's own hotspot), configurable in Diagnostics (and pairing fallback).
-Plain HTTP + JSON, no auth (the hotspot's WPA2 password is the access control). Types live in
+Plain HTTP + JSON. Every route needs `Authorization: Bearer <owner secret>` from pairing (contract 1.8); the link is not encrypted (SAH-59). The app prefers Bluetooth: state arrives as notifications, with a 1 Hz read as the fallback. Types live in
 [`src/pi/types.ts`](../src/pi/types.ts); parsers in [`src/pi/parse.ts`](../src/pi/parse.ts) turn
 anything malformed into `null`, never a guess.
 
 | Method | Path | On the Pi today | In `mock-pi/` | In demo mode | App uses it for |
 |---|---|---|---|---|---|
 | GET | `/stream.mjpg` | ✅ `stream.py` | ✅ placeholder frames | — | Setup and calibration (never on Drive tab while driving) |
-| GET | `/status` | ✅ `stream.py` | ✅ | ✅ | Drive tab, trips, crash extras (5 Hz) |
+| GET | `/status` | ✅ `stream.py` | ✅ | ✅ | Drive tab, trips, crash extras (Bluetooth notify; 1 Hz fallback) |
 | POST | `/calibrate` | ✅ `stream.py` | ✅ | ✅ | Guided calibration / driving position |
-| GET | `/alert` | 🆕 proposed | ✅ | ✅ | Color, notification, voice, haptics (5 Hz) |
+| GET | `/alert` | 🆕 proposed | ✅ | ✅ | Color, notification, voice, haptics (Bluetooth notify; 1 Hz fallback) |
 | GET | `/physio` | 🆕 proposed | ✅ | ✅ | Diagnostics (1 Hz) |
 | GET / PUT | `/settings` | 🆕 proposed | ✅ | ✅ | Diagnostics → Detection / Thresholds |
 | POST | `/test_alert` | 🆕 proposed | ✅ | ✅ | Settings → Alerts → Test alert |

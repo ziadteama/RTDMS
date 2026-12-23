@@ -225,7 +225,7 @@ describe('A7 contacts', () => {
     expect(useSecure.getState().contacts).toHaveLength(0);
     await fireEvent.changeText(screen.getByLabelText('Phone number'), '01000000001');
     await fireEvent.press(screen.getByText('Save contact'));
-    expect(useSecure.getState().contacts).toEqual([{ id: 'new-contact', name: 'Mona', phone: '+201000000001' }]);
+    expect(useSecure.getState().contacts).toEqual([{ id: 'new-contact', name: 'Mona', phone: '+201000000001', active: true }]);
     expect(screen.getByText('Test message')).toBeTruthy();
     expect(mockSendSms).not.toHaveBeenCalled();
   });

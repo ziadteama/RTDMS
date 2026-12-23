@@ -25,7 +25,10 @@ owner: TBD
 what the Pi sees and decides, adds the things the Pi cannot do on its own (GPS, internet, calls,
 SMS, a screen), and turns a crash into an emergency call with a recorded clip.
 
-> [!success] Status (2026-11-22): runs on a real phone; talked to the Pi; SOS via WhatsApp + SMS
+> [!success] Status (2026-12-23): Sahi 1.0 is built on `app/sahi-1-0`, not on main yet
+> Every approved wireframe area is built: setup, Drive, SOS, Trips, Settings and the emergency contact role. The SOS is owned by native code, texts from the driver's phone, and was checked with real messages on a Huawei. No WhatsApp, and no automatic call to 123. Still open: hardening, the invite flow, a first real push, and checks with the real unit. See [[Open Items and Next Steps]] and [[Project Log 2026-12]]. **Everything dated November below is history.**
+
+> [!note] Status (2026-11-22): runs on a real phone; talked to the Pi; SOS via WhatsApp + SMS
 > Installed on a realme GT 6T (Android 16) from an Expo cloud build, served by Metro over Tailscale; it
 > paired with the Pi's running camera server by typing its address. **English only; an end-user
 > product** ([[Mobile App End-User Scope]]); tabs Drive / Trips / Settings, hidden Diagnostics. Crash

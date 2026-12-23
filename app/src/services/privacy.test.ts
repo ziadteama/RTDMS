@@ -1,7 +1,10 @@
+import { forgetUnit } from '@/pi/pairing';
+import { useSettings } from '@/state/settings';
 import { db } from '@/state/db';
 import { getPendingDeletion, useSecure } from '@/state/secure';
 
 import { deleteEverything, retryCloudDeletion } from './privacy';
+import { clearSos } from './sos-controller';
 
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
@@ -17,7 +20,7 @@ const mockSos = { protected: true, rows: [] as { stage: string }[] };
 jest.mock('./sos-controller', () => ({
   snapshots: () => mockSos.rows,
   active: (r: { stage: string }) => r.stage === 'COUNTDOWN',
-  clearSos: jest.fn(),
+  clearSos: jest.fn(() => true),
 }));
 jest.mock('./trips-data', () => ({ sosProtected: () => mockSos.protected }));
 jest.mock('@/pi/pairing', () => ({ forgetUnit: jest.fn(async () => 'forgotten') }));
@@ -30,6 +33,9 @@ const up = { fetch: jest.fn(async () => ({ status: 204, json: async () => null }
 
 beforeEach(() => {
   mockStore.clear();
+  useSettings.getState().reset();
+  jest.mocked(clearSos).mockClear();
+  jest.mocked(forgetUnit).mockClear();
   mockSos.protected = true;
   mockSos.rows = [];
   db.wipe();
@@ -39,21 +45,39 @@ beforeEach(() => {
 
 it('deletes nothing while an SOS runs, or when its state cannot be read', async () => {
   mockSos.rows = [{ stage: 'COUNTDOWN' }];
-  await expect(deleteEverything(jest.fn())).resolves.toEqual({ state: 'blocked' });
+  await expect(deleteEverything()).resolves.toEqual({ state: 'blocked' });
   mockSos.rows = [];
   mockSos.protected = false;
-  await expect(deleteEverything(jest.fn())).resolves.toEqual({ state: 'blocked' });
+  await expect(deleteEverything()).resolves.toEqual({ state: 'blocked' });
   expect(db.getTrip(tripId)).not.toBeNull();
   expect(useSecure.getState().contacts).toHaveLength(1);
 });
 
 it('deletes the phone data and keeps an unreached cloud deletion to retry', async () => {
   mockStore.set('sahi.cloud_install', JSON.stringify(install));
-  const result = await deleteEverything(jest.fn(), down);
+  const result = await deleteEverything(down);
   expect(db.getTrip(tripId)).toBeNull();
   expect(useSecure.getState().contacts).toEqual([]);
   expect(result).toEqual({ state: 'done', cloudPending: true, unitKept: false });
   expect(getPendingDeletion()).toEqual([install]);
   await expect(retryCloudDeletion(up)).resolves.toBe(true);
   expect(getPendingDeletion()).toEqual([]);
+});
+
+it('honors the native deletion veto even after dispatch and leaves Pi ownership alone', async () => {
+  useSettings.getState().set({ bleName: 'paired', demo: false });
+  mockSos.rows = [{ stage: 'DISPATCHED' }];
+  jest.mocked(clearSos).mockReturnValueOnce(false);
+  await expect(deleteEverything()).resolves.toEqual({ state: 'blocked' });
+  expect(clearSos).toHaveBeenCalledTimes(1);
+  expect(forgetUnit).not.toHaveBeenCalled();
+  expect(db.getTrip(tripId)).not.toBeNull();
+  expect(useSecure.getState().contacts).toHaveLength(1);
+});
+
+it('deletes the phone while leaving Forget unit to its separate action', async () => {
+  useSettings.getState().set({ bleName: 'paired', demo: false });
+  await expect(deleteEverything()).resolves.toEqual({ state: 'done', cloudPending: false, unitKept: true });
+  expect(forgetUnit).not.toHaveBeenCalled();
+  expect(db.getTrip(tripId)).toBeNull();
 });

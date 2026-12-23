@@ -18,18 +18,31 @@ export const MAX_CONTACTS = 5;
 /** Set while the cloud may still hold an older list, so the next start sends it again. */
 const DIRTY = 'sahi.contacts-dirty';
 
-export const contactInfo = (id: string): ContactInfo =>
-  db.contact(id) ?? { id, role: 'sms', active: true, enrolment: 'unknown', lastTest: null };
+export function contactInfo(id: string): ContactInfo {
+  const info = db.contact(id) ?? { id, role: 'sms', active: true, enrolment: 'unknown', lastTest: null };
+  return { ...info, active: useSecure.getState().contacts.find((c) => c.id === id)?.active ?? info.active };
+}
 
 /** A storage fault must never drop a contact from an SOS, so an unreadable flag counts as on. */
 export function activeContacts(all: Contact[] = useSecure.getState().contacts): Contact[] {
-  return all.filter((c) => {
-    try {
-      return db.contact(c.id)?.active !== false;
-    } catch {
-      return true;
-    }
-  });
+  return all.filter((c) => (c.active ?? legacyActive(c.id)) !== false);
+}
+
+function legacyActive(id: string): boolean | undefined {
+  try { return db.contact(id)?.active ?? true; }
+  catch { return undefined; }
+}
+
+/** Migrate readable flags from older installs when the contact list is loaded for an SOS. */
+export function sosContacts(): Contact[] | null {
+  const { reloadContacts, setContacts } = useSecure.getState();
+  const saved = reloadContacts();
+  if (saved === null) return null;
+  const contacts = saved.map((c) => c.active !== undefined ? c : { ...c, active: legacyActive(c.id) });
+  if (contacts.some((c, index) => c.active !== saved[index]?.active)) {
+    try { setContacts(contacts); } catch { /* The known flags still apply to this SOS. */ }
+  }
+  return contacts.filter((c) => c.active !== false);
 }
 
 /** Switching off or removing this one would leave nobody to get an SOS. */
@@ -70,6 +83,8 @@ export function syncContacts(client: SosClient = relay): Promise<SyncResult> {
 
 async function mirror(client: SosClient): Promise<SyncResult> {
   if (!client.configured()) return 'unavailable';
+  // An unreadable list is never sent as "no contacts": that would end everyone's app access.
+  if (!sosContacts()) return 'failed';
   const all = useSecure.getState().contacts;
   if (!all.length && !client.registered()) return 'ok';
   const on = activeContacts(all);
@@ -152,15 +167,18 @@ export function shareDriverPhone(phone: string | null, client: SosClient = relay
 }
 
 export async function syncContactsIfNeeded(client: SosClient = relay): Promise<void> {
+  if (sosContacts() === null) return;
   const unsent = useSecure.getState().contacts.some((c) => c.relayStatus === 'failed' || !c.relayStatus);
   if (unsent || kv.getItem(DIRTY)) await syncContacts(client).catch(() => {});
 }
 
 export function saveContact(contact: Contact, active: boolean): void {
-  const { contacts, setContacts } = useSecure.getState();
+  const { reloadContacts, setContacts } = useSecure.getState();
+  const contacts = reloadContacts();
+  if (!contacts) throw new Error("Contacts unavailable");
   const old = contacts.find((c) => c.id === contact.id);
   const sameNumber = old?.phone === contact.phone;
-  const saved = sameNumber ? { cloudId: old!.cloudId, ...contact } : contact;
+  const saved = { ...(sameNumber ? { cloudId: old!.cloudId } : {}), ...contact, active };
   setContacts(old ? contacts.map((c) => (c.id === contact.id ? saved : c)) : [...contacts, saved]);
   // A new number is a new person for the cloud and for the test message.
   const info = sameNumber ? contactInfo(contact.id) : { id: contact.id, role: 'sms' as const, enrolment: 'unknown' as const, lastTest: null };
@@ -169,7 +187,9 @@ export function saveContact(contact: Contact, active: boolean): void {
 }
 
 export function removeContact(id: string): void {
-  const { contacts, setContacts } = useSecure.getState();
+  const { reloadContacts, setContacts } = useSecure.getState();
+  const contacts = reloadContacts();
+  if (!contacts) throw new Error("Contacts unavailable");
   setContacts(contacts.filter((c) => c.id !== id));
   db.deleteContact(id);
   codes.delete(id);

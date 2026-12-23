@@ -6,8 +6,8 @@ export type EmergencyResult = { status: number; emergency: CloudEmergency | null
 
 /** The driver side of the v2 API. Null = not set up or unreachable. */
 export function createSosClient(cloud: CloudSession) {
-  const emergency = async (method: 'GET' | 'POST', path: string, body?: unknown): Promise<EmergencyResult | null> => {
-    const res = await cloud.request({ method, path, body });
+  const emergency = async (method: 'GET' | 'POST', path: string, body?: unknown, beforeSend?: () => boolean): Promise<EmergencyResult | null> => {
+    const res = await cloud.request({ method, path, body, beforeSend });
     return res && { status: res.status, emergency: res.status < 300 ? parseEmergency(res.body) : null };
   };
   const at = (clientId: string) => `/emergencies/${encodeURIComponent(clientId)}`;
@@ -35,7 +35,7 @@ export function createSosClient(cloud: CloudSession) {
     /** A fresh invite code; any older one stops working. */
     invite: (contactId: string) => contactAction(contactId, 'invite'),
     revoke: (contactId: string) => contactAction(contactId, 'revoke'),
-    create: (input: EmergencyCreate) => emergency('POST', '/emergencies', input),
+    create: (input: EmergencyCreate, beforeSend?: () => boolean) => emergency('POST', '/emergencies', input, beforeSend),
     get: (clientId: string) => emergency('GET', at(clientId)),
     /** Stops queued cloud sends without telling anyone. */
     cancel: (clientId: string) => emergency('POST', `${at(clientId)}/cancel`, { reason: 'driver_ok' }),

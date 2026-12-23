@@ -1,5 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react';
+
+import { AppState } from 'react-native';
 
 import { active, snapshots, watchSos } from '@/services/sos-controller';
 
@@ -26,7 +28,22 @@ export function useSos() {
   return row;
 }
 
-/** Opened from a notification after a cold start there is no screen to go back to. */
-export const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
-/** "Done" and "Back to Drive" go to Drive, not one screen back. */
-export const toDrive = () => router.dismissTo('/');
+function subscribeSos(refresh: () => void) {
+  const stop = watchSos(refresh);
+  const sub = AppState.addEventListener('change', refresh);
+  return () => { stop(); sub.remove(); };
+}
+
+function hasEmergency() {
+  try { return snapshots().some(active); }
+  catch { return false; } // observeEmergencies reports unavailable protection.
+}
+
+export function useEmergency() {
+  return useSyncExternalStore(subscribeSos, hasEmergency, () => false);
+}
+
+/** The index is available while the protected screens are being restored after cancellation. */
+export const leave = () => router.dismissTo('/');
+/** "Done" and "Back to Drive" go to Drive. */
+export const toDrive = leave;

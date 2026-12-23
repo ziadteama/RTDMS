@@ -48,6 +48,7 @@ export function EmergencySection() {
     })),
   );
   const set = useSettings((x) => x.set);
+  const contactsUnavailable = useSecure((s) => s.contactsUnavailable);
   const saved = useSecure((x) => x.contacts);
   const contacts = activeContacts(saved).length;
   const { locationOff, overLock } = useDeviceChecks();
@@ -82,7 +83,7 @@ export function EmergencySection() {
         <Row label={t('emergency.crash')} icon="crash" chevron detail={t(s.crash ? 'emergency.crashOn' : 'emergency.crashOff')}
           onPress={() => (s.crash ? setConfirmOff(true) : set({ crashDetection: true }))} />
         <Row label={t('emergency.contacts')} icon="person" chevron onPress={() => router.push('/contacts')}
-          detail={contacts === 0 ? t('emergency.contactsNone') : contacts === 1 ? t('emergency.contactsOne') : t('emergency.contactsMany', { n: contacts })} />
+          detail={contactsUnavailable ? t('health.contactsUnavailable') : contacts === 0 ? t('emergency.contactsNone') : contacts === 1 ? t('emergency.contactsOne') : t('emergency.contactsMany', { n: contacts })} />
         <Row label={t('emergency.call')} icon="call" chevron detail={t('emergency.callDetail', { n: s.number })} onPress={() => router.push('/sos/call')} />
         {overLock ? null : (
           <Row label={t('settings.lockScreen')} value={t('settings.lockScreenFix')} chevron onPress={() => SahiNative?.openFullScreenSettings()} />

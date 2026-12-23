@@ -8,6 +8,7 @@ export const sos = {
   'sos.manualTitle': 'Sending SOS',
   'sos.locating': 'Finding your location, then sending. This takes up to 5 seconds.',
   'sos.atZero': 'At zero, Sahi starts sending your location to your contacts.',
+  'sos.contactsUnavailable': 'SOS contacts could not be read. Call for help if you can.',
   'sos.nobody': 'You have no emergency contacts, so nobody will be messaged.',
   'sos.ok': 'I’m OK',
   'sos.sendNow': 'Send now',

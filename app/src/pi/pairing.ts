@@ -43,12 +43,12 @@ export async function readPairing(gatt: PairingGatt): Promise<PairingState | 'up
 }
 
 /** Write 09, then read the outcome there: the unit answers a refused write with a bare ATT error. */
-async function writeAndRead(gatt: PairingGatt, write: () => Promise<void>, wait: (ms: number) => Promise<void>): Promise<'ok' | Rejection | 'connection'> {
+async function writeAndRead(gatt: PairingGatt, write: () => Promise<void>, wait: (ms: number) => Promise<void>, expectedSeq?: number): Promise<'ok' | Rejection | 'connection'> {
   const refused = await write().then(() => false, () => true);
   for (let i = 0; i < 10; i++) {
     const v = obj(await gatt.read('auth'));
     if (!v) break;
-    if (v.pending !== true) {
+    if (v.pending !== true && (expectedSeq === undefined || v.seq === expectedSeq)) {
       if (v.ok === true) return 'ok';
       if (typeof v.reason === 'string' && REJECTIONS.includes(v.reason)) return v.reason as Rejection;
       return refused ? 'bad_request' : 'connection';
@@ -201,8 +201,12 @@ export async function forgetUnit(link: BleLink, wait: (ms: number) => Promise<vo
     const result = await withUnit(link, id, async (gatt): Promise<ForgetResult> => {
       const auth = await authenticate(gatt, token, wait);
       if (auth !== 'ok') return auth === 'connection' ? 'unreachable' : 'refused';
-      const done = await writeAndRead(gatt, () => gatt.write('command', { cmd: 'forget_owner' }), wait);
-      return done === 'ok' ? 'forgotten' : done === 'connection' ? 'unreachable' : 'refused';
+      const previous = obj(await gatt.read('auth'));
+      if (typeof previous?.seq !== 'number' || previous.ok !== true) return 'unreachable';
+      const done = await writeAndRead(gatt, () => gatt.write('command', { cmd: 'forget_owner' }), wait, previous.seq + 1);
+      if (done !== 'ok') return done === 'connection' ? 'unreachable' : 'refused';
+      const pairing = await readPairing(gatt);
+      return pairing !== 'update' && pairing.state === 'unowned' ? 'forgotten' : 'unreachable';
     });
     if (result === 'forgotten') clearPairing();
     return result;

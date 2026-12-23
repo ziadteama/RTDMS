@@ -21,6 +21,7 @@ Project 2 (the build phase this repo is for).
 ## Implementation (Project 2)
 
 - [[Presentation 2026-11-24]] — **24 Nov demo — start here** (tag `Final Blow`; checkup + what must be ON)
+- [[Handoff 2026-12-23]] — **Sahi 1.0 app: resume here** (branches, next steps, test setup)
 - [[Handoff 2026-11-23 Demo]] — 23 Nov history / soft spots (superseded by Presentation note)
 - [[Open Items and Next Steps]] — **what is not done yet** (hardware, app, SOS, product questions)
 - [[MVP Readiness]] — is what we have enough for an MVP? (22 Nov: phone-side yes, full chain no; the gaps and the order to close them)

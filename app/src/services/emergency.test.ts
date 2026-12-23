@@ -2,10 +2,20 @@ import { router } from 'expo-router';
 import { Linking } from 'react-native';
 import type { SosSnapshot } from '@modules/sahi-native';
 import { db } from '@/state/db';
-import { mirror, observeEmergencies } from './emergency';
+import { mirror, observeEmergencies, triggerSos } from './emergency';
 import { incidentQueue } from './incident-delivery';
 
 const mockRows: SosSnapshot[] = [];
+const mockStart = jest.fn((input: { id: number; uuid: string }) => {
+  mockRows.push({ ...input, kind: 'manual', contacts: [], trigger: 1, deadline: 10_001,
+    remaining: 10_000, stage: 'COUNTDOWN', mirrored: false });
+  return mockRows.at(-1)!;
+});
+jest.mock('./contact', () => ({ sosContacts: () => [] }));
+jest.mock('./sos-controller', () => ({
+  ...jest.requireActual<object>('./sos-controller'),
+  startSos: (input: { id: number; uuid: string }) => mockStart(input),
+}));
 jest.mock('@modules/sahi-native', () => ({
   __esModule: true,
   default: {
@@ -14,13 +24,14 @@ jest.mock('@modules/sahi-native', () => ({
     cancel: jest.fn(),
   },
 }));
-jest.mock('expo-router', () => ({ router: { navigate: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: { navigate: jest.fn(), push: jest.fn() } }));
 jest.mock('@/state/db', () => jest.requireActual('@/state/db.web'));
 jest.mock('@/state/secure', () => ({}));
 jest.mock('@/state/settings', () => ({ useSettings: { getState: () => ({ onboarded: true }) } }));
 jest.mock('./alerts', () => ({}));
-jest.mock('./trips', () => ({}));
+jest.mock('./trips', () => ({ currentTripId: () => null }));
 jest.mock('./incident-delivery', () => ({
+  incidentClientId: () => 'de123456-abcd-4000-8000-000000000000',
   incidentQueue: { enqueue: jest.fn(), flush: jest.fn() },
 }));
 
@@ -51,4 +62,24 @@ test('cold start restores the active route and repairs a kill before the SQLite 
   expect(open).not.toHaveBeenCalled();
   stop();
   jest.restoreAllMocks();
+});
+
+test('commits the SOS before the first SQLite incident read and retries history independently', () => {
+  jest.useFakeTimers();
+  mockRows.length = 0;
+  db.wipe();
+  const read = jest.spyOn(db, 'getIncident').mockImplementationOnce(() => {
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    throw new Error('storage busy');
+  });
+  try {
+    const id = triggerSos('manual');
+    expect(id).toBeGreaterThan(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/sos', params: { incident: String(id) } });
+    expect(db.incidents()).toHaveLength(0);
+    jest.advanceTimersByTime(5_000);
+    expect(db.getIncident(id)).toMatchObject({ kind: 'manual', outcome: 'pending' });
+    expect(mockStart).toHaveBeenCalledTimes(1);
+  } finally { read.mockRestore(); jest.useRealTimers(); }
 });

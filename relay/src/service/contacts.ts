@@ -121,7 +121,9 @@ export async function answerInvite(store: Store, memberId: string, code: string,
   const open = (i: Install | undefined) => {
     const c = i?.contacts.find(c => c.invite === hash);
     if (!c) fail(404, "not_found");
-    if (c.expires <= now || c.status !== "invited" || (!decline && (c.active === false || c.sms_only))) fail(410, "invite_expired");
+    // The same install may ask again when the reply with its token was lost.
+    const retry = !decline && !held && c.status === "accepted" && c.member === memberId;
+    if (c.expires <= now || (c.status !== "invited" && !retry) || (!decline && (c.active === false || c.sms_only))) fail(410, "invite_expired");
     return c;
   };
   const { phone } = open(await store.install(driver));

@@ -35,7 +35,7 @@ Driver and install operations use `Authorization: Bearer <install_id>.<secret>`.
 - Status is `invited`, `accepted`, `declined`, `opted_out` or `invalid`. `revoked:true` records driver revocation. A revoked pending or accepted contact uses the existing `invalid` status. `has_app` indicates a currently eligible accepted contact with a verified install and saved token.
 - FR-CON-6 keeps active contacts eligible for fallback SMS through decline, opt-out and app revocation. Preferences apply to the app role. Opt-out for all covers the relationships this install accepted, including archived entries. A future invitation from a different driver requires separate acceptance.
 - `driver_phone` is optional. Omission preserves the current setting, and explicit `null` deletes it. It is stored on the driver profile, which is deleted with the install.
-- Invitations use ten case-insensitive characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, work once and expire after seven days. Unknown or replaced codes return `404`, expired or used codes `410`.
+- Invitations use ten case-insensitive characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, work once and expire after seven days. If the accept reply is lost, the same install may accept again with its plain install bearer before the code expires. It gets a new token, and the lost one stops working. Unknown or replaced codes return `404`, expired or used codes `410`.
 
 ## Invitation trust model
 

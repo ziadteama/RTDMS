@@ -39,6 +39,8 @@ class Unit {
   old = false;
   dropAnswers = 0;
   refuseForget = false;
+  dropForgetWrite = false;
+  keepOwner = false;
   result: Record<string, unknown> = { seq: 0, ok: false };
   writes: { char: string; body: Record<string, unknown> }[] = [];
   private session = false;
@@ -65,8 +67,9 @@ class Unit {
         this.writes.push({ char, body: b });
         expect(valid[char]!(b)).toBe(true);
         if (char === 'command') {
+          if (this.dropForgetWrite) throw new Error('command did not reach unit');
           const ok = this.session && !this.refuseForget;
-          if (ok) this.owner = null;
+          if (ok && !this.keepOwner) this.owner = null;
           this.result = ok ? { seq: 2, ok: true } : { seq: 2, ok: false, reason: 'bad_request' };
           return;
         }
@@ -206,6 +209,18 @@ describe('forgetUnit', () => {
     expect(device.writes.at(-1)).toEqual({ char: 'command', body: { cmd: 'forget_owner' } });
     expect(useSecure.getState().piToken).toBeNull();
     expect(useSettings.getState().bleName).toBeNull();
+  });
+
+  it('keeps the secret when a failed Forget write leaves the previous login result', async () => {
+    device.dropForgetWrite = true;
+    expect(await forgetUnit(link, now)).toBe('unreachable');
+    expect(useSecure.getState().piToken).toBe(device.owner);
+  });
+
+  it('requires the unit to read unowned even after a fresh successful result', async () => {
+    device.keepOwner = true;
+    expect(await forgetUnit(link, now)).toBe('unreachable');
+    expect(useSecure.getState().piToken).toBe(device.owner);
   });
 
   it('keeps the pairing when the unit refuses or cannot be reached', async () => {

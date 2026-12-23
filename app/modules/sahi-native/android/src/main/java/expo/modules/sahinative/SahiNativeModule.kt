@@ -69,21 +69,22 @@ class SahiNativeModule : Module() {
     AsyncFunction("sendTestSms") { phone: String, body: String, promise: Promise ->
       sendTestSms(context, phone, body, 60_000) { promise.resolve(it) }
     }
-    Function("startSos") { input: String -> SosRuntime.get(context).start(input) }
-    Function("cancelSos") { uuid: String -> SosRuntime.get(context).command(uuid, true) }
-    Function("sendNow") { uuid: String -> SosRuntime.get(context).command(uuid, false) }
-    Function("currentSos") { SosRuntime.get(context).snapshot() }
-    Function("resumeSos") { SosRuntime.get(context).runCycle() }
-    Function("mirroredSos") { uuid: String -> SosRuntime.get(context).mirrored(uuid) }
-    Function("allClearSos") { uuid: String -> SosRuntime.get(context).allClear(uuid) }
-    Function("retrySos") { uuid: String, contact: String -> SosRuntime.get(context).retry(uuid, contact) }
+    Function("startSos") { input: String -> SosRuntime.get(context).let { it.onWorker { it.start(input) } } }
+    Function("cancelSos") { uuid: String -> SosRuntime.get(context).let { it.onWorker { it.command(uuid, true) } } }
+    Function("sendNow") { uuid: String -> SosRuntime.get(context).let { it.onWorker { it.command(uuid, false) } } }
+    Function("currentSos") { SosRuntime.get(context).let { it.onWorker { it.snapshot() } } }
+    Function("resumeSos") { SosRuntime.get(context).let { it.onWorker { it.runCycle() } } }
+    Function("mirroredSos") { uuid: String -> SosRuntime.get(context).let { it.onWorker { it.mirrored(uuid) } } }
+    Function("allClearSos") { uuid: String -> SosRuntime.get(context).let { it.onWorker { it.allClear(uuid) } } }
+    Function("retrySos") { uuid: String, contact: String -> SosRuntime.get(context).let { it.onWorker { it.retry(uuid, contact) } } }
     Function("warmLocation") { SosRuntime.get(context).warmLocation() }
+    Function("exactAlarmsAllowed") { SosRuntime.get(context).exactAlarmsAllowed() }
     Function("locationOff") { SosRuntime.get(context).locationOff() }
     Function("openLocationSettings") {
       context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     Function("setShowOverLock") { on: Boolean -> alarm().overLock(appContext.currentActivity, on) }
-    Function("clearSos") { SosRuntime.get(context).clear() }
+    Function("clearSos") { SosRuntime.get(context).let { it.onWorker { it.clear() } } }
 
     // Monitoring foreground service (Monitoring.kt).
     Function("keepAlive") { on: Boolean -> monitoring().keepAlive(on) }

@@ -12,6 +12,7 @@ export type ClipFiles = {
   partSize(id: string): number;
   /** Size of the finished file, or null when there is none. */
   doneSize(id: string): number | null;
+  doneUri(id: string): string;
   etag(id: string): string | null;
   /** Empties the partial file and remembers which version of the clip it belongs to. */
   restart(id: string, etag: string | null): void;
@@ -25,6 +26,7 @@ export type ClipFiles = {
 export const clipFiles: ClipFiles = {
   partSize: (id) => (file(id, 'part').exists ? file(id, 'part').size : 0),
   doneSize: (id) => (file(id, 'mp4').exists ? file(id, 'mp4').size : null),
+  doneUri: (id) => file(id, 'mp4').uri,
   etag: (id) => (file(id, 'etag').exists ? file(id, 'etag').textSync() || null : null),
   restart(id, etag) {
     const d = dir();

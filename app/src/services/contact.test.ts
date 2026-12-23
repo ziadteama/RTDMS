@@ -66,6 +66,14 @@ it('says when the service is not set up or cannot be reached', async () => {
   await expect(syncContacts(down)).resolves.toBe('failed');
 });
 
+it('never sends an unreadable contact list to the cloud as an empty one', async () => {
+  mockStore.set('sahi.contacts', '{broken');
+  useSecure.setState({ contacts: [], contactsUnavailable: true });
+  const client = cloud();
+  await expect(syncContacts(client)).resolves.toBe('failed');
+  expect(client.syncContacts).not.toHaveBeenCalled();
+});
+
 it('revokes by id without sending the list again, and keeps access shown until confirmed', async () => {
   useSecure.getState().setContacts([{ ...sara, cloudId: 'c-a' }, omar]);
   db.saveContact({ id: 'a', role: 'smsAndApp', active: true, enrolment: 'enrolled', lastTest: null });

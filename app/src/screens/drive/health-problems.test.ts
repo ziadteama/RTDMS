@@ -34,3 +34,8 @@ test.each<[Partial<HealthInputs>, string]>([
 test('without the unit only the phone’s own problems are listed', () => {
   expect(fixes({ online: false, health: null, seesFace: false, gpsFresh: false })).toEqual(['recheck']);
 });
+
+test('Detection health explains exact alarm denial and unreadable contacts while offline', () => {
+  expect(healthProblems({ ...fine, online: false, contacts: 0, contactsUnavailable: true, exactAlarmsDenied: true })
+    .map((p) => p.title)).toEqual(['health.exactAlarms', 'health.contactsUnavailable']);
+});

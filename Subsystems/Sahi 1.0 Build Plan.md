@@ -26,7 +26,7 @@ The existing `app/docs/` (UX flows 1–9, lifecycle, validation D1–D12 and M1�
 - Cloud hosting is allowed for SOS and push. Trips, biometrics and footage stay on the phone and the unit.
 - Egyptian rules on automated emergency messages are not a planning constraint.
 - **SMS path (OD-1 closed):** the phone's own SMS is primary; cloud-provider SMS + push is second, with no simultaneous uncoordinated sends (dedupe per contact). Astra recommended the reverse; see [[ADR-013 SOS by SMS plus push no WhatsApp]].
-- **Countdown (OD-2 closed):** crash SOS 30 s, manual SOS 10 s. The code default is 45 s (`app/src/state/settings.ts:68`) until the issue "Set the SOS countdown to 30 seconds" lands.
+- **Countdown (OD-2 closed):** crash SOS 30 s, manual SOS 10 s. The code default is 30 s since 2026-12-23.
 - **Brand:** logo C "Night Road", tagline "Stay Sahi." ([[ADR-016 Brand identity logo C Night Road]]).
 - **Distribution:** APK for the driver pilot, Google Play later; apply for the `SEND_SMS` emergency exception before the Play release ([[ADR-017 APK pilot then Google Play]]).
 - **Cloud:** Cloud Run + Postgres, reusing `relay/` code ([[ADR-018 Cloud Run plus Postgres reusing relay]]). Push carries the alert only; name and location are fetched after sign-in ([[ADR-019 Alert-only push]]).
@@ -34,6 +34,8 @@ The existing `app/docs/` (UX flows 1–9, lifecycle, validation D1–D12 and M1�
 - **Heart rate** is stored on the phone by default, with a clear disclosure and a delete control ([[ADR-021 Heart rate stored on the phone by default with disclosure]]).
 - **Owners:** face = Youssef Medhat, physiology = Ziad Hesham; others unassigned.
 - **Dates and tracking:** phases are about 3 weeks each but run as overlapping parallel tracks. M0 Kickoff 2026-12-24, M1 Trust foundation 2027-01-11, M2 Premium first drive 2027-02-01, M3 Emergency beta 2027-02-15, M4 Coaching and footage 2027-03-01, M5 Release 1.0 2027-03-15, driver pilot to 2027-04-15, defence 2027-05-31. Tracked in Linear project [Sahi 1.0](https://linear.app/sahigp/project/sahi-10-9b42880b6117) (issues SAH-).
+
+- **Update 2026-12-23:** the theme is Headlights ([[ADR-022 Headlights is the app theme]]), which replaces the font and palette notes below. The pilot has no paid SMS provider: invites are texted by the driver's phone, and the cloud path is push only.
 
 ## What 1.0 should feel like
 - A premium instrument built into your car, with the warmth of a wellness app. Trust is what sets Sahi apart, and polish makes that trust visible.

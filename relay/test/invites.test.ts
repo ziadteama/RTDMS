@@ -35,6 +35,21 @@ describe.each(["memory", "postgres"])("%s relay", backend => {
     expect((await call("GET", "inbox", 200, plain)).emergencies).toHaveLength(1);
   });
 
+  check("the same install can accept again after a lost reply; nobody else can", async () => {
+    const { call, signup, driver, codes, advance } = setup(ref.store);
+    await driver();
+    const path = "contacts/invites/" + codes[0];
+    const plain = await signup();
+    const lost = (await call("POST", path + "/accept", 200, plain)).token;
+    const { token } = await call("POST", path + "/accept", 200, plain);
+    await call("GET", "inbox", 200, token);
+    await call("GET", "inbox", 401, lost);
+    await call("POST", path + "/accept", 410, await signup());
+    await call("POST", path + "/decline", 410, plain);
+    advance(7 * DAY);
+    await call("POST", path + "/accept", 410, plain);
+  });
+
   check("an install verified for one number cannot take another's invitation", async () => {
     const { call, signup, driver, codes } = setup(ref.store);
     await driver();

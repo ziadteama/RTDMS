@@ -26,6 +26,7 @@ function fakeFiles(free = 1e12) {
   const files: ClipFiles = {
     partSize: (id) => part.get(id)?.length ?? 0,
     doneSize: (id) => done.get(id)?.length ?? null,
+    doneUri: (id) => `file:///${id}.mp4`,
     etag: (id) => tags.get(id) || null,
     restart: (id, etag) => { part.set(id, []); tags.set(id, etag ?? ''); },
     append: async (id, at, bytes) => { part.get(id)!.splice(at, bytes.length, ...bytes); },
@@ -256,4 +257,12 @@ test('asks the unit again only while a clip is pending', async () => {
   await act(async () => { await jest.advanceTimersByTimeAsync(9000); });
   expect(get).toHaveBeenCalledTimes(1);
   jest.useRealTimers();
+});
+
+test('recovers a complete MP4 when the process dies between rename and the database commit', () => {
+  const f = fakeFiles();
+  db.saveClip(clip({ state: 'downloading', downloaded: 4 }));
+  f.done.set('a', DATA);
+  reconcileClips(f.files);
+  expect(row()).toMatchObject({ state: 'downloaded', downloaded: DATA.length, path: 'file:///a.mp4' });
 });

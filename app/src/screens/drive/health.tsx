@@ -41,9 +41,10 @@ const ICONS: Record<Fix, IconName> = {
   calibrate: 'calibrate', update: 'restart', unit: 'camera', recheck: 'restart',
 };
 
-type Checked = { online: boolean; health: PiHealth | null; missing: PermissionKey[]; batteryRestricted: boolean };
+type Checked = { online: boolean; health: PiHealth | null; missing: PermissionKey[]; batteryRestricted: boolean; exactAlarmsDenied: boolean };
 
 async function check(online: boolean): Promise<Checked> {
+  useSecure.getState().reloadContacts();
   const keys: PermissionKey[] = ['location', 'notifications', 'sms', ...(useSettings.getState().bleName ? (['bluetooth'] as const) : [])];
   const states = await Promise.all(keys.map((k) => permission(k, false).catch(() => 'denied' as const)));
   const health = online ? await pi().get('/health', 3000).then(parseHealth, () => null) : null;
@@ -51,6 +52,7 @@ async function check(online: boolean): Promise<Checked> {
     online,
     health,
     missing: keys.filter((_, i) => states[i] === 'denied' || states[i] === 'undetermined'),
+    exactAlarmsDenied: SahiNative?.exactAlarmsAllowed?.() === false,
     batteryRestricted: SahiNative?.batteryUnrestricted?.() === false,
   };
 }
@@ -85,6 +87,7 @@ export default function Health() {
   const serviceRefused = useLive((s) => s.serviceRefused);
   const seesFace = useLive((s) => driverState(s.status, s.connection === 'online') !== 'noFace');
   const calibrationNeeded = useLive((s) => calibrationState(s.status?.drowsiness) === 'notDone');
+  const contactsUnavailable = useSecure((s) => s.contactsUnavailable);
   const saved = useSecure((s) => s.contacts);
   const contacts = useDbQuery(() => activeContacts(saved).length);
 
@@ -110,7 +113,7 @@ export default function Health() {
   const problems = checked && current
     ? healthProblems({
         paused, online, health: checked.health, seesFace, calibrationNeeded, crashEnabled, gpsFresh, motionOk, serviceRefused,
-        batteryRestricted: checked.batteryRestricted, permissionsMissing: checked.missing.length > 0, contacts,
+        batteryRestricted: checked.batteryRestricted, permissionsMissing: checked.missing.length > 0, contacts, contactsUnavailable, exactAlarmsDenied: checked.exactAlarmsDenied,
       })
     : [];
   const phoneCanDetect = crashEnabled && !paused && gpsFresh && motionOk && !serviceRefused && !checked?.missing.includes('location');
