@@ -61,7 +61,7 @@ Set up on 22 Nov when the Pi was cabled straight into the dev machine's `eno1`:
 
 ### Huawei on teamacs (set up 23 Dec)
 
-- `~/.local/bin/sahi-phone` on the dev machine opens an SSH tunnel to the server's `adb` and runs any adb command, for example `sahi-phone install -r app.apk`. Nothing is opened on the network. The same tunnel carries Metro: run `sahi-phone reverse tcp:8081 tcp:8081`.
+- `~/.local/bin/sahi-phone` on the dev machine opens an SSH tunnel to the server's `adb` and runs any adb command, for example `sahi-phone install -r app.apk`. Nothing is opened on the network. The same tunnel carries Metro, the mock unit and the relay on server ports 18081, 18080 and 18088: run `sahi-phone reverse tcp:8081 tcp:18081` (and `8080 → 18080`, `8088 → 18088`).
 - The server lets the `plugdev` group use this phone through `/etc/udev/rules.d/52-sahi-dev-phone.rules`.
 - First use needs one tap on the phone: "Allow USB debugging", with "Always allow from this computer" ticked.
 

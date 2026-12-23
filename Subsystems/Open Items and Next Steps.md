@@ -17,14 +17,14 @@ The single list of what is **not** done. Update it when something moves.
 
 Tasks live in Linear (project Sahi 1.0, team SAH). Sections below dated November are history where they disagree with this table: WhatsApp is retired, and PR #94, the CARLA, vehicle-signal, crash-alarm and Headlights branches are merged.
 
-The whole app is built on `app/sahi-1-0`. **Nothing from it is on `main` yet.**
+The whole app is built on `app/sahi-1-0`. **Nothing from it is on `main` yet.** Start with [[Handoff 2026-12-23]].
 
 | Item | State |
 |---|---|
-| SOS hardening from the review (`app/sos-hardening`, SAH-7, SAH-20, SAH-23) | in progress |
-| Unit: owner session per Bluetooth device, sensitivity, pause (`pi/link-hardening`, SAH-17, SAH-25) | sensitivity and pause built; per-device session being reworked so the Garmin and the phone work together |
-| Invites sent from the driver's phone (`app/driver-invites`, SAH-42) | in progress |
-| First real push alert on the realme (SAH-41) | needs the invite flow; Firebase is ready |
+| SOS hardening from the review (SAH-7, SAH-20, SAH-23) | merged into `app/sahi-1-0`; not run on a phone yet |
+| Unit: owner session per Bluetooth device, sensitivity, pause (`pi/link-hardening`, SAH-17, SAH-25) | built, checks pass, both devices work together in tests; needs review, merge and a real Pi check |
+| Invites sent from the driver's phone (`app/driver-invites`, SAH-42) | built, checks pass; needs `app/sahi-1-0` merged in (5 conflicts) and review |
+| First real push alert on the realme (SAH-41) | needs the invite branch merged; Firebase is ready |
 | SOS on the phone: deep sleep, exact alarms denied, reboot, force-stop, two contacts, Android 16 | not tested |
 | App pause and capabilities from contract 1.9 | after the unit branch merges |
 | Side-by-side check of every screen against the wireframes | partly done |
