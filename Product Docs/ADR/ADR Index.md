@@ -22,7 +22,7 @@ sources: [Subsystems/Project Log 2026-11.md, Subsystems/Project Log 2026-12.md, 
 | ADR-005 | Heart rate is not a fatigue detector | accepted | 2026-11-23 | [[ADR-005 Heart rate is not a fatigue detector]] |
 | ADR-006 | Garmin FR265 as proof-of-concept wearable | accepted | 2026-11-23 | [[ADR-006 Garmin FR265 as PoC wearable]] |
 | ADR-007 | Expo / React Native development build, Android only | accepted | 2026-11-21 | [[ADR-007 Expo React Native Android dev build]] |
-| ADR-008 | Sahi is a consumer end-user product, English only | accepted | 2026-11-21 | [[ADR-008 Consumer end-user product English only]] |
+| ADR-008 | Sahi is a consumer end-user product, English only (spoken alerts replaced by ADR-023) | accepted | 2026-11-21 | [[ADR-008 Consumer end-user product English only]] |
 | ADR-009 | BLE first, HTTP fallback, Wi-Fi hotspot only for video | accepted | 2026-11-22 | [[ADR-009 BLE first HTTP fallback Wi-Fi for video]] |
 | ADR-010 | Single GATT service for all phone characteristics | accepted | 2026-11-21 | [[ADR-010 Single GATT service]] |
 | ADR-011 | Eye calibration runs on the unit's own camera | accepted | 2026-11-24 | [[ADR-011 Calibration on the unit camera]] |

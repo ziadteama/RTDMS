@@ -42,7 +42,7 @@ RTDMS/
 | Driving simulator (CARLA) | `sim/` | Drive with a PlayStation pad while the Pi watches; the car caps speed and pulls over into the rightmost lane when the driver stops responding; driving behaviour feeds fusion. 12/12 headless scenarios pass; real-hardware run pending — [sim/README.md](sim/README.md), [plan](Subsystems/CARLA%20Driving%20Simulation%20Plan.md) |
 | Alert subsystem (buzzer/vibration) | *(GPIO from fusion later)* | Planned — Phase 4 |
 | Wearable firmware (ESP32-C3) | *(not yet created)* | Planned — Phase 1 |
-| Mobile app — Sahi (React Native) | `app/` | End-user product, English only; runs on a real phone and talked to the Pi; Bluetooth transport + UI polish pending — [app/README.md](app/README.md), [Subsystems/Mobile App.md](Subsystems/Mobile%20App.md) |
+| Mobile app — Sahi (React Native) | `app/` | End-user product, English screens with an Egyptian Arabic alert voice; runs on a real phone and talked to the Pi; Bluetooth transport + UI polish pending — [app/README.md](app/README.md), [Subsystems/Mobile App.md](Subsystems/Mobile%20App.md) |
 
 Each model is a self-contained package (`pyproject.toml`, `src/`, `tests/`, `docs/`, Docker
 `verify`) so teammates can develop in parallel. Ownership and conflict-avoidance rules:

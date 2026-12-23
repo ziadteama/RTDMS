@@ -240,7 +240,7 @@ Evidence: **none** = no test or run; **unit** = automated test exists (container
 | FR-DRV-4/5 | `app/src/screens/drive/health*`, `app/src/services/monitor-status.ts` | TC-DRV-PREDRIVE | `health-problems.test.ts`, `monitor-status.test.ts`; device TBD |
 | FR-DRV-6 | `app/src/services/poller*.ts`, `monitor-status.ts`, `sahi-native/Monitoring.kt` | D7, D9 | `poller-offline.test.ts`, `monitor-status.test.ts`; screen-off device TBD |
 | FR-ALT-1 | `fusion/src/dms_fusion/`, `pi/src/rtdms_pi/buzzer.py`, `app/src/pi/alert.ts` | `alert.test.ts`, TC-ALT-LAT | unit; buzzer never run on Pi |
-| FR-ALT-2 | `app/src/services/alerts.ts` | D8, `alerts.test.ts` | unit |
+| FR-ALT-2 | `app/src/services/alerts.ts`, `voice-clips.ts` | D8, `alerts.test.ts`, `voice-clips.test.ts` | unit |
 | FR-ALT-3 | `models/face`, `models/distraction` | TC-DET-* | model evals (see subsystem notes) |
 | FR-ALT-4..6 | `app/src/screens/settings/alerts.tsx`, `app/src/services/alert-policy.ts`, `alerts-sync.ts` | TC-ALT-FB | `alert-policy.test.ts`, `alerts-sync.test.ts` (FR-ALT-6 not here; fusion does not apply sensitivity yet) |
 | FR-ALT-7 | `pi/src/rtdms_pi/watch_alert.py`, `app/src/services/watch-ack-cancel.ts` | TC-ALT-WATCH | none; **defect C3** (`watch-ack-cancel.ts:15–29` cancels every pending incident on any ACK; Garmin writes bypass phone auth, `phone_service.py:63–67,98–103,131–134`, `garmin_source.py:69–70`) — watch cancel to be disabled per ADR-020 |

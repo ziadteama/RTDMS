@@ -191,7 +191,7 @@ see `.cursor/rules/product-docs.mdc` and `.github/pull_request_template.md`.
   now runs per frame inside `pi/`. Thresholds still fixed; GPIO buzzer is wired in `pi/`. Branch
   `fusion/vehicle-signal` adds a `vehicle` (driving-behaviour) input that may alert on its own.
 - `app/` — **Sahi**, the driver's Android app (Expo SDK 58, React Native, TypeScript strict, local Kotlin
-  module). **An end-user product, English only**, Headlights theme (ADR-022): tabs Drive / Trips / Settings,
+  module). **An end-user product; screens English only, alerts spoken in recorded Egyptian Arabic (ADR-023; lines and rules in `app/assets/voice/README.md`)**, Headlights theme (ADR-022): tabs Drive / Trips / Settings,
   a contact-only role, hidden Diagnostics. **1.0 is built on branch `app/sahi-1-0`, not on `main` yet.** SOS is
   owned by native code and texts from the driver's phone first (checked with real SMS); contacts with the app also
   get a push. No WhatsApp; 123 is tap-to-call only. Gates:

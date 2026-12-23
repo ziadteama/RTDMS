@@ -121,7 +121,7 @@ the tabs draw but do not open anything.
 - Settings sections: Your Sahi unit, Alerts, Emergency, Privacy and my data, App, About (version tap
   7× opens Diagnostics). No numeric thresholds.
 - SOS result text states only what happened: demo, nobody to message, all messages failed, or requested.
-- English only, on screen and spoken (user decision 2026-11-21).
+- English only on screen (user decision 2026-11-21). Alerts and the SOS countdown are spoken in recorded Egyptian Arabic (ADR-023, 2026-12-23): direct orders, calm, never shouted. Lines: `assets/voice/README.md`.
 
 ## Banned
 

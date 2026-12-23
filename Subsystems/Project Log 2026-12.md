@@ -112,5 +112,9 @@ period: 2026-12-21 to
 - Saying "أنا مش تمام" or "I am not OK" during the SOS voice check cancelled the SOS. Any "not" word or a call for help now keeps it running.
 
 ### Egyptian Arabic alert voice (branch `app/egyptian-voice`, SAH-61)
-- Owner decisions: the voice Laila; the phone line tells the driver to put the phone down; the danger line is calm, because the first, shouted take was scary for someone driving; no English inside the Arabic SOS line; the on-screen button stays English for now (SAH-60). See [[ADR-023 Recorded Egyptian Arabic alert voice]].
+- Owner decisions: the voice Laila; the phone line tells the driver to put the phone down; every line is a direct order, never "let's"; the danger line is calm, because the first, shouted take was scary for someone driving; no English inside the Arabic SOS line; the on-screen button stays English for now (SAH-60). See [[ADR-023 Recorded Egyptian Arabic alert voice]].
 - A clip held back by a phone call would have played after the call as a stale alert. It is now dropped after 0.5 s and the English voice speaks instead.
+- State: all nine clips recorded, 1925 app tests pass, the APK builds with the audio player inside. **Not heard on a phone yet.** Commits are on `app/egyptian-voice`, not merged or pushed.
+
+### Folder clean-up
+- 16 old work folders were removed (about 11 GB). Their commits are in `app/sahi-1-0`; superseded drafts from three of them are saved as patches in `~/projects/RTDMS-old-work-backup`. Work now happens in `RTDMS` (main) and `RTDMS-app-next` (app).
