@@ -8,8 +8,9 @@ Sahi is an Android driver-monitoring companion app for your Sahi unit mounted in
 - **Driver-First Product**: The sole audience is the driver of a personal car (see `.cursor/rules/end-user-product.mdc` and `Subsystems/Mobile App End-User Scope.md`). Fleet managers, OEM engineers, and the team are not the audience of the main app.
 - **Three Tabs**: **Drive**, **Trips**, **Settings**. Driving lock hides secondary details while moving.
 - **Hidden Diagnostics**: Engineering diagnostics (hardware health, CPU/throttle/memory/disk, per-model switches, numeric thresholds, address entry, demo mode, relay override, raw sensor metrics) live in a hidden Diagnostics screen opened by tapping the app version 7 times in Settings > About.
+- **Never Falsely Reassuring**: When Sahi cannot watch the driver, Drive says so and why, in the calm style; an alarm always replaces it.
 - **No In-Drive Video**: Live camera video is strictly confined to setup and calibration, never on the Drive tab while driving.
-- **Defaults Over Settings**: Sensible defaults, followed by simple 3-way choices (Low / Normal / High sensitivity), then Diagnostics. No numeric thresholds in Settings.
+- **Defaults Over Settings**: Sensible defaults, followed by simple 3-way choices (vibration Off / Light / Strong), then Diagnostics. No numeric thresholds in Settings.
 - **No Metric Without Meaning**: Plain state words and sentences; raw numbers (EAR, PERCLOS, RR, fps, FOV) never appear in the driver-facing UI.
 
 ### Target Environment & Test Device

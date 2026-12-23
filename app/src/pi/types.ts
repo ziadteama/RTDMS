@@ -26,7 +26,8 @@ export type PiDrowsiness = {
   perclos: number | null;
   perclos_valid: boolean;
   blink_rate: number | null;
-  closure_ms: number;
+  /** null: the head is turned or tipped too far to judge the eyes. */
+  closure_ms: number | null;
   /** Calibrated, smoothed eye openness (not the raw eye aspect ratio). */
   openness: number | null;
   face: boolean;
@@ -56,8 +57,11 @@ export type BehaviourLevel = 'none' | 'warning' | 'alert';
 
 /** GET /status, exactly as stream.py serves it. Optional keys depend on stream.py flags. */
 export type PiStatus = PayloadTime & {
+  /** 0 = no pictures arrive from the camera. */
   fps: number;
   face: boolean;
+  /** Only while no face is seen: the picture shows nothing (lens covered or far too dark). */
+  camera_covered?: boolean;
   baseline: number;
   levels: Record<string, BehaviourLevel>;
   ms: Record<string, number>;
@@ -69,7 +73,7 @@ export type PiStatus = PayloadTime & {
 
 /** Shared optional source metadata; status time may be absent on older units. */
 export type PayloadTime = { t?: number; t_src?: 'phone' | 'pi' };
-export type PiAlert = PayloadTime & { pattern: AlertPattern; episode: number | null; reasons: string[]; t: number; emergency?: 'unresponsive' };
+export type PiAlert = PayloadTime & { pattern: AlertPattern; episode: number | null; reasons: string[]; t: number; emergency?: 'unresponsive' | 'crash' };
 
 /** physiology HrvSnapshot.state / QualityState (models/physiology garmin_hrv.py, types.py). */
 export type HrvState = 'warmup' | 'valid' | 'degraded' | 'bad' | 'stale';
@@ -112,13 +116,10 @@ export type PiHealth = {
   models: Record<string, ModelState>;
 };
 
-export type Sensitivity = 'low' | 'normal' | 'high';
-
 /** GET / PUT /settings (proposed). Thresholds live on the Pi: fusion applies them. */
 export type PiSettings = {
   profile: string;
   profiles: string[];
-  sensitivity: Sensitivity;
   eye_closure_s: number;
   offroad_gaze_s: number;
   phone_s: number;

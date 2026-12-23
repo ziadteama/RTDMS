@@ -9,6 +9,8 @@ export const DEMO_MOMENTS = {
   texting: 70,
   drowsy: 92,
   max: 105,
+  unresponsive: 105,
+  crash: 35,
   noFace: 115,
 } as const;
 
@@ -19,7 +21,7 @@ export const useDemoHold = create<{ pick: DemoPick; count: number }>(() => ({ pi
 
 export const pickDemo = (pick: DemoPick) => useDemoHold.setState((s) => ({ pick, count: s.count + 1 }));
 
-export function heldMoment(): { at: number; episode: number } | null {
+export function heldMoment(): { at: number; episode: number; emergency?: 'unresponsive' | 'crash' } | null {
   const { pick, count } = useDemoHold.getState();
-  return pick === 'drive' ? null : { at: DEMO_MOMENTS[pick], episode: count };
+  return pick === 'drive' ? null : { at: DEMO_MOMENTS[pick], episode: count, ...(pick === 'unresponsive' || pick === 'crash' ? { emergency: pick } : {}) };
 }

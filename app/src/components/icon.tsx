@@ -28,6 +28,7 @@ const ICONS = {
   delete: { ios: 'trash', android: 'delete' },
   phone: { ios: 'iphone', android: 'smartphone' },
   call: { ios: 'phone', android: 'call' },
+  mic: { ios: 'mic', android: 'mic' },
   sms: { ios: 'message', android: 'sms' },
   eye: { ios: 'eye', android: 'visibility' },
   heart: { ios: 'heart', android: 'favorite' },

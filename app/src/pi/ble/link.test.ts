@@ -179,7 +179,7 @@ describe('PlxBleLink', () => {
     const health = await link.read('health');
     expect(health).toEqual({ cpu_pct: 15, camera: 'ok' });
 
-    await link.writeSettings({ sensitivity: 'high' });
+    await link.writeSettings({ eye_closure_s: 3 });
     expect(fakeDevice.writes.some((w) => w.charUuid === CHAR_UUID.SETTINGS)).toBe(true);
 
     const rssi = await link.readRssi();

@@ -9,23 +9,17 @@ import { Segmented } from '@/components/segmented';
 import { Text } from '@/components/text';
 import { useT } from '@/i18n';
 import { ALERT_PRESENTATION } from '@/pi/alert';
-import type { Sensitivity } from '@/pi/types';
 import { haptic, speak } from '@/services/alerts';
 import { pi } from '@/services/pi';
 import { useLive } from '@/state/live';
 import { useSettings, type Vibration } from '@/state/settings';
 import { spacing } from '@/theme';
 
-import { usePiSettings } from './use-pi-settings';
-
 export function AlertsSection() {
   const t = useT();
   const online = useLive((x) => x.connection === 'online');
   const s = useSettings(useShallow((x) => ({ sound: x.sound, volume: x.volume, vibration: x.vibration })));
   const set = useSettings((x) => x.set);
-  const { state: piState, update: updatePi } = usePiSettings();
-  const ready = piState.kind === 'ready' && online;
-  const v = piState.kind === 'ready' ? piState.value : null;
   const [sent, setSent] = useState(false);
 
   const testAlert = () => {
@@ -55,13 +49,6 @@ export function AlertsSection() {
         value={s.vibration}
         options={(['off', 'light', 'strong'] as const).map((v) => ({ value: v, label: t(`settings.vib.${v}`) }))}
         onChange={(v) => set({ vibration: v })}
-      />
-      <Segmented<Sensitivity>
-        label={t('settings.sensitivity')}
-        value={v?.sensitivity ?? null}
-        options={(['low', 'normal', 'high'] as const).map((s) => ({ value: s, label: t(`settings.sens.${s}`) }))}
-        onChange={(s) => updatePi({ sensitivity: s })}
-        disabled={!ready}
       />
       <View style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing.md, paddingBottom: spacing.md }}>
         <Button

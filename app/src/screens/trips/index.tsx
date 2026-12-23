@@ -53,7 +53,7 @@ function Header({ trips }: { trips: Trip[] }) {
               key={c.id}
               icon="play"
               label={formatDateTime(c.t_crash)}
-              detail={`${c.g_peak.toFixed(1)} g · ${c.duration_s} s`}
+              detail={`${c.g_peak ? `${c.g_peak.toFixed(1)} g · ` : ''}${c.duration_s} s`}
               chevron
               onPress={() => router.push({ pathname: '/incident/[id]', params: { id: `pi:${c.id}` } })}
             />

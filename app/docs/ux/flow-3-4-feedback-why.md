@@ -78,6 +78,8 @@ Give the driver immediate, stress-free recourse against false alerts. Collect ze
 - Submit Button: `"Submit feedback"`
 
 #### Local Data Storage & Sensitivity Tuning (Proposed)
+> The Sensitivity setting was removed on 2026-12-22 because the Pi never applied it. The suggestion below needs a working setting first.
+
 - Schema: Local SQLite table `alert_feedback` (in `state/db.ts`):
   ```sql
   CREATE TABLE alert_feedback (

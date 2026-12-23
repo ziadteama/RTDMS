@@ -63,7 +63,8 @@ let calibration: { until: number } | null = null;
 let calibrated = true;
 let calibrationMessage = 'calibrated';
 let testAlert: { pattern: AlertPattern; until: number } | null = null;
-const settings: PiSettings = {
+// The Pi still sends `sensitivity` for older app builds; this app ignores it.
+const settings: PiSettings & { sensitivity: string } = {
   profile: 'default',
   profiles: ['default', 'driver-2'],
   sensitivity: 'normal',

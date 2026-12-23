@@ -68,7 +68,7 @@ export default function IncidentScreen() {
   const tCrash = local?.t ?? piInfo?.t_crash ?? 0;
   const lat = local?.lat ?? piInfo?.lat ?? null;
   const lon = local?.lon ?? piInfo?.lon ?? null;
-  const gPeak = local?.gPeak ?? piInfo?.g_peak ?? null;
+  const gPeak = (local?.gPeak ?? piInfo?.g_peak) || null; // 0 = the crash came from the car, nothing was measured
   const transport = pi();
   const remote = piId ? transport.clip(piId) : null;
   const source: string | number | null = local?.clipPath ?? (remote ? ('uri' in remote ? remote.uri : remote.asset) : null);

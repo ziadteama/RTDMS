@@ -9,7 +9,8 @@ export const DEFAULT_BASE_URL = 'http://10.42.0.1:8080';
 export type ThemeSetting = 'dark' | 'light' | 'system';
 export type Units = 'kmh' | 'mph';
 export type Vibration = 'off' | 'light' | 'strong';
-export type CallTarget = 'ambulance' | 'contact';
+/** Who the phone calls (on speaker) after the messages; 'off' = messages only. */
+export type CallTarget = 'contact' | 'ambulance' | 'off';
 
 export type EyeCalibration = {
   closedRatio: number;
@@ -37,6 +38,10 @@ export type Settings = {
   volume: number;
   vibration: Vibration;
   crashDetection: boolean;
+  /** Siren + strobe + over the lock screen during a crash / unresponsive countdown. */
+  crashAlarm: boolean;
+  /** The alarm asks "Are you OK?" and listens for a spoken answer (microphone, on-device). */
+  voiceCheck: boolean;
   callTarget: CallTarget;
   emergencyNumber: string;
   sosCountdownSeconds: SosCountdownSeconds;
@@ -63,7 +68,9 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 1,
   vibration: 'strong',
   crashDetection: true,
-  callTarget: 'ambulance',
+  crashAlarm: true,
+  voiceCheck: true,
+  callTarget: 'contact',
   emergencyNumber: '123',
   sosCountdownSeconds: 45,
   relayUrl: undefined,
@@ -92,7 +99,9 @@ export const useSettings = create<SettingsStore>()(
       reset: () => set(DEFAULT_SETTINGS),
     }),
     {
-      name: 'sahi.settings', version: 1, storage: createJSONStorage(() => kv),
+      name: 'sahi.settings', version: 2, storage: createJSONStorage(() => kv),
+      // Version 1 stored 'ambulance' while no call was ever placed. Now it is a real call, so ask again.
+      migrate: (persisted, version) => (version < 2 ? { ...(persisted as object), callTarget: DEFAULT_SETTINGS.callTarget } : persisted) as SettingsStore,
       // Load only current settings, ignoring obsolete persisted fields.
       merge: (persisted, current) => ({
         ...current,

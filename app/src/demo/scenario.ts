@@ -124,6 +124,7 @@ export function physioAt(t: number): PiPhysio {
     hr_bpm: watch ? hr : null,
     rr_ms: watch ? [Math.round(60000 / hr + wobble(t, 15) * 20), Math.round(60000 / hr + wobble(t, 16) * 20)] : [],
     worn: watch,
+    ack_age_s: null,
     quality: watch ? p.quality : null,
     hr_baseline_bpm: watch ? 74 : null,
     hr_delta_bpm: watch ? round(hr - 74, 1) : null,

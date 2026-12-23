@@ -85,9 +85,35 @@ The driver state behind the car's face on Drive comes from the models' categoric
 (`drowsiness.state`, `hybrid.call` / `texting`); its color from the pattern. No model score is
 compared with a threshold anywhere in the app (`grep` for the scores: they are only displayed).
 
+## Monitoring notice (`pi/notice.ts`, `services/notice.ts`)
+
+Says so when nobody is watching the driver, instead of staying silent as if all is well. Pure rules in
+`pi/notice.ts`; the service publishes `useLive.notice`, which both Drive panels read.
+
+| Kind | From `/status` | Drive says |
+|---|---|---|
+| `unit` | link lost, after it was online since the service started | Unit not connected |
+| `camera` | `fps` is 0 | Camera not working |
+| `covered` | `camera_covered: true` | Camera is covered or too dark |
+| `face` | `face: false` | Face not visible |
+| `setup` | face seen, `state: "unavailable"` | Please calibrate again |
+| `eyes` | face seen, no `closure_ms` | Can't see your eyes |
+
+- Never while calibrating or `starting`. Shown after 8 s without a break, cleared after 2 s without a
+  problem; a change of kind changes the text only.
+- An alarm always wins: no notice on screen and no voice while a pattern other than `none` is active.
+- Spoken once, only above the driving-lock speed with a fresh GPS fix (a problem that began while
+  parked waits for the car to move), at most once in 5 minutes, and never during an SOS, because the
+  microphone listens for "I'm OK". A lost unit is spoken only in the first 60 s, until the trip ends
+  (`END_AFTER_OFFLINE_MS`), so a later ride without the unit stays silent. Follows the sound setting. No haptics.
+- App not on screen: also notification 1002 on the existing `alerts` channel, cancelled when the
+  problem clears. That channel chimes and vibrates once; a quiet one needs a change in the Kotlin module.
+- The one-second timer runs only while there is a problem. No sunglasses claim: the unit cannot tell.
+
 **Demo mode** replays a two-minute drive. Tapping the "Demo drive" chip on Drive holds one state instead
-(`demo/hold.ts`): each pick is sent as a new alert episode, so it always sounds. A held alarm never
-starts an SOS, because that needs the unit's own `emergency` field.
+(`demo/hold.ts`): each pick is sent as a new alert episode, so it always sounds. "Driver not responding"
+and "Crash" also set the unit's `emergency` field and open the SOS countdown; in demo mode nothing is
+sent and nobody is called.
 
 ## Crash detector (`crash/detector.ts`)
 
@@ -123,7 +149,23 @@ Pure-core queue with injected sender and clock:
   - **WhatsApp relay**: `POST /v1/sos` (idempotent `client_id` UUID) via the dedicated relay service, authenticated by Bearer API key and `X-Install-Id` UUID v4 (persisted in Keystore). Polled via `GET /v1/sos/{client_id}` every 5 s up to 3 min for delivery receipts (`queued`, `sent`, `delivered`, `read`, `failed`, `opted_out`).
   - **Link-free SMS**: ASCII-only GSM-7 text with 5-decimal coordinates (`Location (paste in Maps): {lat},{lon}`) without URLs, avoiding carrier filtering. Uses Android delivery reports (`sentIntent` + `deliveryIntent` in `sahi-native`), with a single automatic retry after ~60 s if no delivery report is received.
 - Real-time status model: per contact and per channel (`queued` | `sent` | `delivered` | `read` | `failed` | `opted_out` | `unknown`). "Delivered" is never shown unless explicitly confirmed by a delivery report.
-- Stage 2 emergency call: 15 s window before dialing; accurately reports "Starting call to X", "Calling X" (after dial returns), or "Could not start the call" if dialing fails.
+- Stage 2 emergency call (dropped for the 24 Nov demo, restored 2 Dec): `callTarget` setting
+  `contact` (default: first contact, else the emergency number) | `ambulance` | `off`. 15 s window
+  with **Cancel call** (the messages stand), then the call **on speakerphone**
+  (`TelecomManager.placeCall` + `EXTRA_START_CALL_WITH_SPEAKERPHONE`); reports "Calling X",
+  "Calling X" after dial returns, "Call failed" or "Call cancelled". Demo mode never calls.
+- **Crash alarm** (`services/crash-alarm.ts`, native `CrashAlarm.kt`), crash and unresponsive
+  countdowns only, setting `crashAlarm` (default on):
+  - siren (a generated 650–1500 Hz wail) on the **alarm stream at full volume**, so it sounds in
+    silent mode; the previous alarm volume is put back after;
+  - torch strobe; the activity shows over the lock screen and keeps the screen on (Android 14+
+    needs the user's "full-screen notifications" grant: Settings shows an **Allow** row);
+  - **voice check** (setting `voiceCheck`, needs the microphone): after 3 s the siren pauses, the
+    phone says "Are you OK? Say I am OK to cancel. Sending help in N seconds." on the alarm
+    stream, listens 4 s (on-device recognizer where Android has one), and the siren resumes for
+    8 s. `services/voice-ok.ts` accepts only short answers (≤ 5 words) with an OK word in English
+    or Egyptian Arabic; "اه" (a moan) never counts;
+  - with the alarm on, the old spoken countdown (media volume) is skipped.
 
 ## Foreground service and background sensing
 
@@ -139,7 +181,10 @@ Pure-core queue with injected sender and clock:
 | Function | Android API | Why native |
 |---|---|---|
 | `sendSms(numbers, text)` | `SmsManager.sendMultipartTextMessage` | send without a tap (needs `SEND_SMS`) |
-| `call(number)` | `Intent.ACTION_CALL` | call without a tap (needs `CALL_PHONE`) |
+| `call(number, speaker)` | `TelecomManager.placeCall` (fallback `Intent.ACTION_CALL`) | call without a tap, on speaker (needs `CALL_PHONE`) |
+| `startCrashAlarm()` / `setSiren(on)` / `stopCrashAlarm()` | `AudioTrack` (`USAGE_ALARM`), `CameraManager.setTorchMode`, `setShowWhenLocked` | siren in silent mode, strobe, over the lock screen |
+| `sayAlarm(text)` / `listenForOk(ms)` | `TextToSpeech` on the alarm stream, `SpeechRecognizer` (on-device when available) | the "Are you OK?" voice check |
+| `canUseFullScreen()` / `openFullScreenSettings()` | `NotificationManager.canUseFullScreenIntent` (Android 14+) | the lock-screen grant |
 | `notify(id, channel, title, body, url)` / `cancel(id)` | `NotificationCompat`, channels `alerts` and `sos` (alarm sound, full-screen intent) | avoids `expo-notifications`, which bundles Firebase Messaging |
 | `startMotion(hz)` / `stopMotion()` + `onMotion` event | `SensorManager` on a `HandlerThread` | keeps sampling in the background |
 | `joinWifi(ssid, password)` / `unbindNetwork()` | `WifiNetworkSpecifier` + `bindProcessToNetwork` | the hotspot has no internet |

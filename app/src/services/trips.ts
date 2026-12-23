@@ -12,7 +12,7 @@ import { useSettings } from '@/state/settings';
 import { EMPTY_SUMMARY, type TripSummary } from '@/trips/model';
 import { safetyScore } from '@/trips/score';
 
-const END_AFTER_OFFLINE_MS = 60_000;
+export const END_AFTER_OFFLINE_MS = 60_000;
 const HR_EVERY_MS = 30_000;
 const SAVE_EVERY_MS = 10_000;
 const LOGGED_STATES: DriverState[] = ['phone', 'drowsy', 'warning', 'distracted', 'noFace'];

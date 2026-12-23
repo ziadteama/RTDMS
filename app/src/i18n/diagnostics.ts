@@ -49,10 +49,6 @@ export const diagnostics = {
   // Detection Tuning
   'diag.det.profile': 'Profile',
   'diag.det.calibrate': 'Calibrate driving position',
-  'diag.det.sensitivity': 'Sensitivity',
-  'diag.det.sens.low': 'Low',
-  'diag.det.sens.normal': 'Normal',
-  'diag.det.sens.high': 'High',
   'diag.det.eyeClosure': 'Eye closure threshold',
   'diag.det.offroad': 'Eyes off road threshold',
   'diag.det.phoneDuration': 'Phone use threshold',

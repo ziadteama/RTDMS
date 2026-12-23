@@ -61,6 +61,10 @@ Without `--no-detect`, `levels` holds the release box rules (`{"phone_right_ear"
 > - `stream.py` does not expose the eye aspect ratio at all. The app shows `drowsiness.openness`
 >   (the face subsystem's calibrated, smoothed eye openness) as "Eye openness".
 
+Fields that say monitoring is not working (see ARCHITECTURE.md, "Monitoring notice"): `fps` is 0 when no
+pictures arrive; `camera_covered: true` is sent only while no face is seen and the picture shows nothing;
+`closure_ms` is null or absent when the head is turned too far to judge the eyes. The app keeps it null.
+
 `drowsiness.state` values: `starting` (before the first report), and `dms_face` `DriverState`
 `unavailable | alert | distracted | warning | drowsy`. An unknown value parses as `unavailable`.
 
@@ -116,7 +120,6 @@ The phone writes its clock on connect and every 60 seconds while Bluetooth is co
 {
   "profile": "default",
   "profiles": ["default", "driver-2"],
-  "sensitivity": "normal",
   "eye_closure_s": 2.0,
   "offroad_gaze_s": 2.0,
   "phone_s": 1.0,
@@ -127,7 +130,8 @@ The phone writes its clock on connect and every 60 seconds while Bluetooth is co
 `PUT` takes any subset (`detectors` merges key by key) and answers with the full object. These are
 **Pi-side** settings: fusion (and the models' on/off switches) use them. The app only edits them;
 it does not apply them. `profile` selects the drowsiness calibration profile (`--face-profile`,
-`profiles/` on the Pi).
+`profiles/` on the Pi). The Pi also sends `sensitivity`, for older app builds; no detection code reads
+it and the app ignores it.
 
 App-only settings (language, theme, units, voice volume, vibration, crash detection, emergency
 contacts) stay on the phone.

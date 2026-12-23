@@ -1,0 +1,9 @@
+// Windows stops at 260 characters: short build folders, and CMake hashes long object paths.
+allprojects { p ->
+  def shorten = {
+    p.android.externalNativeBuild.cmake.buildStagingDirectory = new File("C:/sb/c/" + Integer.toHexString(p.path.hashCode()))
+    p.android.defaultConfig.externalNativeBuild.cmake.arguments "-DCMAKE_OBJECT_PATH_MAX=240"
+  }
+  p.plugins.withId('com.android.application', shorten)
+  p.plugins.withId('com.android.library', shorten)
+}

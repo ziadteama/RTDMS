@@ -26,6 +26,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.provider.Settings
+import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -37,6 +39,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 /**
  * Android-only pieces Sahi cannot get from Expo modules:
  *  - SMS + phone call without a user tap (emergency flow; needs SEND_SMS / CALL_PHONE)
+ *  - the crash alarm (CrashAlarm.kt): siren, torch strobe, lock-screen, voice "I'm OK" check
  *  - alert notifications without expo-notifications (which bundles Firebase Messaging)
  *  - accelerometer + gyroscope that keep running in the background (expo-sensors stops its
  *    listeners on onHostPause); samples go to JS in batches, the crash detector stays in TS
@@ -52,6 +55,8 @@ class SahiNativeModule : Module() {
   private var wifiCallback: ConnectivityManager.NetworkCallback? = null
   private var smsReceiver: BroadcastReceiver? = null
   private var smsRequestCode = 1000
+  private var alarm: CrashAlarm? = null
+  private fun alarm() = alarm ?: CrashAlarm(context).also { alarm = it }
 
   override fun definition() = ModuleDefinition {
     Name("SahiNative")
@@ -104,9 +109,35 @@ class SahiNativeModule : Module() {
       sent
     }
 
-    AsyncFunction("call") { number: String ->
+    // Through Telecom so the call can start on speaker (the driver may not reach the phone).
+    AsyncFunction("call") { number: String, speaker: Boolean ->
       require(Manifest.permission.CALL_PHONE)
-      val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number)))
+      val uri = Uri.fromParts("tel", number, null)
+      try {
+        val extras = android.os.Bundle().apply { putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, speaker) }
+        context.getSystemService(TelecomManager::class.java).placeCall(uri, extras)
+      } catch (_: SecurityException) {
+        val intent = Intent(Intent.ACTION_CALL, uri)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+      }
+    }
+
+    // Crash alarm: siren + strobe + over the lock screen; the voice check pauses the siren.
+    Function("startCrashAlarm") { alarm().start(appContext.currentActivity) }
+    Function("setSiren") { on: Boolean -> alarm().siren(on) }
+    Function("stopCrashAlarm") { alarm?.stop(appContext.currentActivity) }
+    AsyncFunction("sayAlarm") { text: String, promise: Promise -> alarm().say(text, promise) }
+    AsyncFunction("listenForOk") { timeoutMs: Int, promise: Promise -> alarm().listen(timeoutMs, promise) }
+
+    // Android 14+ lets only calling / alarm apps open over the lock screen unless the user allows it.
+    Function("canUseFullScreen") {
+      Build.VERSION.SDK_INT < 34 || notificationManager().canUseFullScreenIntent()
+    }
+    Function("openFullScreenSettings") {
+      val intent = if (Build.VERSION.SDK_INT >= 34)
+        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.packageName))
+      else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context.startActivity(intent)
     }
@@ -184,6 +215,7 @@ class SahiNativeModule : Module() {
 
     OnDestroy {
       stopMotion()
+      alarm?.stop(null)
       smsReceiver?.let { runCatching { context.unregisterReceiver(it) } }
       smsReceiver = null
     }

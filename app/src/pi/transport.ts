@@ -106,7 +106,6 @@ export class DemoTransport implements PiTransport {
   private settings: PiSettings = {
     profile: 'default',
     profiles: ['default', 'driver-2'],
-    sensitivity: 'normal',
     eye_closure_s: 2,
     offroad_gaze_s: 2,
     phone_s: 1,
@@ -132,7 +131,7 @@ export class DemoTransport implements PiTransport {
         const held = heldMoment();
         return this.test && Date.now() < this.test.until
           ? { pattern: this.test.pattern, reasons: ['test alert'], t }
-          : { ...alertAt(t), episode: held?.episode ?? null };
+          : { ...alertAt(t), episode: held?.episode ?? null, ...(held?.emergency ? { emergency: held.emergency } : {}) };
       }
       case '/physio':
         return physioAt(t);

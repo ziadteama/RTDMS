@@ -35,7 +35,7 @@ export type TripEvent = { id: number; tripId: number; t: number; kind: TripEvent
 
 export type HrPoint = { t: number; bpm: number };
 
-export type IncidentOutcome = 'pending' | 'cancelled' | 'sent' | 'failed';
+export type IncidentOutcome = 'pending' | 'cancelled' | 'sent' | 'failed' | 'demo';
 export type Incident = {
   id: number;
   tripId: number | null;

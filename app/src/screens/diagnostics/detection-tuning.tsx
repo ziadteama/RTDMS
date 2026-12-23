@@ -4,7 +4,7 @@ import { Choice, SliderControl, Toggle } from '@/components/controls';
 import { Row, Section } from '@/components/list';
 import { Text } from '@/components/text';
 import { dx } from '@/i18n/diagnostics';
-import type { PiSettings, Sensitivity } from '@/pi/types';
+import type { PiSettings } from '@/pi/types';
 import { usePiSettings } from '@/screens/settings/use-pi-settings';
 import { useLive } from '@/state/live';
 import { spacing } from '@/theme';
@@ -60,21 +60,6 @@ export function DetectionTuning() {
               value={v.profile}
               options={v.profiles.map((p) => ({ value: p, label: p }))}
               onChange={(p) => update({ profile: p })}
-              disabled={!ready}
-            />
-          ) : undefined
-        }
-      />
-      <Row
-        label={dx('diag.det.sensitivity')}
-        disabled={!ready}
-        right={
-          v ? (
-            <Choice<Sensitivity>
-              label={dx('diag.det.sensitivity')}
-              value={v.sensitivity}
-              options={(['low', 'normal', 'high'] as const).map((s) => ({ value: s, label: dx(`diag.det.sens.${s}`) }))}
-              onChange={(s) => update({ sensitivity: s })}
               disabled={!ready}
             />
           ) : undefined

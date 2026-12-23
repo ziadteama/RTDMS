@@ -47,7 +47,7 @@ describe('LinkedTransport', () => {
   it('retries once over HTTP when a BLE call rejects with a non-HTTP error', async () => {
     const { t } = make('online');
     mockBle.send.mockRejectedValue(new Error('ble: link lost'));
-    expect(await t.send('PUT', '/settings', { sensitivity: 'high' })).toEqual({ from: 'http' });
+    expect(await t.send('PUT', '/settings', { eye_closure_s: 3 })).toEqual({ from: 'http' });
     expect(mockBle.send).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

@@ -11,6 +11,7 @@ import { startBleLink } from './ble-link';
 import { startCalibrationSync } from './calibration-sync';
 import { startIncidentDelivery } from './incident-delivery';
 import { startMonitor } from './monitor';
+import { startNotice } from './notice';
 import { startPoller } from './poller';
 import { syncRelayContacts } from './relay/contacts';
 import { startTripManager } from './trips';
@@ -64,7 +65,7 @@ export function useRuntime(): void {
 
   useEffect(() => {
     if (!onboarded || paused) return;
-    const stops = [startPoller(), startTripManager(), startAlertEngine(), startMonitor()];
+    const stops = [startPoller(), startTripManager(), startAlertEngine(), startMonitor(), startNotice()];
     return () => stops.forEach((stop) => stop());
   }, [onboarded, paused, demo, baseUrl]);
 }

@@ -58,7 +58,7 @@ function Log({ trip, events }: { trip: Trip; events: TripEvent[] }) {
       case 'state':
         return t(`state.${e.value}` as StringKey);
       case 'crash':
-        return t('event.crash', { g: e.detail ?? '—' });
+        return e.detail ? t('event.crash', { g: e.detail }) : t('event.crashPlain');
       default:
         return t(`event.${e.kind}`);
     }

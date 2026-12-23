@@ -5,6 +5,11 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
   <uses-permission android:name="android.permission.VIBRATE" />
+  <!-- Crash alarm: full alarm volume, torch strobe, the "I'm OK" voice check. -->
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
   <!-- Join and bind to the Pi hotspot. -->
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
@@ -12,5 +17,11 @@
   <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
   <uses-feature android:name="android.hardware.telephony" android:required="false" />
   <!-- The Pi serves plain HTTP on its own hotspot (http://10.42.0.1:8080). -->
+  <!-- The recognizer service the voice check binds to (package visibility, Android 11+). -->
+  <queries>
+    <intent>
+      <action android:name="android.speech.RecognitionService" />
+    </intent>
+  </queries>
   <application android:usesCleartextTraffic="true" />
 </manifest>

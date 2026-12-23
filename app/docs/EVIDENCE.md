@@ -17,11 +17,11 @@ the code changes without re-running them.
 | Android build | `npx expo prebuild -p android` + `./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a` | **BUILD SUCCESSFUL in 5 m 50 s** (AGP 9.2.1, Gradle 9.4.1, Kotlin 2.2; `sahi-native` compiled with no warnings). `app-debug.apk` 104.7 MB (debug dev client, arm64-v8a only, unminified): package `edu.aast.rtdms.sahi` 0.1.0, compileSdk 37, targetSdk 36, `expo.modules.sahinative` classes present |
 
 Merged permissions in that APK (`aapt2 dump badging`): location (fine / coarse), `FOREGROUND_SERVICE` + `_LOCATION`,
-`CAMERA`, `SEND_SMS`, `CALL_PHONE`, `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `VIBRATE`,
+`CAMERA`, `SEND_SMS`, `CALL_PHONE`, `RECORD_AUDIO` (the voice check after a crash), `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `VIBRATE`,
 `WAKE_LOCK`, network / Wi-Fi state; added by libraries: `RECEIVE_BOOT_COMPLETED` (task manager),
 `USE_BIOMETRIC` / `USE_FINGERPRINT` (secure-store, never prompted); debug-only from the dev client:
 `SYSTEM_ALERT_WINDOW`, `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_LOCAL_NETWORK`. Blocked on purpose:
-`RECORD_AUDIO`, `ACCESS_BACKGROUND_LOCATION`, external storage.
+`ACCESS_BACKGROUND_LOCATION`, external storage.
 
 Build environment notes (container only, not app configuration): the egress proxy rate-limits
 `repo.maven.apache.org` (HTTP 429, which makes Gradle drop the repository), so a machine-local

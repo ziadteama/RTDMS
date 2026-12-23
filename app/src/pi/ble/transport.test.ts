@@ -80,14 +80,14 @@ describe('BleTransport', () => {
     });
 
     it('writes settings and re-reads the updated object', async () => {
-      let currentSettings = { profile: 'default', sensitivity: 'normal' };
+      let currentSettings = { profile: 'default', eye_closure_s: 2 };
       fakeLink.handlers.settings = () => currentSettings;
       fakeLink.writeSettings = async (body) => {
         currentSettings = { ...currentSettings, ...(body as object) };
       };
 
-      const updated = await transport.send('PUT', '/settings', { sensitivity: 'high' });
-      expect(updated).toEqual({ profile: 'default', sensitivity: 'high' });
+      const updated = await transport.send('PUT', '/settings', { eye_closure_s: 3 });
+      expect(updated).toEqual({ profile: 'default', eye_closure_s: 3 });
     });
   });
 

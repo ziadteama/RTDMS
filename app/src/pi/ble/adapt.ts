@@ -12,7 +12,7 @@ export function adaptStatus(v: unknown): Obj | null {
   if (!object(v) || !number(v.fps) || typeof v.face !== 'boolean' || typeof v.state !== 'string' ||
       !['starting', 'unavailable', 'alert', 'distracted', 'warning', 'drowsy'].includes(v.state)) return null;
   return {
-    ...pick(v, ['fps', 'face', 'temp_c', 't', 't_src']),
+    ...pick(v, ['fps', 'face', 'camera_covered', 'temp_c', 't', 't_src']),
     drowsiness: pick(v, ['state', 'face', 'perclos', 'openness', 'blink_rate', 'closure_ms', 'calibrated', 'calibration',
       'calibration_step', 'calibration_left_s']),
     hybrid: { ...pick(v, ['face', 'call', 'texting']), ...('phone_p' in v ? { p: v.phone_p } : {}) },

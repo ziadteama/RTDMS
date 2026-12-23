@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import type { ArmReason } from '@/crash/arm-state';
+import type { NoticeKind } from '@/pi/notice';
 import type { PiAlert, PiPhysio, PiStatus } from '@/pi/types';
 
 export type Connection = 'connecting' | 'online' | 'offline';
@@ -21,6 +22,8 @@ export type LiveState = {
   /** null = not known yet, false = this Pi has no /alert (older stream.py). */
   alertSupported: boolean | null;
   calibrating: boolean;
+  /** Why nobody is watching the driver right now; null while monitoring works or an alarm is on. */
+  notice: NoticeKind | null;
   physio: PiPhysio | null;
   physioSupported: boolean | null;
   /** GPS speed (km/h), null when there is no fix with speed. */
@@ -41,6 +44,7 @@ export const INITIAL_LIVE: LiveState = {
   alert: null,
   alertSupported: null,
   calibrating: false,
+  notice: null,
   physio: null,
   physioSupported: null,
   speedKmh: null,

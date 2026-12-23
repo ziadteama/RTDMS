@@ -139,13 +139,13 @@ describe('other endpoints', () => {
     const ok = {
       profile: 'default',
       profiles: ['default'],
-      sensitivity: 'normal',
       eye_closure_s: 2,
       offroad_gaze_s: 2,
       phone_s: 1,
       detectors: { drowsiness: true, distraction: true, phone: false, physiology: true },
     };
     expect(parseSettings(ok)).toEqual(ok);
+    expect(parseSettings({ ...ok, sensitivity: 'normal' })).toEqual(ok); // still sent by the Pi, ignored
     expect(parseSettings({ ...ok, eye_closure_s: undefined })).toBeNull();
   });
 

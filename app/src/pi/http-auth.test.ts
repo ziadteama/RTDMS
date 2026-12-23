@@ -17,7 +17,7 @@ test('HTTP GET, writes, and frame downloads use the current token', async () => 
   let token: string | null = 'first-test-token';
   const t = new HttpTransport('http://pi', () => token);
   await t.get('/status');
-  await t.send('PUT', '/settings', { sensitivity: 'high' });
+  await t.send('PUT', '/settings', { eye_closure_s: 3 });
   token = 'rotated-test-token';
   await t.send('POST', '/incident', {});
   await t.frames('id');

@@ -9,7 +9,9 @@ import { Icon } from '@/components/icon';
 import { Card, CarStage, PanelStatusBar, useInsets } from '@/components/panel';
 import { Text } from '@/components/text';
 import { useT, type StringKey } from '@/i18n';
-import { announceCountdown, cancelSos, runEmergency } from '@/services/emergency';
+import { startCrashAlarm } from '@/services/crash-alarm';
+import { announceCountdown, cancelCall, cancelSos, runEmergency, type CallProgressState } from '@/services/emergency';
+import { permission } from '@/services/permissions';
 import type { ChannelStatus } from '@/services/relay/types';
 import type { ContactChannelState } from '@/services/sos-channels';
 import { isWatchAckFresh } from '@/services/watch-ack-cancel';
@@ -55,9 +57,18 @@ export default function Sos() {
   const [smsSent, setSmsSent] = useState<number>(0);
   const [channels, setChannels] = useState<ContactChannelState[]>([]);
   const [demoRun, setDemoRun] = useState(false);
+  const [callState, setCallState] = useState<CallProgressState>('none');
+  const [callNumber, setCallNumber] = useState('');
+  // Siren, strobe and the voice check for a crash or an unresponsive driver, not a manual SOS.
+  const alarm = useSettings((s) => s.crashAlarm) && kind !== 'manual';
+  const leftRef = useRef(total);
+  useEffect(() => {
+    leftRef.current = left;
+  }, [left]);
   const fired = useRef(false);
   const hasContacts = useSecure((s) => s.contacts.length > 0);
   const emergencyNumber = useSettings((s) => s.emergencyNumber);
+  const calls = useSettings((s) => s.callTarget !== 'off' && !s.demo);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
@@ -65,8 +76,8 @@ export default function Sos() {
   }, []);
 
   useEffect(() => {
-    announceCountdown(total);
-  }, [total]);
+    if (!alarm) announceCountdown(total); // with the alarm, its voice check says the seconds
+  }, [total, alarm]);
 
   const send = () => {
     if (fired.current) return;
@@ -76,6 +87,8 @@ export default function Sos() {
       if (info.demo) setDemoRun(true);
       if (info.contacts) setChannels(info.contacts);
       if (info.sent !== undefined) setSmsSent(info.sent);
+      if (info.number) setCallNumber(info.number);
+      if (info.callState) setCallState(info.callState);
     });
   };
 
@@ -83,7 +96,7 @@ export default function Sos() {
   const tick = useEffectEvent(() => {
     setLeft((s) => s - 1);
     if (process.env.EXPO_OS !== 'web') void Haptics.impactAsync(left <= 10 ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Medium);
-    if (left - 1 === 10) announceCountdown(10);
+    if (!alarm && left - 1 === 10) announceCountdown(10);
   });
 
   useEffect(() => {
@@ -102,16 +115,36 @@ export default function Sos() {
     leave();
   };
 
-  const onWatchAck = useEffectEvent(() => {
+  /** "I'm OK" from the watch or by voice. */
+  const onOk = useEffectEvent(() => {
     if (phase.kind === 'countdown') ok();
   });
 
   useEffect(() => {
-    const unsub = useLive.subscribe((s) => {
-      if (isWatchAckFresh(s.physio?.ack_age_s)) onWatchAck();
-    });
-    if (isWatchAckFresh(useLive.getState().physio?.ack_age_s)) onWatchAck();
-    return unsub;
+    if (!alarm || phase.kind !== 'countdown') return;
+    let stop = () => {};
+    let gone = false;
+    void (async () => {
+      const voiceCheck = useSettings.getState().voiceCheck && (await permission('microphone', false)) === 'granted';
+      if (gone) return;
+      stop = startCrashAlarm({ voiceCheck, secondsLeft: () => leftRef.current, onOk });
+    })();
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, [alarm, phase.kind]);
+
+  useEffect(() => {
+    const check = () => {
+      if (isWatchAckFresh(useLive.getState().physio?.ack_age_s)) onOk();
+    };
+    const first = setTimeout(check, 0);
+    const unsub = useLive.subscribe(check);
+    return () => {
+      clearTimeout(first);
+      unsub();
+    };
   }, []);
 
   const counting = phase.kind === 'countdown';
@@ -128,6 +161,8 @@ export default function Sos() {
         : !reached
           ? [t('sos.sending'), t('sos.waitingSub')]
           : [t('sos.done'), smsSent === 0 ? t('sos.waitingSub') : smsSent === 1 ? t('sos.smsSentSingle') : t('sos.smsSentPlural', { n: smsSent })];
+  // The phone is calling for the driver: do not tell them to call.
+  const callActive = callState === 'waiting' || callState === 'starting' || callState === 'calling';
   const red = counting || (!demoRun && (!hasContacts || failed));
   const fill = red ? colors.panel.sos : colors.panel.calm;
   const ring = Math.min(240, width * 0.62, height * 0.32);
@@ -148,7 +183,7 @@ export default function Sos() {
             <Text variant="title" accessibilityRole="header">
               {title}
             </Text>
-            <Text tone="secondary">{t(hasContacts ? 'sos.atZero' : 'sos.nobody')}</Text>
+            <Text tone="secondary">{hasContacts ? t('sos.atZero') : calls ? t('sos.nobodyCall', { n: emergencyNumber }) : t('sos.nobody')}</Text>
           </View>
           <View style={{ gap: spacing.xs }}>
             <Button title={t('sos.ok')} size="xl" variant="primary" onPress={ok} />
@@ -163,8 +198,25 @@ export default function Sos() {
               <Text variant="title" accessibilityRole="header">
                 {result[0]}
               </Text>
-              <Text tone="secondary">{result[1]}</Text>
+              {red && callActive ? null : <Text tone="secondary">{result[1]}</Text>}
             </View>
+            {callState === 'none' ? null : (
+              <Text accessibilityLiveRegion="assertive">
+                {callState === 'waiting'
+                  ? t('sos.callDelay', { n: callNumber })
+                  : callState === 'starting'
+                    ? t('sos.callStarting', { n: callNumber })
+                    : callState === 'calling'
+                      ? t('sos.callDialed', { n: callNumber })
+                      : t(callState === 'failed' ? 'sos.callFailed' : 'sos.callCancelled')}
+              </Text>
+            )}
+            {callState === 'waiting' ? (
+              <Button title={t('sos.cancelCall')} variant="secondary" size="lg" onPress={() => {
+                cancelCall(id);
+                setCallState('cancelled');
+              }} />
+            ) : null}
             {channels.map((c) => (
               <View key={c.id} accessible style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: touch.min }}>
                 <View style={{ flex: 1, gap: spacing.xxs }}>

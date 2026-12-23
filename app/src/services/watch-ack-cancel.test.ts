@@ -4,6 +4,9 @@ import { parsePhysio } from '@/pi/parse';
 
 import { isWatchAckFresh, startWatchAckCancel, WATCH_ACK_FRESH_S } from './watch-ack-cancel';
 
+jest.mock('@/state/db', () => ({
+  db: { incidents: jest.fn(), saveIncident: jest.fn(), addIncident: jest.fn(), addEvent: jest.fn(), getIncident: jest.fn() },
+}));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() } }));
 jest.mock('./incident-delivery', () => ({
   incidentClientId: () => 'test',

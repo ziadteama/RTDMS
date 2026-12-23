@@ -17,8 +17,9 @@ import { gpsLost } from '@/crash/arm-state';
 import { useDemoHold } from '@/demo/hold';
 import { useNow } from '@/hooks/use-now';
 import { translateReason, useT, type StringKey } from '@/i18n';
-import { ALERT_PRESENTATION, driverState } from '@/pi/alert';
+import { ALERT_PRESENTATION, driverState, type DriverState } from '@/pi/alert';
 import { calibrationState } from '@/pi/calibration-state';
+import type { NoticeKind } from '@/pi/notice';
 import { triggerSos } from '@/services/emergency';
 import { db, useDbQuery } from '@/state/db';
 import { useLive } from '@/state/live';
@@ -36,6 +37,10 @@ const KMH_TO_MPH = 0.621371;
 function useDriverState() {
   return useLive((s) => driverState(s.status, s.connection === 'online'));
 }
+
+/** The car must not look attentive while nobody is watching. */
+const noticeState = (state: DriverState, notice: NoticeKind | null): DriverState =>
+  notice ? (notice === 'unit' ? 'offline' : 'noFace') : state;
 
 /** Things the driver must know that are not the state itself. */
 function Notices({ bg, fg }: { bg?: string; fg?: string }) {
@@ -102,15 +107,16 @@ function DrivePanel() {
   const pattern = useLive((s) => s.alert?.pattern ?? null);
   const reasons = useLive(useShallow((s) => s.alert?.reasons ?? EMPTY));
   const calibration = useLive((s) => calibrationState(s.status?.drowsiness));
+  const notice = useLive((s) => s.notice);
   const known = pattern !== null && state !== 'offline';
   const say = known ? instruction(pattern, state) : null;
   const alarm = known && pattern !== 'none' ? pattern : null;
   const fill: Fill = alarm ? colors.panel[alarm] : { bg: colors.surface, fg: colors.text, fg2: colors.textSecondary };
 
-  const big = say ? t(say.big) : t(state === 'offline' ? 'live.notConnected' : `state.${state}`);
+  const big = say ? t(say.big) : notice ? t(`notice.${notice}`) : t(state === 'offline' ? 'live.notConnected' : `state.${state}`);
   const sub = say
     ? say.why ? t(say.why) : reasons.map(translateReason).join(', ') || t(`pattern.${pattern!}`)
-    : state === 'offline' ? t('why.offline')
+    : notice || state === 'offline' ? t('why.offline')
     : !known ? t('pattern.unknown')
     : calibration === 'notDone' ? t('live.calibrate')
     : state === 'attentive' ? t('why.attentive')
@@ -136,15 +142,15 @@ function DrivePanel() {
     >
       <PanelStatusBar dark={alarm ? alarm === 'short_beep' || alarm === 'repeated' : scheme === 'light'} />
       <Notices bg={alarm ? 'rgba(0,0,0,0.12)' : undefined} fg={fill.fg} />
-      <CarStage face={faceFor(state, pattern)} tyre={alarm ? CAR_INK : undefined} pulse={alarm !== null && ALERT_PRESENTATION[alarm].pulse} style={{ flex: 1 }} />
+      <CarStage face={faceFor(noticeState(state, notice), pattern)} tyre={alarm ? CAR_INK : undefined} pulse={alarm !== null && ALERT_PRESENTATION[alarm].pulse} style={{ flex: 1 }} />
       <View
         accessible
         accessibilityRole="summary"
         accessibilityLiveRegion="assertive"
-        accessibilityLabel={`${big.replace('\n', ' ')}. ${sub}. ${known ? t(`pattern.${pattern}`) : t('pattern.unknown')}`}
+        accessibilityLabel={`${big.replace('\n', ' ')}. ${sub}.${notice && !alarm ? '' : ` ${known ? t(`pattern.${pattern}`) : t('pattern.unknown')}`}`}
         style={{ gap: spacing.md, alignItems: 'center' }}
       >
-        <Text variant="state" color={fill.fg} align="center" style={{ fontSize: bigSize, lineHeight: bigSize * 1.03 }} numberOfLines={3} adjustsFontSizeToFit>
+        <Text variant="state" color={fill.fg} align="center" style={{ fontSize: bigSize, lineHeight: bigSize * 1.03, paddingBottom: bigSize * 0.15, marginBottom: -bigSize * 0.15 }} numberOfLines={3} adjustsFontSizeToFit>
           {big}
         </Text>
         <Text variant="metricSmall" color={alarm ? fill.fg : fill.fg2} align="center">
@@ -189,14 +195,17 @@ function RoundControl({ icon, label, onPress, selected }: { icon: IconName; labe
   );
 }
 
-function parkedCopy(o: { paused: boolean; btOff: boolean; connection: string; state: string; calibrated: boolean }): [StringKey, StringKey] {
+function parkedCopy(o: { paused: boolean; btOff: boolean; connection: string; state: string; calibrated: boolean; notice: NoticeKind | null }): [StringKey, StringKey] {
   if (o.paused) return ['banner.paused', 'live.paused.sub'];
   if (o.connection !== 'online') {
     if (o.btOff) return ['banner.btOff', 'banner.btOffHint'];
     return o.connection === 'connecting' ? ['live.connecting', 'live.connecting.sub'] : ['live.offline', 'banner.offlineHint'];
   }
   if (o.state === 'starting') return ['live.ready', 'live.ready.starting'];
+  if (o.notice === 'camera' || o.notice === 'covered') return ['why.offline', `notice.${o.notice}`];
   if (!o.calibrated) return ['live.ready', 'live.ready.calibrate'];
+  if (o.notice === 'setup') return ['why.offline', 'notice.setup'];
+  if (o.notice === 'eyes') return ['live.ready', 'notice.eyes'];
   return ['live.ready', o.state === 'noFace' ? 'live.ready.noFace' : 'live.ready.seen'];
 }
 
@@ -211,9 +220,10 @@ function ParkedPanel() {
   const btOff = useLive((s) => s.btOff) && !demo;
   const state = useDriverState();
   const calibration = useLive((s) => calibrationState(s.status?.drowsiness));
+  const notice = useLive((s) => s.notice);
   const online = connection === 'online';
-  const [big, sub] = parkedCopy({ paused, btOff, connection, state, calibrated: calibration !== 'notDone' });
-  const face = paused ? 'paused' : !online ? 'offline' : state === 'attentive' ? 'ok' : faceFor(state, null);
+  const [big, sub] = parkedCopy({ paused, btOff, connection, state, calibrated: calibration !== 'notDone', notice });
+  const face = paused ? 'paused' : !online ? 'offline' : notice ? 'noFace' : state === 'attentive' ? 'ok' : faceFor(state, null);
 
   return (
     <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, borderCurve: 'continuous', paddingTop: insets.top + spacing.md, paddingBottom: spacing.gutter, paddingHorizontal: spacing.lg, gap: spacing.md, alignItems: 'center' }}>
@@ -225,7 +235,7 @@ function ParkedPanel() {
           {t(big)}
         </Text>
         <Text tone="secondary" align="center">
-          {t(sub)}
+          {sub.startsWith('notice.') ? `${t(sub)}.` : t(sub)}
         </Text>
       </View>
       {paused ? null : <Notices />}

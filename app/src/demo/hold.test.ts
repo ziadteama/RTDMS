@@ -14,11 +14,20 @@ test.each<[DemoPick, string, string]>([
   ['drowsy', 'repeated', 'drowsy'],
   ['max', 'max', 'drowsy'],
   ['noFace', 'none', 'noFace'],
+  ['unresponsive', 'max', 'drowsy'],
 ])('%s is held with its alert', async (pick, pattern, state) => {
   const pi = new DemoTransport();
   pickDemo(pick);
   expect(((await pi.get('/alert')) as PiAlert).pattern).toBe(pattern);
   expect(driverState((await pi.get('/status')) as PiStatus, true)).toBe(state);
+});
+
+test.each(['unresponsive', 'crash'] as const)('%s asks for an SOS, the other picks do not', async (pick) => {
+  const pi = new DemoTransport();
+  pickDemo(pick);
+  expect(((await pi.get('/alert')) as PiAlert).emergency).toBe(pick);
+  pickDemo('max');
+  expect(((await pi.get('/alert')) as PiAlert).emergency).toBeUndefined();
 });
 
 test('each pick is a new episode, also the same one again, and the drive has none', async () => {

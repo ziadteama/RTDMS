@@ -132,3 +132,9 @@ test('trip HR consent defaults on for old installs and persists an opt-out', () 
   expect(stored.state.saveTripHeartRate).toBe(false);
   expect(merge(stored.state, useSettings.getState()).saveTripHeartRate).toBe(false);
 });
+
+test('an old stored "ambulance" never becomes a real call by itself; a newer choice stays', () => {
+  const { migrate } = (useSettings as unknown as { persist: { getOptions: () => { migrate: (p: unknown, v: number) => { callTarget: string } } } }).persist.getOptions();
+  expect(migrate({ callTarget: 'ambulance' }, 1).callTarget).toBe('contact');
+  expect(migrate({ callTarget: 'ambulance' }, 2).callTarget).toBe('ambulance');
+});

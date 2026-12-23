@@ -8,4 +8,6 @@ test.each([undefined, null, '1', 0, -1, 1.5, Infinity, NaN, {}, 1, 42])('parses 
   expect(parseAlert(value)?.episode).toBe(expected);
   expect(parseAlert(adaptAlert(value))).toEqual(parseAlert(value));
   expect(parseAlert(value)?.emergency).toBe('unresponsive');
+  expect(parseAlert({ ...value, emergency: 'crash' })?.emergency).toBe('crash');
+  expect(parseAlert({ ...value, emergency: 'fire' })?.emergency).toBeUndefined();
 });

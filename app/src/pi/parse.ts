@@ -19,7 +19,6 @@ import {
   type PiPhysio,
   type PiSettings,
   type PiStatus,
-  type Sensitivity,
   type SignalQuality,
 } from './types';
 
@@ -50,7 +49,7 @@ function parseDrowsiness(v: unknown): PiDrowsiness | undefined {
     perclos: num(v.perclos),
     perclos_valid: bool(v.perclos_valid),
     blink_rate: num(v.blink_rate),
-    closure_ms: num(v.closure_ms) ?? 0,
+    closure_ms: num(v.closure_ms),
     openness: num(v.openness),
     face: bool(v.face),
     calibrated: bool(v.calibrated),
@@ -93,6 +92,7 @@ export function parseStatus(v: unknown): PiStatus | null {
       if (n !== null) ms[k] = n;
     }
   const out: PiStatus = { ...parseTime(v), fps, face: v.face, baseline: num(v.baseline) ?? 0, levels, ms };
+  if (v.camera_covered === true) out.camera_covered = true;
   if ('temp_c' in v) out.temp_c = num(v.temp_c);
   const d = parseDrowsiness(v.drowsiness);
   if (d) out.drowsiness = d;
@@ -105,8 +105,9 @@ export function parseAlert(v: unknown): PiAlert | null {
   if (!isObj(v)) return null;
   const pattern = oneOf<AlertPattern>(v.pattern, ALERT_PATTERNS);
   if (!pattern || num(v.t) === null || !Array.isArray(v.reasons) || !v.reasons.every((r) => typeof r === 'string')) return null;
+  const emergency = oneOf(v.emergency, ['unresponsive', 'crash'] as const);
   return { pattern, episode: parseEpisode(v.episode), reasons: strs(v.reasons), ...parseTime(v), t: num(v.t)!,
-    ...(v.emergency === 'unresponsive' ? { emergency: 'unresponsive' as const } : {}) };
+    ...(emergency ? { emergency } : {}) };
 }
 
 const HRV_STATES: readonly HrvState[] = ['warmup', 'valid', 'degraded', 'bad', 'stale'];
@@ -161,20 +162,17 @@ export function parseHealth(v: unknown): PiHealth | null {
   };
 }
 
-const SENSITIVITIES: readonly Sensitivity[] = ['low', 'normal', 'high'];
 
 export function parseSettings(v: unknown): PiSettings | null {
   if (!isObj(v) || !isObj(v.detectors)) return null;
-  const sensitivity = oneOf(v.sensitivity, SENSITIVITIES);
   const eye = num(v.eye_closure_s);
   const gaze = num(v.offroad_gaze_s);
   const phone = num(v.phone_s);
-  if (!sensitivity || eye === null || gaze === null || phone === null) return null;
+  if (eye === null || gaze === null || phone === null) return null;
   const d = v.detectors;
   return {
     profile: str(v.profile) ?? 'default',
     profiles: strs(v.profiles),
-    sensitivity,
     eye_closure_s: eye,
     offroad_gaze_s: gaze,
     phone_s: phone,
