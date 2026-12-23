@@ -1,4 +1,6 @@
 .firecrawl/
+# the Sahi web build the simulator's demo phone shows (sim/src/rtdms_sim/phone_demo.mjs --build)
+sim/phone_app/
 node_modules/
 __pycache__/
 *.pyc

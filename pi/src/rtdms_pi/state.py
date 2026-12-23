@@ -30,6 +30,7 @@ class FaceReport:
     blink_rate: float | None = None
     closure_ms: float | None = None
     face: bool = False
+    camera_covered: bool = False  # pictures arrive but show nothing: lens covered or far too dark
     calibrated: bool | None = None
     calibration: str | None = None
     calibration_step: str | None = None  # the unit's own calibration step, for the phone to follow

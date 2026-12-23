@@ -162,8 +162,9 @@ hides who the system fails is not defensible.
 > - **A nod resets the closure count.** The blink FSM restarts a closure on any untrusted frame,
 >   and a sleeping head nods past the 25° pitch gate, so an 8 s closure never reached `max`.
 >   Fixed only in the sim's webcam bridge (`ClosureHold`: a confirmed closure holds until the
->   eyes are open 0.3 s, the face is lost, or the head turns sideways). **Check the Pi pipeline
->   for the same reset.**
+>   eyes are open 0.3 s, the face is lost, or the head turns sideways). The Pi had the
+>   same reset: fixed 22 Dec in fusion and `scripts/drowsiness.py` ([[Project Log 2026-11]] D58),
+>   not yet run on the Pi.
 > - **Looking down reads as eyes closed**: a glance at a keyboard lowers the lids enough, and the
 >   pitch gate does not catch a glance that barely moves the head.
 

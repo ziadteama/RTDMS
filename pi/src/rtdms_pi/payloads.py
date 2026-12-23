@@ -63,7 +63,8 @@ def status_payload(
     if state not in {"starting", "unavailable", "alert", "distracted", "warning", "drowsy"}:
         state = "unavailable"
     d: dict[str, object] = {
-        "fps": number(s.fps) or 0.0,
+        # 0 tells the phone that no pictures arrive, as opposed to nobody in the picture.
+        "fps": (number(s.fps) or 0.0) if s.camera_ok else 0.0,
         "face": bool(f and f.face and s.camera_ok),
         "state": state,
     }
@@ -88,6 +89,8 @@ def status_payload(
                 value = number(getattr(f, key))
                 if value is not None:
                     d[key] = value
+        if f.camera_covered and s.camera_ok:
+            d["camera_covered"] = True
         if f.calibrated is not None:
             d["calibrated"] = f.calibrated
         if f.calibration in ("ok", "calibrating", "failed", "lost"):

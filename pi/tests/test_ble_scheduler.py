@@ -138,7 +138,7 @@ def _collector(clock: Clock):
 
 
 def _frame(state: RuntimeState, fps: float, temp_c: float, t: float) -> None:
-    state.update_frame(None, None, fps, temp_c, False, t)
+    state.update_frame(None, None, fps, temp_c, True, t)
 
 
 def test_status_deadband(clock: Clock) -> None:

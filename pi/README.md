@@ -141,13 +141,13 @@ use hard-coded threshold constants. To prevent divergent logic, `pi/` does not i
 | `eye_closure_s` | float (0.5 – 10.0 s) | `2.0` | Vision / drowsiness model | Fixed internal temporal closure window in upstream eye state analyzer; not exposed for dynamic parameterization. |
 | `offroad_gaze_s` | float (0.5 – 10.0 s) | `2.0` | Vision / distraction model | Fixed threshold in upstream gaze vector classifier. |
 | `phone_s` | float (0.2 – 10.0 s) | `1.0` | Fusion (`dms_fusion`) | Fixed internal threshold evaluating `sustained_phone_ms` in `dms_fusion.decide()`. |
-| `sensitivity` | enum (`low`, `normal`, `high`) | `normal` | Fusion (`dms_fusion`) | Requires fusion-level sensitivity scaling over multimodal fusion matrices and alert escalation curves. |
+| `sensitivity` | enum (`low`, `normal`, `high`) | `normal` | Fusion (`dms_fusion`) | Will not be applied (user decision, 22 Dec 2026): a "low" choice on a safety alarm is a risk. The app control is being removed; the field stays in the contract for older app builds. |
 
 ### Proposal to Fusion Owner (Need)
 
 **Feature Request: Parameterized Thresholds in `dms_fusion.decide()`**
 
-To allow user-configured driver profiles and runtime sensitivity adjustments from the Sahi mobile app to take effect in real time, `dms_fusion.decide()` should accept threshold arguments:
+To let `phone_s` from the app's Diagnostics take effect in real time, `dms_fusion.decide()` should accept it as an argument:
 
 ```python
 def decide(
@@ -156,12 +156,10 @@ def decide(
     physiology: Mapping[str, object] | None,
     *,
     phone_s: float = 1.0,
-    sensitivity: str = "normal",  # "low" | "normal" | "high"
 ) -> FusionDecision:
     ...
 ```
 
 - **`phone_s`**: Replaces the hard-coded phone duration threshold for triggering distraction alerts.
-- **`sensitivity`**: Scales confidence cutoffs and escalation latencies (e.g., faster alert escalation for `"high"`, higher tolerance for `"low"`).
 
-The Pi runtime already validates, stores, and serves these values in `rtdms_pi.settings.SettingsStore`. Once `dms_fusion` exposes these parameters, `rtdms_pi.runtime.Runtime` can forward them directly on each evaluation frame.
+The Pi runtime already validates, stores, and serves this value in `rtdms_pi.settings.SettingsStore`. Once `dms_fusion` exposes the parameter, `rtdms_pi.runtime.Runtime` can forward it directly on each evaluation frame.

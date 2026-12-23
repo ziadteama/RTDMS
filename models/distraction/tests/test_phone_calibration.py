@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -186,7 +187,7 @@ def test_pipeline_consumes_phone_update_and_publishes_status(stream_module, monk
     else:
         shared.submit_phone_calibration(PAYLOAD)
     source = Mock(size=(640, 480))
-    source.read.side_effect = [(object(), 1.0), (None, None)]
+    source.read.side_effect = [(np.zeros((48, 64), np.uint8), 1.0), (None, None)]
     pipe = Mock()
     pipe.roi = SimpleNamespace(out_w=640, out_h=480, rectified=False, rect=None)
     pipe.process.return_value = SimpleNamespace(face=None, baseline={"progress": 1},
@@ -222,7 +223,7 @@ def test_pipeline_queued_payload_with_error(stream_module, monkeypatch):
         shared.calibration_error = "invalid JSON"
 
     source = Mock(size=(640, 480))
-    source.read.side_effect = [(object(), 1.0), (None, None)]
+    source.read.side_effect = [(np.zeros((48, 64), np.uint8), 1.0), (None, None)]
     pipe = Mock()
     pipe.roi = SimpleNamespace(out_w=640, out_h=480, rectified=False, rect=None)
     pipe.process.return_value = SimpleNamespace(face=None, baseline={"progress": 1},

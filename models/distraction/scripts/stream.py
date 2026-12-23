@@ -53,6 +53,7 @@ from rtdms_distraction.config import (  # noqa: E402
     resolve_path,
 )
 from rtdms_distraction.eventlog import EventLog  # noqa: E402
+from rtdms_distraction.lens import covered  # noqa: E402
 from rtdms_distraction.pipeline import DistractionPipeline  # noqa: E402
 from rtdms_distraction.thermal import LoadGovernor, Pacer  # noqa: E402
 from rtdms_distraction.viz import render  # noqa: E402
@@ -200,6 +201,7 @@ def pipeline_loop(args, shared: Shared) -> None:
     n, fps, t0, last_enc = 0, 0.0, time.perf_counter(), 0.0
     governor, pacer = LoadGovernor(), Pacer()
     load = governor.update(cpu_temp())
+    lens_covered, lens_at = False, -1.0
     try:
         while shared.running:
             gray, t = src.read()
@@ -283,7 +285,12 @@ def pipeline_loop(args, shared: Shared) -> None:
             for e in log.update(t, res.behaviours):
                 print(f"[event] t={e['t']:.2f} {e['event']} {e['behaviour']} "
                       f"{e.get('level', e.get('peak_level', ''))}", flush=True)
+            if res.face is not None:
+                lens_covered = False
+            elif t - lens_at >= 1.0:
+                lens_covered, lens_at = covered(gray), t
             status = {"fps": round(fps, 1), "face": res.face is not None,
+                      "camera_covered": lens_covered,
                       "baseline": res.baseline["progress"],
                       "levels": {b: s["level"] for b, s in res.behaviours.items()},
                       "ms": {k: round(v, 1) for k, v in res.timings_ms.items()},

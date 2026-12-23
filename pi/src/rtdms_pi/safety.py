@@ -48,11 +48,16 @@ class Safety:
             self.monitor.reset()
             return {"emergency": EmergencyStatus(EmergencyStage.NORMAL), "break_due": False}
         present = bool(s.camera_ok and s.face and s.face.face)
+        closure_ms = s.face.closure_ms if present and s.face else None
+        # Leaving a parked car is not a slump. A vehicle report means the simulator is driving
+        # while the phone lies still on the desk.
+        parked = s.parked and s.vehicle is None
         raw = s.physio.raw if s.physio else {}
         ack_age = number(raw.get("ack_age_s"))
         worn, quality = raw.get("worn"), raw.get("quality")
         status = self.monitor.update(s.t, EmergencyInputs(
-            closure_ms=s.face.closure_ms if present and s.face else None,
+            closure_ms=closure_ms,
+            eyes_lost=closure_ms is None and s.camera_ok and not parked,
             ack=ack_age is not None and ack_age <= 2.0,
             worn=worn if isinstance(worn, bool) else None,
             wrist_still_s=number(raw.get("wrist_still_s")),

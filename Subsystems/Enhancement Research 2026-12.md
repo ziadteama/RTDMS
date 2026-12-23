@@ -405,7 +405,7 @@ do it.
 **What to do**
 
 1. `warning` gives one calm message on the phone, with no buzzer, at most every few minutes.
-2. Eyes closed long enough to be `drowsy` (1.5 s), then face lost: keep counting for a limited time and raise the alarm. A face lost
+2. **Built 22 Dec (D58), not run on the Pi.** Eyes closed long enough to be `drowsy` (1.5 s), then face lost: keep counting for a limited time and raise the alarm. A face lost
    with the eyes open stays "not visible".
 3. Add the 10 s in 30 s rule in **shadow mode only** at first. With 26 % false "away" frames, a driver
    looking ahead would build up about 7.8 s in every 30 s, almost the limit. Measure that share again first; M3 may be
@@ -478,6 +478,12 @@ and a test for lost GPS while moving.
 
 ### X4 Tell the driver when monitoring is not working
 
+> [!success] Built 22 Dec, not yet run on the Pi or a phone
+> The unit now tells the phone apart: no pictures, lens covered, no face, eyes cannot be judged
+> ([[Project Log 2026-11]] D60). The app shows one calm notice after about 8 to 10 s and says it once
+> while moving (`app/src/pi/notice.ts` in the redesign branch, uncommitted). Dark glasses are not
+> detected.
+
 **Problem.** The app shows "Face not visible", but there is no separate notice for a covered camera, an
 unusable image or a lost calibration, and the contract has no field for them (**measured**). Silence looks
 like safety.
@@ -501,7 +507,7 @@ the camera gives a notice within 10 s, and an ordinary drive gives none.
   before any use outside the lab.
 - **Stored settings.** `sensitivity`, `eye_closure_s` and `offroad_gaze_s` are saved on the Pi but not
   applied. Remove them from Diagnostics. Euro NCAP does not allow manual sensitivity, so applying them is
-  the worse choice.
+  the worse choice. 22 Dec: the user chose to remove `sensitivity` (D59); the sliders in seconds are undecided.
 - **Buzzer.** It has never sounded on the Pi. It is a short check once the Pi is available.
 
 ## Suggested order

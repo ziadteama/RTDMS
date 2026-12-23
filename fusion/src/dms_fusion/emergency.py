@@ -7,7 +7,9 @@ quality; a missing or normal heart rate never blocks or delays the emergency.
 
 Clearing WAITING / EMERGENCY requires a real response: watch ACK, or eyes open long enough to
 rule out blinks. Wrist motion is ignored (holding the phone must not cancel auto-SOS). Losing
-the face is not a response: a slumped driver often drops out of the camera view.
+the face is not a response: a slumped driver often drops out of the camera view. For the same
+reason a closure that was already under way keeps counting while the eyes cannot be seen (face out
+of view, or head tipped too far to judge them), so a slump before the trigger still escalates.
 """
 
 from __future__ import annotations
@@ -29,13 +31,16 @@ class EmergencyConfig:
     no_watch_window_s: float = 20.0  # longer wait on the camera alone
     abnormal_hr_window_s: float = 5.0  # shorter wait when heart rate is clearly abnormal
     eyes_open_clear_s: float = 1.5  # eyes must stay open this long to cancel waiting (not a blink)
+    carry_after_s: float = 1.5  # a closure this long (a microsleep) keeps counting once unseen
+    carry_open_s: float = 0.3  # eyes back and open this long end that count (not one noisy frame)
     hr_low_bpm: float = 40.0
     hr_high_bpm: float = 150.0
 
 
 @dataclass(frozen=True, slots=True)
 class EmergencyInputs:
-    closure_ms: float | None  # current continuous eye closure; None = no face / camera lost
+    closure_ms: float | None  # current continuous eye closure; None = eyes not seen / camera lost
+    eyes_lost: bool = False  # closure is None although the camera works and the car is not parked
     ack: bool = False  # "I'm OK" from the watch
     worn: bool | None = None  # watch worn and connected; None = unknown / no watch
     wrist_still_s: float | None = None  # seconds since the wrist last moved (not a cancel signal)
@@ -68,11 +73,14 @@ class EmergencyMonitor:
         self._since = 0.0  # time the current stage began
         self._responded_at: float | None = None  # last ACK while eyes still shut
         self._eyes_open_since: float | None = None
+        self._closed_since: float | None = None  # start of the long closure in view, if any
+        self._carried_since: float | None = None  # start of a closure that went out of sight
 
     def reset(self) -> None:
         """Forget any closure in progress (e.g. while the driver calibrates with eyes shut)."""
         self._stage, self._since, self._responded_at = EmergencyStage.NORMAL, 0.0, None
         self._eyes_open_since = None
+        self._closed_since = self._carried_since = None
 
     @property
     def stage(self) -> EmergencyStage:
@@ -86,7 +94,7 @@ class EmergencyMonitor:
         else:
             self._eyes_open_since = None
 
-        closed_s = (x.closure_ms or 0.0) / 1000.0
+        closed_s = self._closed_s(x, now)
         if self._stage is EmergencyStage.NORMAL:
             if self._responded_at is not None:
                 # A response restarts the count: re-escalate only after a fresh full closure, so an
@@ -102,6 +110,23 @@ class EmergencyMonitor:
         elif self._stage is EmergencyStage.WAITING and now - self._since >= _window_s(cfg, x):
             self._enter(EmergencyStage.EMERGENCY, now)
         return EmergencyStatus(self._stage, _REASONS[self._stage])
+
+    def _closed_s(self, x: EmergencyInputs, now: float) -> float:
+        """Length of the closure, carried on while the eyes cannot be seen."""
+        if x.closure_ms is not None:
+            seen_s = x.closure_ms / 1000.0
+            self._closed_since = now - seen_s if seen_s >= self.config.carry_after_s else None
+            opened = self._eyes_open_since
+            if opened is not None and now - opened >= self.config.carry_open_s:
+                self._carried_since = None
+        elif self._carried_since is None:
+            self._carried_since = self._closed_since
+        # A failed camera knows nothing, and a response ends the count.
+        if x.ack or (x.closure_ms is None and not x.eyes_lost):
+            self._closed_since = self._carried_since = None
+        if self._carried_since is not None:
+            return now - self._carried_since
+        return (x.closure_ms or 0.0) / 1000.0
 
     def _is_clear(self, x: EmergencyInputs, now: float) -> bool:
         """Real cancel only: watch ACK, or eyes open longer than a blink. Not wrist motion."""

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import jsonschema
@@ -15,6 +16,7 @@ from rtdms_pi.payloads import (
     status_payload,
     to_json_bytes,
 )
+from rtdms_pi.sources import map_status
 from rtdms_pi.state import FaceReport, PhoneReport, PhysioReport, Snapshot
 
 CLOCK = PhoneClock(wall=lambda: 100.0)
@@ -183,3 +185,23 @@ def test_status_carries_calibration_step_within_budget() -> None:
     d = status_payload(snap)
     assert d["calibration_step"] == "closed" and d["calibration_left_s"] == 2.3
     assert len(to_json_bytes(d)) <= 240
+
+
+def test_status_tells_a_covered_lens_from_a_dead_camera() -> None:
+    covered = map_status({"fps": 18, "face": False, "camera_covered": True,
+                          "drowsiness": {"state": "unavailable", "face": False}}, 100)
+    snap = Snapshot(face=covered.face, fps=covered.fps, camera_ok=True, t=100)
+    payload = status_payload(snap)
+    validate("status", payload)
+    assert payload["camera_covered"] is True and payload["fps"] == 18
+    dead = status_payload(replace(snap, camera_ok=False))
+    validate("status", dead)
+    assert dead["fps"] == 0.0 and "camera_covered" not in dead  # no pictures: nothing is known
+
+
+def test_status_leaves_out_a_clear_lens() -> None:
+    seen = map_status({"fps": 18, "face": True, "camera_covered": False,
+                       "drowsiness": {"state": "alert", "face": True, "closure_ms": None}}, 100)
+    payload = status_payload(Snapshot(face=seen.face, fps=18, camera_ok=True, t=100))
+    assert "camera_covered" not in payload
+    assert payload["face"] is True and "closure_ms" not in payload  # eyes cannot be judged

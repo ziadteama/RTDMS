@@ -105,6 +105,7 @@ def map_status(status: dict[str, Any], t: float) -> FrameResult:
             blink_rate=number(d.get("blink_rate")),
             closure_ms=number(d.get("closure_ms")),
             face=visible,
+            camera_covered=not visible and status.get("camera_covered") is True,
             calibrated=calibrated,
             calibration=calibration,
             calibration_step=d.get("calibration_step")
