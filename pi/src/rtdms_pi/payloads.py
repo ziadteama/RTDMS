@@ -152,11 +152,14 @@ def finish_health(d: dict[str, Any], ble_open: bool = False) -> None:
     """FR-UNT-6. Keep capabilities and the required fields in a 512-byte long read."""
     d.update(
         software_version=SOFTWARE_VERSION,
-        capabilities=["pairing_v2", "range_clips", "category_sensitivity"],
+        capabilities=["pairing_v2", "range_clips", "category_sensitivity", "paused"],
     )
     if ble_open:
         d["ble_open"] = True
-    # System statistics go first; the app's diagnostics screen shows the physiology counters.
+    if len(to_json_bytes(d)) > 512 and "physio_diag" in d:
+        d["physio_diag"] = {key: value for key, value in d["physio_diag"].items()
+                            if value is not None}
+    # Keep the available physiology counters ahead of optional system statistics.
     for key in ("mem_total_mb", "mem_used_mb", "disk_free_mb", "volts_5v"):
         if len(to_json_bytes(d)) <= 512:
             return

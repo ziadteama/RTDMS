@@ -125,6 +125,7 @@ def map_status(status: dict[str, Any], t: float) -> FrameResult:
             else None,
             phone_score=number(hybrid.get("phone_score")),
             sustained_phone_ms=number(hybrid.get("sustained_phone_ms")),
+            ear_phone_score=number(hybrid.get("ear")),
         )
     return FrameResult(
         face, phone, number(status.get("fps")) or 0.0, number(status.get("temp_c")), True, t

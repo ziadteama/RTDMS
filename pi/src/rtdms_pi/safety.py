@@ -61,9 +61,9 @@ class Safety:
         ))
         return {"emergency": status, "break_due": self.reminder.due(s.t, present)}
 
-    def finish(self, raw: FusionDecision, s: Snapshot) -> PolicyOutput:
+    def finish(self, raw: FusionDecision, s: Snapshot, *, paused: bool = False) -> PolicyOutput:
         """Per-frame decision -> stable alert episode (the only thing outputs may act on)."""
-        out = self.policy.update(s.t, raw, calibrating=calibrating(s))
+        out = self.policy.update(s.t, raw, calibrating=calibrating(s), paused=paused)
         self.observe(out.decision, s)
         return out
 

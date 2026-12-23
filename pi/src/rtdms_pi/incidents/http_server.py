@@ -42,9 +42,9 @@ def make_incident_handler(
                     self.wfile.write(chunk)
 
         def do_GET(self) -> None:
-            headers = {k: v for k, v in self.headers.items()}
+            headers = {k.lower(): v for k, v in self.headers.items()}
             if len(self.headers.get_all("Range", [])) > 1:
-                headers["Range"] = "invalid"
+                headers["range"] = ""
             code, hdrs, body = handle("GET", self.path, headers, b"", store, reporter, owner)
             self._send(code, hdrs, body)
 

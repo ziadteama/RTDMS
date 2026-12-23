@@ -48,7 +48,8 @@ async def run_ble(
     settings: SettingsStore | None = None,
     owner: Ownership | None = None,
 ) -> None:
-    port = port if port is not None else FakeGatt() if fake else BlessGatt()
+    if port is None:
+        port = FakeGatt() if fake else BlessGatt(open_mode=config.ble_open)
     stop = stop if stop is not None else asyncio.Event()
     garmin = runtime.physio_source
     incident_sink = incidents if incidents is not None else MemoryIncidentSink()
@@ -75,6 +76,7 @@ async def run_ble(
         apply_phone_calibration=runtime.frame_source.apply_phone_calibration,
         validate_outgoing=config.debug_validate,
         watch_alert=runtime.watch_alert,
+        on_pause_change=runtime.tick,
     )
     try:
         await port.start(config.ble_name)

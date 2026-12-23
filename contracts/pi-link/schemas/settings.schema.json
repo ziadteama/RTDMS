@@ -4,6 +4,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "paused": { "type": "boolean" },
     "profile": {
       "type": "string"
     },
