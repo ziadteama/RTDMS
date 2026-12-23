@@ -29,6 +29,23 @@ def test_interval_rejector_rejects_large_local_jump() -> None:
     assert [item.valid for item in intervals] == [True, True, True, True, False]
 
 
+def _peaks(durations_ms: list[int]) -> tuple[int, ...]:
+    return tuple(int(v) for v in np.cumsum([0, *durations_ms]))
+
+
+def test_interval_rejector_leaves_a_wrong_rhythm() -> None:
+    # BIDMC record 39: beats missed at the start set the reference near 1450 ms, and every
+    # correct 810 ms interval after that was rejected for the rest of the recording.
+    intervals = IntervalRejector(1000).process(_peaks([1072, 1472, 1256, 1448, *[810] * 20]))
+    assert [i.valid for i in intervals[4:]] == [False] * 4 + [True] * 16
+
+
+def test_scattered_artifacts_do_not_move_the_reference() -> None:
+    noise = [500, 1300, 420, 1700, 600, 1250, 450]  # rejected, but no rhythm of their own
+    intervals = IntervalRejector(1000).process(_peaks([*[800] * 11, *noise, 800]))
+    assert [i.valid for i in intervals[11:]] == [False] * 7 + [True]
+
+
 def test_features_use_only_valid_intervals() -> None:
     snapshot = extract_features(
         (

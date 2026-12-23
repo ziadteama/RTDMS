@@ -35,6 +35,20 @@ Campaign notes and reasoning: `Subsystems/HIL Test Campaign.md` in the vault.
 
 ## Accuracy
 
+### Interval filter restart (2026-12-23, laptop replay)
+
+All 53 BIDMC records through `PhysiologyService`, every reported rate after the first 60 s against the
+ECG monitor at that second (Windows, Python 3.11; not re-run on the Pi):
+
+| | before | after |
+|---|---|---|
+| HR MAE, all outputs | 1.75 bpm | 1.49 bpm |
+| Within 3 bpm | 87.2 % | 88.1 % |
+| Record 39 (filter locked on a wrong rhythm) | 34.1 bpm | 1.7 bpm |
+
+Record 41 rises by 5.7 bpm: in its first two minutes the finger pulse was 50 to 55 per minute while
+the ECG counted 64 to 80. Against the finger pulse (60 s mean) it improves by 1.0 bpm.
+
 ### Clinical reference (BIDMC record 01)
 
 | Metric | Value |

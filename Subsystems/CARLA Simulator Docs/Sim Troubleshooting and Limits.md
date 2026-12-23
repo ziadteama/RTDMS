@@ -56,7 +56,7 @@ and their fixes: [[CARLA Simulator Build Record]] §8, §16.
 | Fusion's vehicle thresholds are stubs from the scripted driver; calibrate them on volunteer sessions. | `sim/README.md:206-207`, `fusion/src/dms_fusion/__init__.py:107-115` |
 | Keep right and the pull-over take the rightmost *driving* lane, which can be an exit lane; the car then follows the exit. | `sim/README.md:209-210` |
 | The 60-car `unresponsive_traffic` scenario crashes in CARLA's `world.tick()` (stack overflow) on 16 Dec, with the committed code too. | `sim/README.md:211-212` |
-| Eyes shut, then the face lost before the 8 s trigger → no alarm at all (fusion gap). | `fake_pi.py:60-61`, [[Open Items and Next Steps]] |
+| Eyes shut, then the face lost before the 8 s trigger → no alarm at all (fusion gap, fixed 23 Dec). | [[Open Items and Next Steps]] |
 | The sim does not treat `emergency: "crash"` as an emergency; a crash alert reaches it as `max` → pull-over. | `bridge.py:54` |
 | Reverse is ignored during any alert; the HUD still shows `gear R`. | `app.py:456`, `hud.py:70` |
 | "Doors unlocked" is shown and spoken in STOPPED, but no code unlocks a door. | `explain.py:132` |

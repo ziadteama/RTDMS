@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import pytest
 from conftest import Clock
 from dms_fusion import AlertPattern
 
-from rtdms_pi.buzzer import PatternPlayer, RecordingBuzzer
+from rtdms_pi.buzzer import GpioBuzzer, PatternPlayer, RecordingBuzzer
 
 
 def test_pattern_sequences(clock: Clock) -> None:
@@ -131,3 +132,24 @@ def test_close_race_backend_off() -> None:
     assert backend.is_closed
     assert not player._thread.is_alive()
 
+
+def test_gpio_buzzer_accepts_every_pattern_tone(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """gpiozero refuses tones outside the buzzer's octaves: 1200 and 1800 Hz raised ValueError."""
+    from gpiozero import Device
+    from gpiozero.pins.mock import MockFactory, MockPWMPin
+
+    monkeypatch.setattr(Device, "pin_factory", MockFactory(pin_class=MockPWMPin))
+    buzzer = GpioBuzzer()
+    player = PatternPlayer(buzzer, clock=clock, autostart=False)
+    heard = set()
+    for pattern in AlertPattern:
+        player.set_pattern(pattern)
+        for _ in range(4):
+            player.step()
+            if buzzer._buzzer.is_active:
+                heard.add(round(buzzer._buzzer.tone.frequency))
+            clock.advance(0.151)
+    player.close()
+    assert heard == {800, 1200, 1800}

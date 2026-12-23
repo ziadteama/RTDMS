@@ -209,13 +209,19 @@ class Drowsiness:
                 self.calib, self.banner = None, []
                 self.report, self.reopen_deadline = None, t + self.REOPEN_GRACE_S
         r = self.report
+        # Read live, not from the report (up to 1 s old), and null when the head is turned or
+        # tipped too far to judge the eyes: fusion reads 0 as "eyes open", which would cancel the
+        # unresponsive-driver count of a nodding driver.
+        closure_ms: int | None = round(self.pipe.blink.ongoing_closure_ms(t)) if r else 0
+        if res.face_present and not res.eye_channel_valid:
+            closure_ms = None
         return {
             "state": r.state.value if r else "starting",
             "reasons": list(r.reasons) if r else [],
             "perclos": round(r.perclos, 3) if r else None,
             "perclos_valid": bool(r.perclos_valid) if r else False,
             "blink_rate": round(r.blink_rate, 1) if r and r.blink_rate is not None else None,
-            "closure_ms": round(r.closure_ms) if r else 0,
+            "closure_ms": closure_ms,
             "openness": None if res.openness_smooth is None else round(res.openness_smooth, 2),
             # raw eye ratio and the (adapted) eyes-open / closed references openness is scaled by
             "ear": None if res.ear_filtered is None else round(res.ear_filtered, 3),

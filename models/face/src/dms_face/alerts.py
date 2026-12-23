@@ -57,7 +57,7 @@ class GpioBuzzerBackend(AlertBackend):
         from gpiozero.tones import Tone
 
         self._Tone = Tone
-        self._buzzer = TonalBuzzer(pin)
+        self._buzzer = TonalBuzzer(pin, octaves=3)  # the default stops at 880 Hz
 
     def emit(self, severity):
         import time
