@@ -3,20 +3,24 @@
   Starts the whole sim: the CARLA server, the webcam Pi (or the fake Pi) and the driving window.
 
 .EXAMPLE
-  .\sim\start.ps1                          # Epic quality, full screen, clear noon, 40 cars, webcam
+  .\sim\start.ps1                          # Epic quality, full screen, clear afternoon, 40 cars, webcam
   .\sim\start.ps1 -Weather ClearSunset     # also: HardRainNight, WetCloudyNoon, ClearNight ...
   .\sim\start.ps1 -Quality Low -Windowed   # lighter, for a hot laptop
   .\sim\start.ps1 -FakePi                  # no webcam: F-keys play the driver
   .\sim\start.ps1 -Pi 100.113.107.122      # the real Pi: its camera watches you, crashes reach the phone
+  .\sim\start.ps1 -Pi 100.113.107.122 -Phone   # also show the phone (Sahi app) in the window, over USB
+  .\sim\start.ps1 -FakePi -PhoneDemo           # the Sahi app with no phone; it never sends an SOS
   .\sim\start.ps1 -Stop                    # close everything
 #>
 param(
     [ValidateSet('Low', 'Epic')][string]$Quality = 'Epic',
     [int]$Traffic = 40,
-    [string]$Weather = 'ClearNoon',
+    [string]$Weather = 'ClearAfternoon',
     [switch]$Windowed,
     [switch]$FakePi,
     [string]$Pi,
+    [switch]$Phone,
+    [switch]$PhoneDemo,
     [switch]$Stop
 )
 
@@ -63,6 +67,15 @@ if ($Pi) {
     $simArgs += '--pi', '127.0.0.1', '--driver-keys'
     "webcam Pi starting (log $log)"
 }
+if ($PhoneDemo) {
+    # Current app code each time (about 2 s, longer the first time); a failed build keeps the last one.
+    # The Headlights redesign lives in its own worktree until pull request 103 is merged into app/.
+    $app = "$(Split-Path $repo -Parent)\RTDMS-headlights\app"
+    if (-not (Test-Path $app)) { $app = "$repo\app" }
+    node "$repo\sim\src\rtdms_sim\phone_demo.mjs" --build $app | Out-Null
+    if ($LASTEXITCODE) { Write-Warning 'the Sahi web build failed: showing the last one, if there is one' }
+    $simArgs += '--phone', 'demo'
+} elseif ($Phone) { $simArgs += '--phone' }
 if ($Weather) { $simArgs += '--weather', $Weather }
 if ($Windowed) { $simArgs += '--res', '1600x900' } else { $simArgs += '--fullscreen' }
 

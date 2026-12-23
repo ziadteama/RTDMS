@@ -7,9 +7,12 @@ Run the CARLA server first (CarlaUE4.exe), then:
   python -m rtdms_sim.app                       # just drive, no DMS
 
 Pad (SDL game-controller layout, so DualShock 4 and DualSense read the same):
-  left stick = steer, R2 = throttle, L2 = brake, Cross = reverse, Triangle = camera,
-  Options = reset car, Square = calibrate.  Keyboard: W/S/A/D, Q = reverse, C = camera,
-  R = reset, K = calibrate, V = save the dash cam's last 15 s, Esc = quit.
+  left stick = steer, R2 = throttle, L2 = brake, Triangle = camera, Options = reset car,
+  Square = calibrate.  Keyboard: W/S/A/D, C = camera, R = reset, K = calibrate,
+  H = engineering details, P = phone panel (with --phone), V = save the dash cam's last 15 s,
+  Esc = quit.
+Reverse: stop, let go of the brake, press it again (R2 / W goes back to D). Or Cross / Q at a
+  stop, then use the throttle. The cockpit view turns into a rear camera meanwhile.
 Dash cam: a hard crash saves 15 s before + 5 s after to D:\\RTDMS-dashcam (--dashcam DIR).
 Fake-Pi driver keys: F1 eyes shut, F2 phone call, F3 texting, F4 drowsy, F5 looking away,
   F6 face out of view, F7 watch "I'm OK", F8 watch worn, F9 eating / drinking.
@@ -20,22 +23,25 @@ from __future__ import annotations
 import argparse
 import json
 import threading
+import time
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
 
+import numpy as np
 import pygame
 from pygame._sdl2 import controller as sdl_controller
 
 from .bridge import PiBridge, pi_urls, vehicle_url_for
 from .camera_view import DriverCam
-from .controller import RawInput
+from .controller import Gearbox, RawInput
 from .dashcam import DashCam
-from .drive import Drive, Sim, StepOut
+from .drive import Drive, Sim, StepOut, ground_px
 from .explain import Announcer, Situation, actions, describe, known_phrases
-from .hud import Banner, Hud
+from .hud import AMBER, GREEN, RED, Banner, Hud
+from .phone import DemoPhone, PhoneScreen
 from .reactions import Mode
 from .replay_clips import Moment, render_clips
 from .sound import Sound
@@ -52,6 +58,7 @@ DRIVER_KEYS = {  # key → driver field toggled on the fake Pi ("ack" is a momen
     pygame.K_F8: "worn",
     pygame.K_F9: "eating",
 }
+MOUSE = (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP)
 CRASH_IMPULSE = 2000.0  # N·s; lighter scrapes do not raise the crash banner
 DEFAULT_LOG_DIR = Path(__file__).resolve().parents[2] / "sessions"
 DEFAULT_DASHCAM_DIR = Path("D:/RTDMS-dashcam")
@@ -85,6 +92,7 @@ class Args:
     no_cam: bool
     dashcam: str | None
     no_sound: bool = False
+    phone: str | None = None
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -168,10 +176,20 @@ def parse_args(argv: list[str] | None = None) -> Args:
     p.add_argument(
         "--no-sound", action="store_true", help="no buzzer or voice on the laptop speakers"
     )
+    p.add_argument(
+        "--phone",
+        nargs="?",
+        const="usb",
+        choices=("usb", "demo"),
+        help="show the Sahi app in the window (P hides it): your phone over USB, or `demo` = the "
+        "app's web build, no phone needed; it follows the alerts and never sends an SOS",
+    )
     a = p.parse_args(argv)
     w, h = (int(v) for v in a.res.lower().split("x"))
     if a.scripted_driver and a.fake_pi is None:
         p.error("--scripted-driver needs --fake-pi")
+    if a.phone == "demo" and a.fake_pi is None and not (a.pi or a.alert_url):
+        p.error("--phone demo needs --pi, --alert-url or --fake-pi")
     return Args(
         a.host,
         a.port,
@@ -199,6 +217,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
         a.no_cam,
         None if a.no_dashcam else a.dashcam,
         a.no_sound,
+        a.phone,
     )
 
 
@@ -238,6 +257,7 @@ def keyboard_input() -> RawInput:
         steer=float(k[pygame.K_d] or k[pygame.K_RIGHT]) - float(k[pygame.K_a] or k[pygame.K_LEFT]),
         throttle=float(k[pygame.K_w] or k[pygame.K_UP]),
         brake=float(k[pygame.K_s] or k[pygame.K_DOWN]),
+        keys=True,
     )
 
 
@@ -316,6 +336,27 @@ def situation_now(
     )
 
 
+def rear_guides(
+    size: tuple[int, int],
+) -> list[tuple[list[tuple[float, float]], tuple[int, int, int]]]:
+    """Parking lines for the rear camera: 0.5-1, 1-2 and 2-4 m behind, just wider than the car."""
+    out = []
+    for near, far, color in ((2.0, 4.0, GREEN), (1.0, 2.0, AMBER), (0.5, 1.0, RED)):
+        corners = ((near, -1.05), (far, -1.05), (far, 1.05), (near, 1.05))
+        pts = [p for p in (ground_px(b, r, size) for b, r in corners) if p is not None]
+        if len(pts) > 1:
+            out.append((pts, color))
+    return out
+
+
+def draw_camera(screen: pygame.Surface, bgra: np.ndarray, mirror: bool) -> None:
+    """The road picture; the rear camera is mirrored, so left stays left."""
+    h, w = bgra.shape[:2]
+    img = pygame.image.frombuffer(memoryview(bgra).cast("B"), (w, h), "BGRA")
+    img.set_alpha(None)  # opaque: copied, not blended
+    screen.blit(pygame.transform.flip(img, True, False) if mirror else img, (0, 0))
+
+
 def main(argv: list[str] | None = None) -> None:
     a = parse_args(argv)
     fake = None
@@ -352,13 +393,15 @@ def main(argv: list[str] | None = None) -> None:
     # Full screen can come out at another size than asked (display scaling): the camera must match.
     a = replace(a, width=screen.get_width(), height=screen.get_height())
     pygame.display.set_caption("RTDMS driving sim")
-    pad, hud, clock = Pad(), Hud(), pygame.time.Clock()
+    pad, hud, clock = Pad(), Hud(a.height), pygame.time.Clock()
     sound, announcer = Sound(not a.no_sound), Announcer()
     sound.prepare(known_phrases())
     pygame.mouse.set_visible(True)  # the driver-cam buttons are clickable
     sim = Sim(a.host, a.port, a.map, a.hz, a.spawn, a.vehicle, (a.width, a.height))
     try:  # any setup failure must still hand the server back unfrozen and empty
         night = set_weather(sim.world, a.weather) if a.weather else False
+        if night:
+            sim.attach_camera()  # again: the exposure depends on the light
         drive = Drive(sim, bridge, headlights=night)
         if a.traffic:
             sim.extra_actors += spawn_traffic(sim.client, sim.world, sim.spawn.location, a.traffic)
@@ -387,17 +430,32 @@ def main(argv: list[str] | None = None) -> None:
 
         robot = ScriptedDriver(drive, cruise_kmh=100.0)
     map_name = sim.map.name.split("/")[-1]
-    reverse, n, took_over_until, fps_sum = False, 0, 0.0, 0.0
+    gear, guides = Gearbox(), rear_guides((a.width, a.height))
+    n, took_over_until, fps_sum = 0, 0.0, 0.0
+    note, note_until = "", 0.0
 
     def reset_all() -> None:
-        nonlocal reverse, crash_until, took_over_until
+        nonlocal gear, crash_until, took_over_until
         drive.reset()
-        reverse, crash_until, took_over_until = False, 0.0, 0.0
+        gear, crash_until, took_over_until = Gearbox(), 0.0, 0.0
+
+    def toggle_lane() -> None:
+        nonlocal note, note_until
+        drive.lane_keep = not drive.lane_keep
+        on = "Lane assist on: the car stays in its lane until you steer"
+        note, note_until = on if drive.lane_keep else "Lane assist off: you steer", now() + 2.5
 
     cam = None
     if not a.no_cam and bridge is not None and bridge.camera_url:
         base = bridge.camera_url.rsplit("/", 1)[0]
-        cam = DriverCam(f"{base}/stream.mjpg", f"{base}/calibrate", reset_all)
+        cam = DriverCam(f"{base}/stream.mjpg", f"{base}/calibrate", reset_all, toggle_lane)
+    phone, show_phone, gps_at = None, True, 0.0
+    if a.phone == "demo" and bridge is not None:
+        phone = DemoPhone(hud.phone_box().size, bridge.alert_url, bridge.camera_url or "")
+    elif a.phone:
+        phone = PhoneScreen(hud.phone_box().size)
+    if phone is not None:
+        phone.start()
     dashcam = DashCam(Path(a.dashcam)) if a.dashcam else None
     moments: list[Moment] = []  # road clips to render from the recorder log when the drive ends
 
@@ -419,18 +477,27 @@ def main(argv: list[str] | None = None) -> None:
 
     if a.log:
         toggle_log()
+    now = time.monotonic
     try:
         running = True
         while running:
             for e in pygame.event.get():
                 pad_btn = e.button if e.type == pygame.CONTROLLERBUTTONDOWN else None
                 key = e.key if e.type == pygame.KEYDOWN else None
+                if phone is not None and show_phone and e.type in MOUSE and e.button == 1:
+                    box = hud.phone_box()
+                    if box.collidepoint(e.pos):
+                        x, y = (e.pos[0] - box.x) / box.w, (e.pos[1] - box.y) / box.h
+                        phone.click(x, y, e.type == pygame.MOUSEBUTTONDOWN)
                 if e.type == pygame.QUIT or key == pygame.K_ESCAPE:
                     running = False
                 elif e.type == pygame.CONTROLLERDEVICEADDED and pad.dev is None:
                     pad.open_first()
                 elif pad_btn == pygame.CONTROLLER_BUTTON_A or key == pygame.K_q:
-                    reverse = not reverse
+                    if robot is None and not gear.toggle(sim.speed_mps() * 3.6):
+                        note, note_until = "Stop the car first, then shift to reverse", now() + 2.5
+                elif pad_btn == pygame.CONTROLLER_BUTTON_RIGHTSHOULDER or key == pygame.K_e:
+                    toggle_lane()
                 elif pad_btn == pygame.CONTROLLER_BUTTON_Y or key == pygame.K_c:
                     sim.toggle_view()
                 elif pad_btn == pygame.CONTROLLER_BUTTON_START or key == pygame.K_r:
@@ -442,6 +509,10 @@ def main(argv: list[str] | None = None) -> None:
                     cam.start_calibration()
                 elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and cam is not None:
                     cam.click(e.pos)
+                elif key == pygame.K_h:
+                    hud.details = not hud.details
+                elif key == pygame.K_p:
+                    show_phone = not show_phone
                 elif key == pygame.K_v and dashcam is not None:
                     mark("manual")
                 elif pad_btn == pygame.CONTROLLER_BUTTON_BACK or key == pygame.K_l:
@@ -453,7 +524,11 @@ def main(argv: list[str] | None = None) -> None:
             if robot is not None and fake is not None:
                 d = fake.snapshot()[2]
                 raw = robot.input(bool(d["face"] and not d["eyes_closed"]))
-            out = drive.step(raw, reverse and drive.machine.mode is Mode.NORMAL)
+            else:  # the driver has the pedals unless the car took over
+                driving = drive.machine.mode in (Mode.NORMAL, Mode.CAPPED)
+                raw = gear.update(raw, sim.speed_mps() * 3.6, driving)
+            sim.set_reversing(gear.reverse)
+            out = drive.step(raw, gear.reverse)
             if out.reaction.took_over:
                 took_over_until = out.t + 3.0
             if len(collisions.events) > seen_crashes:
@@ -464,8 +539,11 @@ def main(argv: list[str] | None = None) -> None:
                     if bridge is not None:
                         bridge.report_crash()  # Pi: crash emergency -> the phone's crash SOS
             if out.frame is not None:
-                pygame.surfarray.blit_array(screen, out.frame.swapaxes(0, 1))
+                draw_camera(screen, out.frame, mirror=sim.rear_view)
             crash = collisions.events[-1][1] if out.t < crash_until else None
+            if phone is not None and out.t >= gps_at:
+                gps_at = out.t + 0.1  # the app's speed then counts up like the car's own
+                phone.gps(*geolocation(sim.map, sim.car.get_location()), out.speed_kmh)
             sit = situation_now(out, took_over_until, crash, sim)
             said = announcer.update(out.t, sit)
             if said is not None:
@@ -474,17 +552,23 @@ def main(argv: list[str] | None = None) -> None:
             sound.set_buzzer(pi.pattern if pi is not None and pi.online else "none")
             sound.poll()
             hud.right_panel_w = DriverCam.panel_width(screen.get_width()) if cam else 0
-            if sit is not None and sit.gaze:
+            gaze = sit is not None and sit.gaze
+            if gaze:
                 hud.draw_gaze(screen, out.t)
-            source = "scripted driver" if robot is not None else pad.name
+            if sim.rear_view:
+                how = "throttle to go back" if not gear.by_pedal else "brake pedal to go back"
+                hud.draw_reversing(screen, guides, f"Reverse: {how}")
+            elif now() < note_until:
+                hud.note(screen, note)
             hud.draw_driving(
                 screen,
                 out.speed_kmh,
                 out.applied,
-                reverse,
-                source,
-                out.reaction.speed_cap_kmh,
-                out.reaction.mode.value + (" (assist)" if out.assisting else ""),
+                "P" if out.reaction.hand_brake else "R" if gear.reverse else "D",
+                out.reaction,
+                bool((out.move or out.pullover) and (out.move or out.pullover).right_blinker),
+                out.assisting,
+                out.t,
             )
             hud.draw_actions(
                 screen,
@@ -496,18 +580,26 @@ def main(argv: list[str] | None = None) -> None:
                     out.pullover.phase.value if out.pullover else "",
                     out.assisting,
                 ),
+                right=phone is not None and show_phone,
             )
-            extra = [f"fake driver: {', '.join(driver.active()) or 'normal'}"] if fake else []
-            extra.append(vehicle_line(out))
+            if phone is not None and show_phone:
+                hud.draw_phone(screen, phone.latest(), phone.status)
+            source = "scripted driver" if robot is not None else pad.name
+            extra = [f"{clock.get_fps():.0f} fps, {map_name}, {source}", vehicle_line(out)]
+            if fake:
+                extra.append(f"fake driver: {', '.join(driver.active()) or 'normal'}")
             if drive.log is not None:
-                extra.append(f"REC {drive.log.path.name}")
-            hud.draw_status(screen, out.pi, clock.get_fps(), map_name, extra)
-            hud.draw_banner(screen, Banner(sit.title, sit.detail, sit.color) if sit else None)
+                extra.append(f"logging to {drive.log.path.name}")
+            hud.draw_status(screen, out.pi, dashcam.status() if dashcam else None, extra)
+            if sit is not None and not gaze:  # the gaze sign is its own banner
+                hud.draw_banner(screen, Banner(sit.title, sit.detail, sit.color))
             if cam is not None:
+                cam.lane_on = drive.lane_keep
                 cam.draw(screen, out.pi, bridge.camera_info if bridge is not None else {})
             if dashcam is not None:
                 dashcam.poll()
-                dashcam.draw(screen)
+                if (saved := dashcam.toast()) is not None:
+                    hud.note(screen, saved)
             if (
                 sound.caption is not None
                 and out.t - sound.caption[0] < 4 + len(sound.caption[1]) / 14
@@ -529,6 +621,8 @@ def main(argv: list[str] | None = None) -> None:
             dashcam.close()
         if cam is not None:
             cam.close()
+        if phone is not None:
+            phone.close()
         drive.stop_log()
         if bridge is not None:
             bridge.stop()

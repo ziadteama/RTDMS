@@ -47,22 +47,22 @@ speed and GPS (`sim/src/rtdms_sim/replay_clips.py:1-7`).
 ## How it works
 
 - **When it runs:** after the drive, once the live actors are gone (`render_clips` docstring;
-  `app.py:540-543`).
+  `app.py:634-637`).
 - **The window:** it shows "Saving dash cam clips from the recording (i of n)..."
-  (`app.py:557-562`).
+  (`app.py:651-656`).
 - **Speed:** a replayed car is moved, not driven, so it reports no velocity. Speed comes from the
   distance moved per frame, smoothed 0.7 / 0.3 (`replay_clips.py:108-113`).
-- **Camera mounts** (`drive.py:41-52`):
+- **Camera mounts** (`drive.py:53-64`):
   - front: x 0.55, z 1.42, pitch 2, 1280×720, FOV 120;
   - rear: x −1.9, z 1.3, yaw 180, pitch −2, 960×540, FOV 120.
 - **The recorder file:** by default it is `<dashcam folder>/drive_<time>.log`, deleted after the
-  clips are made. With `--record FILE` it is kept (`app.py:370-376`, `:544-545`).
+  clips are made. With `--record FILE` it is kept (`app.py:413-419`, `:638-639`).
 - **If CARLA is gone:** `save_road_clips` prints the error and the driver clip is still there
-  (`app.py:567-571`).
+  (`app.py:661-665`).
 
 > [!note] Why `start.ps1` closes the window instead of killing it
 > The clips need CARLA still running after the drive. `Stop-Sim` closes the driving window like Esc
-> and waits up to 180 s before it kills CARLA (`sim/start.ps1:29-37`).
+> and waits up to 180 s before it kills CARLA (`sim/start.ps1:33-41`).
 
 ## Tests
 

@@ -37,7 +37,7 @@ CARLA and pygame stay at the edges.
 | Pure logic | [[Module - controller]], [[Module - reactions]], [[Module - pullover]], [[Module - driving_metrics]], [[Module - explain]] | no | no |
 | Pi link | [[Module - bridge]], [[Module - fake_pi]], [[Module - webcam_pi]], [[Module - latency]] | no | no |
 | CARLA side | [[Module - drive]], [[Module - autodrive]], [[Module - world_extras]], [[Module - replay_clips]] | yes | replay only |
-| Window | [[Module - app]], [[Module - hud]], [[Module - camera_view]], [[Module - dashcam]], [[Module - sound]] | app only | yes |
+| Window | [[Module - app]], [[Module - hud]], [[Module - camera_view]], [[Module - phone]], [[Module - dashcam]], [[Module - sound]] | app only | yes |
 | Evidence | [[Module - runner]], [[Module - report]], [[Module - log]] | runner only | no |
 
 ## Components
@@ -82,8 +82,8 @@ The alert and camera URLs come from `pi_urls()` (`sim/src/rtdms_sim/bridge.py:19
 
 ## Per-tick data flow
 
-One tick of `Drive.step()` (`sim/src/rtdms_sim/drive.py:259-360`). The app calls it once a frame at
-`--hz` (default 30, `app.py:102`). The runner calls the same function on simulation time.
+One tick of `Drive.step()` (`sim/src/rtdms_sim/drive.py:304-412`). The app calls it once a frame at
+`--hz` (default 30, `app.py:110`). The runner calls the same function on simulation time.
 
 ```mermaid
 flowchart TD
@@ -103,7 +103,7 @@ flowchart TD
   K --> N["StepOut → log_row() → SessionLog"]
 ```
 
-After `step()` returns, the app (`app.py:456-517`):
+After `step()` returns, the app (`app.py:527-609`):
 1. checks collisions and marks a crash;
 2. blits the frame;
 3. asks `situation_now()` → `describe()` what to say;
@@ -175,12 +175,12 @@ sequenceDiagram
 ```
 
 Sources:
-- crash threshold and marking: `app.py:55`, `app.py:459-465`
+- crash threshold and marking: `app.py:62`, `app.py:534-540`
 - crash flag on reports: `bridge.py:115-130`
 - Pi validation of the flag: `pi/src/rtdms_pi/http_debug.py:48-53`
 - fusion: `fusion/src/dms_fusion/__init__.py:96-102`
 - contract 1.6: `contracts/pi-link/CONTRACT.md:157`
-- road clips after the drive: `app.py:540-545`, `sim/src/rtdms_sim/replay_clips.py:34-66`
+- road clips after the drive: `app.py:634-639`, `sim/src/rtdms_sim/replay_clips.py:34-66`
 
 > [!note] The sim does not treat `emergency: "crash"` as its own emergency
 > `parse_alert()` sets `emergency` only for `"unresponsive"` (`bridge.py:54`). A crash alert reaches
@@ -192,9 +192,9 @@ Sources:
 | Thread | Where | Why |
 |---|---|---|
 | `pi-bridge` poll loop | `bridge.py:179-194` | HTTP never blocks the drive loop; `state()` is a cheap locked read |
-| MJPEG reader | `camera_view.py:60-105` | keeps only the newest JPEG, reconnects forever |
-| Calibrate POST | `camera_view.py:155-166` | the button never blocks |
-| Dash cam saver | `dashcam.py:162-180` | writes the AVI off the main thread |
+| MJPEG reader | `camera_view.py:58-102` | keeps only the newest JPEG, reconnects forever |
+| Calibrate POST | `camera_view.py:151-162` | the button never blocks |
+| Dash cam saver | `dashcam.py:160-178` | writes the AVI off the main thread |
 | Voice synthesis | `sound.py:132-134`, `sound.py:173-192` | PowerShell speech runs in the background |
-| F-key toggle | `app.py:250-251` | HTTP to a separate fake Pi never blocks |
-| Fake Pi HTTP servers + step loop | `fake_pi.py:171-272` | serve `/alert`, `/status`, `/driver`, `/vehicle` |
+| F-key toggle | `app.py:270-271` | HTTP to a separate fake Pi never blocks |
+| Fake Pi HTTP servers + step loop | `fake_pi.py:175-276` | serve `/alert`, `/status`, `/driver`, `/vehicle` |

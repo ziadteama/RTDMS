@@ -24,12 +24,14 @@ D:\CARLA\venv\Scripts\python.exe -m pip install -e fusion -e "sim[dev]"
 ## Run
 
 One command starts everything (CARLA off screen at Epic quality, the webcam Pi, the driving
-window full screen, clear noon, 40 cars); about 29 fps at 1920×1080 on the RTX 4060 laptop:
+window full screen, clear afternoon, 40 cars); about 29 fps at 1920×1080 on the RTX 4060 laptop:
 
 ```powershell
 .\sim\start.ps1                            # -Weather HardRainNight, -Traffic 80, -FakePi
 .\sim\start.ps1 -Quality Low -Windowed     # lighter, for a hot laptop
 .\sim\start.ps1 -Pi 100.113.107.122        # the real Pi (Tailscale; 172.20.10.2 on its hotspot)
+.\sim\start.ps1 -Pi 100.113.107.122 -Phone # also show the driver's phone in the window
+.\sim\start.ps1 -FakePi -PhoneDemo          # the Sahi app in the window, no phone needed
 .\sim\start.ps1 -Stop                      # close everything
 ```
 
@@ -37,6 +39,18 @@ window full screen, clear noon, 40 cars); about 29 fps at 1920×1080 on the RTX 
 face / eyes / alert chips and an eyes-shut meter up to the 8 s pull-over, and has **Calibrate**
 (K, pad Square) and **Reset** (R, pad Options) buttons. It works with the real Pi, the webcam and
 the fake Pi; `--no-cam` hides it.
+
+**Phone panel** (`-Phone`, or `--phone`): the driver's phone, live on the left of the window, so the
+Sahi app is seen reacting next to the car. Plug the phone in over USB with USB debugging on; it needs
+`adb`, `scrcpy` and `ffmpeg` on PATH. View only: touch the real phone. **P** hides it. It shows the
+whole phone screen, notifications included. A hard crash in the sim starts the app's real crash SOS
+when the phone is paired with the real Pi, so use your own number as the contact while testing.
+
+**Without a phone** (`-PhoneDemo`, or `--phone demo`): the app's web build runs in a hidden Chrome and
+follows the same alerts and speed as the car; click it with the mouse ("I'm OK"). It never sends an SOS:
+it ends with "DEMO: nothing was sent", its contacts are made up and its browser cannot reach the
+internet. `start.ps1` builds it from `..\RTDMS-headlights\app` (the redesign) if that folder exists,
+else from `app/`; it needs `node`, Chrome or Edge, and `npm ci` done once in the app folder.
 
 **Dash cam:** like a dual dash cam, the car carries a front camera (windscreen, 1280x720) and a
 rear camera (rear window, 960x540), 15 fps each, stamped with the camera name, date and time,
@@ -73,13 +87,31 @@ spectates; you drive in the `RTDMS driving sim` window.
 | Left stick | A / D | steer |
 | R2 | W | throttle |
 | L2 | S | brake |
-| Cross | Q | toggle reverse |
-| Triangle | C | cockpit / chase camera |
+| L2 again, after a stop | S again, after a stop | reverse (see below) |
+| Cross | Q | reverse / drive, only at a stop |
+| R1 | E | lane assist on / off (also a button under the driver camera) |
+| Triangle | C | next view: bonnet, chase, cockpit |
 | Options | R | reset the car |
 | Square | K | calibrate the driver camera |
 | — | V | dash cam: save the last 15 s now |
 | Share / Create | L | start / stop the session log |
+| — | H | show / hide engineering details (fps, map, driving metrics) |
+| — | P | show / hide the phone panel (with `--phone`) |
 | — | Esc | quit |
+
+**Lane assist** (off at the start): hands off the steering, the car holds its lane and slows for sharp
+bends; you keep the gas and brake. Steering always wins, so to change lanes hold the key until you are in
+the next one, then let go. While it steers, your driving is not measured, so leave it off to show weaving.
+Eyes, phone and gaze alerts work as usual.
+
+**Keyboard steering** builds up while you hold the key and gets gentler with speed: tap to correct, hold
+to turn. The gamepad is unchanged.
+
+**Reverse:** stop, let go of the brake, then press it again: the brake pedal now drives backwards
+and the throttle pedal brakes, then puts the car back in D. Or press Cross / Q at a stop and use the
+throttle. Holding the brake at a stop never reverses. The cockpit view becomes a mirrored rear
+camera with distance lines (red 0.5-1 m, amber 1-2 m, green 2-4 m). Reverse also works while an
+alert limits the speed; when the car takes over it goes back to D.
 
 Fake-Pi driver keys (with `--fake-pi`): F1 eyes shut, F2 phone call, F3 texting, F4 drowsy,
 F5 looking away, F6 face out of view, F7 watch "I'm OK", F8 watch worn, F9 eating / drinking.

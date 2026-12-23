@@ -704,15 +704,14 @@ Not fully. These were fixed:
 
 ## 12. Findings for the team
 
-1. **Fusion gap (existing fusion behaviour, not changed):**
-   - The closure count needs a visible face. Eyes shut, then the face lost **before** the 8 s
-     trigger, gives **no alarm at all**.
+1. **Fusion gap (fixed 22 Dec, [[Project Log 2026-11]] D58):**
+   - The closure count needed a visible face. Eyes shut, then the face lost **before** the 8 s
+     trigger, gave **no alarm at all**. A closure of 1.5 s or more now keeps counting.
    - Once `max` has fired, a lost face is handled.
-   - Test: `sim/tests/test_fake_pi.py::test_known_gap_face_lost_before_the_closure_trigger_never_escalates`.
-   - **Needs a fusion decision.**
+   - Test: `sim/tests/test_fake_pi.py::test_slumping_out_of_view_before_the_trigger_escalates_on_time`.
 2. **A nod reset the closure count** in the face model's blink detector (§8.3). It is fixed in
-   the webcam bridge with `ClosureHold`. **The Pi pipeline has the same detector**, so check
-   whether a real nod resets the count there too.
+   the webcam bridge with `ClosureHold`. The Pi had the same reset; fixed
+   22 Dec in fusion and `drowsiness.py` (D58), not yet run on the Pi.
 3. **Looking down reads as eyes closed:**
    - Seen with the webcam: a glance at the keyboard lowers the lids enough.
    - The 25° pitch gate doesn't catch a glance that barely moves the head.
@@ -809,7 +808,7 @@ on the laptop.
 | A crashed vision thread on the Pi should end the process so systemd restarts it (§16.5) | a Pi runtime change |
 | Measure eyes shut → buzzer → car reaction on video (60 fps phone, 5× per driver) | the hardware |
 | Volunteer sessions (10–20 drivers, protocol in `sim/README.md`), then calibrate the vehicle thresholds | people |
-| Fusion gap: face lost before the 8 s trigger → no alarm | a fusion decision |
+| Fusion gap: face lost before the 8 s trigger → no alarm | **fixed 22 Dec** (D58) |
 | Check the nod reset and the looking-down issue on the Pi camera | the Pi camera |
 | Break reminder → rest area | optional; banner only today |
 | Realism: less dashboard in the cockpit view, sound, another map | optional |

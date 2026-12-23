@@ -8,7 +8,7 @@ status: current
 committed: false
 module: sim/src/rtdms_sim/hud.py
 tests: []
-updated: 2026-12-20
+updated: 2026-12-22
 up: "[[CARLA Simulator Docs]]"
 source_files:
   - sim/src/rtdms_sim/hud.py
@@ -18,44 +18,53 @@ source_files:
 
 Back to [[CARLA Simulator Docs]] · what it says: [[Module - explain]]
 
-> [!warning] Uncommitted
-> The working tree removed `PATTERN_COLOR`, `PATTERN_TEXT` and `alert_banner`. It added
-> `draw_actions`, `free_span`, `draw_caption`, `draw_gaze` and `right_panel_w` (16 Dec).
+> [!warning] Uncommitted (22 Dec)
+> Redrawn from scratch: one gauge instead of text panels, one typeface, the limit as a road sign.
 
 ## Job
 
-The heads-up display:
-- speed and inputs;
-- DMS link status;
-- the banner;
-- the CAR ACTIONS list;
-- the voice subtitle;
-- the eyes-on-the-road warning (`sim/src/rtdms_sim/hud.py:1-2`).
+Everything drawn over the road, laid out like a car (`sim/src/rtdms_sim/hud.py:1-6`):
+
+| Where | What |
+|---|---|
+| Bottom middle | speedometer with the cap marked on it, P / R / D, pedals, the speed-limit sign (or the steering wheel when there is no limit), warning lights: lane assist, right indicator, hazards, park brake |
+| Bottom left | "What the car is doing": one line per system acting now; hidden while you just drive |
+| Top left | driver monitor link, dash cam; H adds fps, map and driving metrics |
+| Top middle | the warning sign, with the voice subtitle under it |
+| Top right | the driver camera ([[Module - camera_view]]) |
+| Left | the phone, with `--phone` ([[Module - phone]]) |
+
+All sizes scale with the window height (0.68-1.6 times the 1080p size). Text is Bahnschrift, the
+road-sign face that ships with Windows, regular weight only: pygame fakes bold by smearing, and picks
+the Light file for "segoeui".
 
 ## Key classes and functions
 
 | Name | Line | What |
 |---|---|---|
-| `Banner` | `hud.py:17-20` | `title`, `detail`, `color` |
-| `Hud.__init__` | `hud.py:24-32` | fonts (Consolas, Segoe UI); `right_panel_w` set by the app each frame |
-| `Hud.panel(...)` | `hud.py:44-53` | translucent rounded box |
-| `Hud.draw_driving(...)` | `hud.py:55-78` | speed, cap, steer / throttle / brake bars, `gear R/D`, input source, mode (+ "(assist)") |
-| `Hud.draw_status(...)` | `hud.py:80-99` | DMS online / offline, pattern, reasons, fps, map, extra lines |
-| `Hud.draw_banner(...)` | `hud.py:101-111` | the top banner |
-| `Hud.draw_actions(...)` | `hud.py:126-142` | CAR ACTIONS above the driving panel |
-| `Hud.free_span(surf)` | `hud.py:144-147` | road view between the left panels (x 392) and the driver-cam panel |
-| `Hud.draw_caption(...)` | `hud.py:149-174` | subtitle with a speaker icon, wrapped inside the free span |
-| `Hud.draw_gaze(surf, now)` | `hud.py:176-195` | flashing amber 24 px frame (3 Hz) and LOOK AT THE ROAD, shrunk to fit the free span |
+| `smooth(size, paint)` | `hud.py:38-42` | draws at 3 times the size and scales down, for clean edges |
+| `card(...)`, `dot(...)` | `hud.py:46-77` | cached rounded panel and status dot |
+| `telltale(name, ...)` | `hud.py:95-121` | dashboard warning lights |
+| `limit_sign(limit, size)` | `hud.py:125-136` | the round speed-limit road sign |
+| `wheel(size)` | `hud.py:140-154` | steering wheel, turned with the driver's steering |
+| `Banner` | `hud.py:173-176` | `title`, `detail`, `color` |
+| `Hud.draw_driving(...)` | `hud.py:194-250` | the instrument cluster |
+| `Hud._gauge_face(...)` | `hud.py:252-286` | speedometer; redrawn only when the number or the cap changes; red above the cap |
+| `Hud.draw_actions(...)` | `hud.py:289-311` | what the car is doing: bottom left, or bottom right while the phone panel is shown |
+| `Hud.draw_status(...)` | `hud.py:314-338` | link and dash cam lines, details |
+| `Hud.phone_box()`, `draw_phone(...)` | `hud.py:341-358` | the phone panel: its place, the picture or what to do |
+| `Hud.draw_banner(...)` | `hud.py:367-385` | warning sign: dark letters on amber, white on red |
+| `Hud.draw_caption(...)` | `hud.py:387-418` | voice subtitle |
+| `Hud.draw_gaze(...)` | `hud.py:420-433` | "Look at the road" sign and amber light from the edges, 1.5 flashes a second |
+| `Hud.draw_reversing(...)` | `hud.py:454-461` | distance lines and which pedal goes back |
+
+Drawing all of it takes 2-4 ms a frame at 1920x1080 (measured 22 Dec without CARLA).
 
 ## Inputs and outputs
 
 - **In:** `StepOut` values, `PiState`, a `Banner`, `actions()` rows and the caption text, all from
   [[Module - app]].
 - **Out:** drawing on the pygame screen.
-
-> [!note] `gear R` is the toggle, not the car
-> `draw_driving` prints the reverse toggle (`hud.py:70`). The car only reverses in NORMAL mode
-> ([[Sim Controls]]).
 
 ## Tests
 

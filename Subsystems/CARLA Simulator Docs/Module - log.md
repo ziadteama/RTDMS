@@ -38,7 +38,7 @@ the project rule of no persistent biometric storage. Logs go to `sim/sessions/`,
 | `_fmt(v)` | `log.py:68-73` | value formatting |
 | `read_session(path)` | `log.py:76-81` | read back (meta, rows) |
 
-Rows are built by `drive.log_row()` (`drive.py:190-227`).
+Rows are built by `drive.log_row()` (`drive.py:234-271`).
 
 ## Columns
 
@@ -52,13 +52,13 @@ Rows are built by `drive.log_row()` (`drive.py:190-227`).
 | vehicle report | `v_quality`, `v_sdlp_m`, `v_sdlp_ratio`, `v_reversals_per_min`, `v_reversal_ratio`, `v_line_crossings_per_min`, `v_min_tlc_s`, `v_speed_sd_kmh` |
 
 The meta line holds the app's `pad`, `fake_pi` and `pi`, plus `hz`, `map`, `input_shaping` and
-`metrics` (`app.py:411`, `drive.py:361-372`). The runner's meta line holds `scenario`, `runner` and
+`metrics` (`app.py:469`, `drive.py:413-424`). The runner's meta line holds `scenario`, `runner` and
 `weave_from_s` (`runner.py:131-134`).
 
 ## Starting a log
 
-- `--log [DIR]` from the start (`app.py:420-421`).
-- **Share / L** toggles it while driving (`app.py:413-419`).
+- `--log [DIR]` from the start (`app.py:478-479`).
+- **Share / L** toggles it while driving (`app.py:471-477`).
 - The runner's `--log DIR`.
 
 ## Tests

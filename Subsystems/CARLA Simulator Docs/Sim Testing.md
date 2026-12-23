@@ -5,7 +5,7 @@ tags:
   - carla
   - testing
 status: current
-updated: 2026-12-20
+updated: 2026-12-22
 up: "[[CARLA Simulator Docs]]"
 source_files:
   - sim/tests/
@@ -29,23 +29,25 @@ The command is from `sim/README.md`, "Test". The unit tests cover the pure modul
 server; the runner is the CARLA check. pytest settings are `testpaths = ["tests"]`, `addopts = "-q"`
 (`sim/pyproject.toml`).
 
-> [!success] Run on 20 Dec 2026
-> `python -m pytest` in `sim/`: **92 passed in 3.52 s** (working tree, uncommitted files included).
+> [!success] Run on 22 Dec 2026
+> `python -m pytest` in `sim/`: **105 passed** (working tree, uncommitted files included).
 
 | Test file | Tests | Covers | Module note |
 |---|---|---|---|
 | `test_bridge.py` | 11 | alert / camera parsing, staleness, invalid payloads, vehicle outbox, crash flag, URLs | [[Module - bridge]] |
-| `test_camera_view.py` | 3 | multipart reader, newest frame, fake Pi stream and calibrate | [[Module - camera_view]] |
-| `test_controller.py` | 9 | deadzone, expo, speed lock, filter, reset, clamping, inverse shaping | [[Module - controller]] |
+| `test_camera_view.py` | 4 | the Lane assist button, multipart reader, newest frame, fake Pi stream and calibrate | [[Module - camera_view]] |
+| `test_controller.py` | 14 | keyboard steering, deadzone, expo, speed lock, filter, reset, clamping, inverse shaping, reverse gear | [[Module - controller]] |
 | `test_dashcam.py` | 5 | AVI writer, crash clip window, clip on quit, stamp, driver JPEGs | [[Module - dashcam]] |
 | `test_driving_metrics.py` | 10 | reversals, baseline, weaving, lane changes, paused window, report rate, JSON | [[Module - driving_metrics]] |
 | `test_explain.py` | 9 | gaze warning, keep-right text, announcer rules, SOS, actions, phrases, flip suppression | [[Module - explain]] |
-| `test_fake_pi.py` | 8 | real fusion timings (20 s / 10 s), slump, known gap, cancel, phone, ack, camera payload | [[Module - fake_pi]] |
+| `test_fake_pi.py` | 9 | real fusion timings (20 s / 10 s), slump before and after the trigger, open eyes out of view, cancel, phone, ack, camera payload | [[Module - fake_pi]] |
 | `test_lane_mover.py` | 3 | keep right: one lane at a time, waits for a gap, already rightmost | [[Module - pullover]] |
+| `test_phone.py` | 3 | choosing the phone, a live H.264 stream (needs ffmpeg), the demo phone (needs node and Chrome or Edge) | [[Module - phone]] |
 | `test_pullover.py` | 15 | pull-over phases, signal, gaps, settle, edge, 2 m/s² stop, yield, give up, steering laws, speed command | [[Module - pullover]] |
 | `test_reactions.py` | 12 | the ladder, emergency, offline DMS, takeover, latching, first ladder | [[Module - reactions]] |
+| `test_rear_view.py` | 3 | rear camera distance lines, colours and mirroring of the camera picture | [[Module - drive]] |
 | `test_webcam_pi.py` | 7 | face → driver flags, closure hold, nod, phone keys, sleep reaches emergency | [[Module - webcam_pi]] |
-| **Total** | **92** | | |
+| **Total** | **105** | | |
 
 > [!warning] Uncommitted tests
 > `test_explain.py` and `test_lane_mover.py` are new. `test_dashcam.py` and `test_reactions.py` are
@@ -76,11 +78,11 @@ D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.report results\runs > results\scen
 ```
 
 The runner drives a scripted driver through each scenario on simulation time, about 7× faster than
-real time. The fake Pi runs the real fusion code (`sim/README.md:147-149`). The scenario definitions
+real time. The fake Pi runs the real fusion code (`sim/README.md:179-181`). The scenario definitions
 are in [[Module - runner]], and the PASS rules in [[Module - report]].
 
 > [!note] The README says 12 scenarios; the code has 13
-> `sim/README.md:148` counts 12. `RUNNER_SCENARIOS` has 13, because `eating` was added on 16 Dec
+> `sim/README.md:180` counts 12. `RUNNER_SCENARIOS` has 13, because `eating` was added on 16 Dec
 > (`runner.py:50-67`).
 
 ### Committed results: 2 Dec, 12 / 12 pass
@@ -115,7 +117,7 @@ No collisions in any run. History and discussion: [[CARLA Simulator Build Record
 From [[Project Log 2026-11]] (16 Dec entry):
 - **12 / 12 runnable scenarios pass.** Drowsy, eating and phone reach the rightmost lane.
 - **The 60-car `unresponsive_traffic` scenario crashes** inside CARLA's `world.tick()` (stack overflow).
-  The committed code crashes the same way, so it is not caused by keep right (`sim/README.md:211-212`).
+  The committed code crashes the same way, so it is not caused by keep right (`sim/README.md:243-244`).
 
 > [!question] 16 Dec results are not in `results/`
 > `sim/results/` still holds the 2 Dec files. The 16 Dec per-scenario numbers are not saved in the
@@ -127,12 +129,12 @@ From [[Project Log 2026-11]] (16 Dec entry):
 D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.latency --trials 20
 ```
 
-Result: median ~50 ms, p95 ~110 ms at 10 Hz polling (`sim/README.md:154-155`). See [[Module - latency]].
+Result: median ~50 ms, p95 ~110 ms at 10 Hz polling (`sim/README.md:186-187`). See [[Module - latency]].
 
 ## On the real hardware
 
 - **Latency:** film the driver's face and the sim screen in one video (a phone at 60 fps). Count the
   frames between the eyes closing, the buzzer, and the hazard lights or banner. Repeat 5× per driver
-  (`sim/README.md:154-158`).
-- **Volunteer protocol** (10–20 drivers, ~15 min each): `sim/README.md:160-168`.
+  (`sim/README.md:186-190`).
+- **Volunteer protocol** (10–20 drivers, ~15 min each): `sim/README.md:192-200`.
 - **Where the Pi tests stand:** [[CARLA Simulator Build Record]] §16 and [[Project Log 2026-11]].

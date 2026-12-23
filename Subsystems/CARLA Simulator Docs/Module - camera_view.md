@@ -9,7 +9,7 @@ committed: false
 module: sim/src/rtdms_sim/camera_view.py
 tests:
   - sim/tests/test_camera_view.py
-updated: 2026-12-20
+updated: 2026-12-22
 up: "[[CARLA Simulator Docs]]"
 source_files:
   - sim/src/rtdms_sim/camera_view.py
@@ -20,13 +20,13 @@ source_files:
 
 Back to [[CARLA Simulator Docs]] · history: [[CARLA Simulator Build Record]] §16.4
 
-> [!warning] Uncommitted
-> The working tree adds `DriverCam.panel_width()` as a static method, so the HUD can leave room for the
-> panel (`camera_view.py:190-192`). It also adds the reader's `on_frame` hook that feeds the dash cam.
+> [!warning] Uncommitted (22 Dec)
+> The panel was redrawn with the HUD's look: plain words instead of pattern names, a coloured edge only
+> during an alert, no glow or viewfinder brackets.
 
 ## Job
 
-The driver cam: the DMS camera's live stream inside the sim window, with Calibrate and Reset buttons.
+The driver cam: the DMS camera's live stream inside the sim window, with Calibrate, Reset and Lane assist buttons.
 The camera server (the Pi's runtime, or the webcam Pi) serves:
 - `/stream.mjpg`, a multipart JPEG stream;
 - `POST /calibrate`.
@@ -39,16 +39,16 @@ decides anything: the panel shows what the camera and fusion already say
 
 | Name | Line | What |
 |---|---|---|
-| `ALERT_COLOR` | `camera_view.py:25-31` | glow colour per pattern |
-| `CALIBRATION_TEXT` | `camera_view.py:32-38` | the camera server's `calibration_step` → what to do |
-| `CLOSURE_LIMIT_MS` | `camera_view.py:39` | 8000 ms: the eyes-shut meter's end (fusion's emergency trigger) |
-| `read_part(stream)` | `camera_view.py:42-57` | one JPEG from a multipart stream (parts carry `Content-Length`) |
-| `MjpegReader` | `camera_view.py:60-104` | newest frame; reconnects forever; never blocks; `latest()` → (seq, jpeg, age, fps) |
-| `post_calibrate(url)` | `camera_view.py:107-113` | empty `POST /calibrate` |
-| `Button` | `camera_view.py:116-126` | clickable button with a key hint |
-| `DriverCam` | `camera_view.py:129-337` | the right-hand panel |
-| `DriverCam.panel_width(screen_w)` | `camera_view.py:190-192` | `max(300, min(440, screen_w // 4))` |
-| `DriverCam.draw(surf, pi, cam)` | `camera_view.py:194-278` | viewfinder, alert glow, eye-closure meter, calibration coach, buttons |
+| `ALERT` | `camera_view.py:23-29` | fusion pattern → words and colour, for example `continuous` → "Steady tone" |
+| `CALIBRATION_TEXT` | `camera_view.py:30-36` | the camera server's `calibration_step` → what to do |
+| `CLOSURE_LIMIT_MS` | `camera_view.py:37` | 8000 ms: the eyes-shut meter's end (fusion's emergency trigger) |
+| `read_part(stream)` | `camera_view.py:40-55` | one JPEG from a multipart stream (parts carry `Content-Length`) |
+| `MjpegReader` | `camera_view.py:58-102` | newest frame; reconnects forever; never blocks; `latest()` → (seq, jpeg, age, fps) |
+| `post_calibrate(url)` | `camera_view.py:105-111` | empty `POST /calibrate` |
+| `Button` | `camera_view.py:114-124` | clickable button with a key hint |
+| `DriverCam` | `camera_view.py:127-318` | the right-hand panel |
+| `DriverCam.panel_width(screen_w)` | `camera_view.py:190-191` | `max(260, min(480, screen_w // 5))` |
+| `DriverCam.draw(surf, pi, cam)` | `camera_view.py:193-279` | live view; face, eyes and alert; eyes-shut meter; calibration coach; buttons |
 
 ## Inputs and outputs
 
@@ -63,7 +63,7 @@ decides anything: the panel shows what the camera and fusion already say
   - `on_reset()`, which resets the car;
   - JPEGs to [[Module - dashcam]] through `reader.on_frame`.
 
-`--no-cam` hides the panel. It also needs a bridge with a camera URL (`app.py:397-400`).
+`--no-cam` hides the panel. It also needs a bridge with a camera URL (`app.py:448-451`).
 
 ## Tests
 

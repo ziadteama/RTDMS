@@ -129,8 +129,6 @@ class DashCam:
         self.message: tuple[float, str] | None = None  # (when, text) for the on-screen toast
         self.lock = threading.Lock()
         self.saver: threading.Thread | None = None
-        self.font: pygame.font.Font | None = None
-        pygame.font.init()
 
     def keep_jpeg(self, channel: str, jpeg: bytes) -> None:
         """A frame that is already a JPEG (the driver camera's stream): kept as it is, no
@@ -194,31 +192,20 @@ class DashCam:
         print(text)
         self.message = (self.clock(), text)
 
-    def draw(self, screen: pygame.Surface) -> None:
-        """REC badge above the status panel; a toast at the bottom for 6 s after a save."""
-        if self.font is None:
-            self.font = pygame.font.SysFont("segoeui", 15, bold=True)
-        now, w, h = self.clock(), *screen.get_size()
-        with self.lock:
-            cams = " + ".join(self.frames) or "starting"
+    def status(self) -> tuple[str, bool]:
+        """(text for the HUD, saving a clip now)."""
         if self.pending is not None:
-            left = self.pending[0] + self.post_s - now
-            text, color = f"DASH CAM  saving crash clip in {max(left, 0):.0f} s", (255, 90, 80)
-        else:
-            text, color = f"DASH CAM {cams} + road  last {self.pre_s:.0f} s", (235, 235, 235)
-        label = self.font.render(text, True, color)
-        box = pygame.Rect(w - 370, 64, label.get_width() + 34, 28)
-        pygame.draw.rect(screen, (20, 22, 28), box, border_radius=14)
-        on = int(now * 2) % 2 == 0  # the dot blinks once a second
-        pygame.draw.circle(
-            screen, (230, 40, 40) if on else (90, 30, 30), (box.x + 14, box.centery), 6
-        )
-        screen.blit(label, (box.x + 26, box.y + 4))
-        if self.message is not None and now - self.message[0] < 6.0:
-            toast = self.font.render(self.message[1], True, (255, 255, 255))
-            r = toast.get_rect(midbottom=(w // 2, h - 24)).inflate(28, 14)
-            pygame.draw.rect(screen, (30, 110, 60), r, border_radius=10)
-            screen.blit(toast, toast.get_rect(center=r.center))
+            left = self.pending[0] + self.post_s - self.clock()
+            return f"Dash cam saving the crash, {max(left, 0):.0f} s", True
+        with self.lock:
+            cams = " + ".join((*self.frames, "road"))
+        return f"Dash cam keeps the last {self.pre_s:.0f} s ({cams})", False
+
+    def toast(self) -> str | None:
+        """Where the last clip went, for 6 s after a save."""
+        if self.message is not None and self.clock() - self.message[0] < 6.0:
+            return self.message[1]
+        return None
 
     def close(self) -> None:
         """Writes a clip still waiting for its after-crash seconds, then stops."""

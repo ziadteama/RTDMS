@@ -6,9 +6,10 @@ import socket
 import time
 from urllib.request import Request, urlopen
 
+import pygame
 import pytest
 
-from rtdms_sim.camera_view import MjpegReader, post_calibrate, read_part
+from rtdms_sim.camera_view import DriverCam, MjpegReader, post_calibrate, read_part
 from rtdms_sim.fake_pi import FakePi, serve
 from rtdms_sim.webcam_pi import FrameShare
 
@@ -67,3 +68,18 @@ def test_fake_pi_serves_the_stream_and_calibrate() -> None:
     finally:
         for s in servers:
             s.shutdown()
+
+
+def test_lane_assist_button_is_drawn_and_clickable() -> None:
+    pygame.init()
+    clicks: list[str] = []
+    cam = DriverCam(None, None, lambda: clicks.append("reset"), lambda: clicks.append("lane"))
+    surf = pygame.Surface((1920, 1080))
+    cam.draw(surf, None, {})
+    off = surf.copy()
+    cam.lane_on = True
+    cam.draw(surf, None, {})
+    r = cam.lane.rect
+    assert pygame.image.tobytes(surf.subsurface(r), "RGB") != pygame.image.tobytes(
+        off.subsurface(r), "RGB")
+    assert cam.click(r.center) and clicks == ["lane"]

@@ -66,7 +66,7 @@ CSV: eye state, head pose, closure, alert) (`webcam_pi.py:90-98`).
   - the preview window with the face mesh and the current alert;
   - an optional CSV.
 
-`start.ps1` writes it to `sim\sessions\webcam_<time>.csv` (`start.ps1:61-62`).
+`start.ps1` writes it to `sim\sessions\webcam_<time>.csv` (`start.ps1:65-66`).
 
 > [!warning] The webcam CSV is per-frame face data
 > `--log` writes eye state, head pose and closure per frame. That is biometric-derived data kept on

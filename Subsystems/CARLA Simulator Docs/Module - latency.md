@@ -46,12 +46,12 @@ sim ↔ Pi link's share of the latency budget; the camera and fusion on the Pi a
 
 ## Result
 
-`sim/README.md:154-155`: median ~50 ms, p95 ~110 ms at 10 Hz polling.
+`sim/README.md:186-187`: median ~50 ms, p95 ~110 ms at 10 Hz polling.
 
 > [!note] What this does not measure
 > Pi and laptop clocks are not synchronised. For **eyes shut → alert → car reacts** on the real
 > hardware, film the driver's face and the sim screen in one video (a phone at 60 fps) and count
-> frames (`sim/README.md:154-158`).
+> frames (`sim/README.md:186-190`).
 
 ## Tests
 

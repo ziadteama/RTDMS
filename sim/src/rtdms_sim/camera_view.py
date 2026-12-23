@@ -18,16 +18,14 @@ from urllib.request import Request, urlopen
 import pygame
 
 from .bridge import PiState
+from .hud import AMBER, GREEN, MUTED, RAISED, RED, SOFT, TEXT, UNLIT, card, dot, font
 
-WHITE, GREY, DIM = (255, 255, 255), (190, 196, 205), (110, 116, 128)
-GLASS, EDGE = (12, 16, 24), (60, 70, 86)
-GREEN, AMBER, RED, BLUE = (70, 210, 120), (240, 160, 40), (225, 55, 55), (80, 150, 255)
-ALERT_COLOR = {
-    "none": GREEN,
-    "short_beep": (230, 200, 40),
-    "repeated": (240, 140, 30),
-    "continuous": (235, 90, 30),
-    "max": RED,
+ALERT = {  # fusion's pattern -> (words for the driver, colour)
+    "none": ("None", GREEN),
+    "short_beep": ("Short beep", (230, 200, 40)),
+    "repeated": ("Fast beeps", (240, 140, 30)),
+    "continuous": ("Steady tone", (235, 90, 30)),
+    "max": ("Full alarm", RED),
 }
 CALIBRATION_TEXT = {  # the camera server's calibration_step -> what the driver should do
     "waiting_face": ("Look at the camera", "waiting for your face"),
@@ -114,8 +112,8 @@ def post_calibrate(url: str) -> bool:
 
 
 class Button:
-    def __init__(self, label: str, key: str, color: tuple[int, int, int]) -> None:
-        self.label, self.key, self.color = label, key, color
+    def __init__(self, label: str, key: str) -> None:
+        self.label, self.key = label, key
         self.rect = pygame.Rect(0, 0, 0, 0)
         self.flash_until = 0.0
 
@@ -127,24 +125,22 @@ class Button:
 
 
 class DriverCam:
-    """The right-hand panel: viewfinder, alert glow, eye-closure meter, calibration coach,
-    buttons. `on_calibrate` / `on_reset` run when a button is clicked (or K / R pressed)."""
+    """The right-hand panel: live view, what the monitor sees, eye-closure meter, calibration
+    coach, buttons. `on_reset` / `on_lane` run when their button is clicked (keys: app.py)."""
 
     def __init__(
         self,
         stream_url: str | None,
         calibrate_url: str | None,
         on_reset: Callable[[], None],
+        on_lane: Callable[[], None] | None = None,
         reader: MjpegReader | None = None,
     ) -> None:
         self.reader = reader or (MjpegReader(stream_url) if stream_url else None)
         self.calibrate_url, self.on_reset = calibrate_url, on_reset
-        self.title = pygame.font.SysFont("segoeui", 20, bold=True)
-        self.font = pygame.font.SysFont("segoeui", 17)
-        self.small = pygame.font.SysFont("segoeui", 14)
-        self.big = pygame.font.SysFont("segoeui", 30, bold=True)
-        self.calibrate = Button("Calibrate", "K", BLUE)
-        self.reset = Button("Reset", "R", AMBER)
+        self.k = 0.0  # scale of the fonts below (set by the first draw)
+        self.calibrate, self.reset = Button("Calibrate", "K"), Button("Reset car", "R")
+        self.lane, self.on_lane, self.lane_on = Button("Lane assist", "E"), on_lane, False
         self._img: pygame.Surface | None = None
         self._seq = -1
         self._note, self._note_until = "", 0.0
@@ -177,6 +173,9 @@ class DriverCam:
         if self.reset.hit(pos):
             self.do_reset()
             return True
+        if self.on_lane is not None and self.lane.hit(pos):
+            self.on_lane()
+            return True
         return False
 
     def note(self, s: str, seconds: float = 4.0) -> None:
@@ -189,106 +188,95 @@ class DriverCam:
     # drawing ---------------------------------------------------------------------------------
     @staticmethod
     def panel_width(screen_w: int) -> int:
-        return max(300, min(440, screen_w // 4))
+        return max(260, min(480, screen_w // 5))
 
     def draw(self, surf: pygame.Surface, pi: PiState | None, cam: dict[str, Any]) -> None:
         sw, sh = surf.get_size()
-        w = self.panel_width(sw)
-        vh = w * 3 // 4
-        x, y = sw - w - 16, 250
-        h = 40 + vh + 112 + 56
-        if y + h > sh - 10:  # small window: slide up over the status box
-            y = max(10, sh - h - 10)
-        now = time.monotonic()
-        color = ALERT_COLOR.get(pi.pattern if pi and pi.online else "none", GREEN)
-        if pi is None or not pi.online:
-            color = DIM
+        k = max(0.68, min(1.6, sh / 1080))
+        if k != self.k:
+            self.k = k
+            self.big, self.font, self.small = (font(round(n * k)) for n in (28, 20, 16))
 
-        self._glass(surf, pygame.Rect(x, y, w, h), color, now)
-        # header: LIVE dot (pulses), title, stream fps
+        def px(n: float) -> int:
+            return round(n * k)
+
+        w, pad = self.panel_width(sw), px(16)
+        vw = w - 2 * pad
+        vh = vw * 3 // 4
+        x, y, h = sw - w - px(20), px(20), px(48) + vh + px(246 if self.on_lane else 198)
+        now = time.monotonic()
+        online = pi is not None and pi.online
+        said, color = ALERT.get(pi.pattern, ALERT["none"]) if pi and online else ("Offline", MUTED)
+        alarm = online and pi is not None and pi.pattern != "none"
+        surf.blit(card(w, h, px(16), edge=color if alarm else None), (x, y))
+
         seq, jpeg, age, fps = self.reader.latest() if self.reader else (0, None, math.inf, 0.0)
         live = age < 2.0
-        pulse = 0.5 + 0.5 * math.sin(now * 5.0)
-        dot = (int(120 + 135 * pulse), 40, 40) if live else DIM
-        pygame.draw.circle(surf, dot, (x + 20, y + 20), 6)
-        surf.blit(self.title.render("DRIVER CAM", True, WHITE), (x + 34, y + 7))
-        status = f"LIVE  {fps:4.1f} fps" if live else "NO SIGNAL"
-        t = self.small.render(status, True, GREY if live else AMBER)
-        surf.blit(t, (x + w - t.get_width() - 14, y + 12))
+        t = self.font.render("Driver camera", True, TEXT)
+        surf.blit(t, t.get_rect(midleft=(x + pad, y + px(25))))
+        said_live = f"{fps:.0f} fps" if live else "No signal"
+        t = self.small.render(said_live, True, MUTED if live else AMBER)
+        r = t.get_rect(midright=(x + w - pad, y + px(25)))
+        surf.blit(t, r)
+        dot(surf, RED if live else UNLIT, (r.x - px(12), y + px(25)), px(4))
 
-        # video with viewfinder brackets
-        vr = pygame.Rect(x + 12, y + 38, w - 24, vh - 24)
+        vr = pygame.Rect(x + pad, y + px(48), vw, vh)
         self._video(surf, vr, seq, jpeg, live)
-        self._brackets(surf, vr, color)
         self._calibration_overlay(surf, vr, cam)
 
-        # readouts: face / eyes / alert chips, then the eye-closure meter
-        cy = vr.bottom + 10
-        face = pi.face if pi else None
-        eyes = pi.eyes_open if pi else None
-        chips = [
-            ("FACE", {True: "yes", False: "none", None: "?"}[face], GREEN if face else AMBER),
-            ("EYES", {True: "open", False: "shut", None: "?"}[eyes], GREEN if eyes else RED),
-            ("ALERT", (pi.pattern if pi and pi.online else "offline").replace("_", " "), color),
-        ]
-        cx = vr.x
-        cw = (vr.w - 16) // 3
-        for label, value, c in chips:
-            r = pygame.Rect(cx, cy, cw, 44)
-            pygame.draw.rect(surf, (24, 30, 42), r, border_radius=8)
-            pygame.draw.rect(surf, c, (r.x, r.y + 8, 3, r.h - 16), border_radius=2)
-            surf.blit(self.small.render(label, True, DIM), (r.x + 10, r.y + 4))
-            surf.blit(self.font.render(value, True, WHITE), (r.x + 10, r.y + 20))
-            cx += cw + 8
-        my = cy + 54
+        # what the monitor sees
+        face, eyes = (pi.face, pi.eyes_open) if pi else (None, None)
+        facts = (
+            ("Face", {True: "Visible", False: "Not seen", None: "Unknown"}[face],
+             {True: GREEN, False: AMBER, None: UNLIT}[face]),
+            ("Eyes", {True: "Open", False: "Shut", None: "Unknown"}[eyes],
+             {True: GREEN, False: RED, None: UNLIT}[eyes]),
+            ("Alert", said, color),
+        )
+        ry = vr.bottom + px(12)
+        for label, value, c in facts:
+            cy = ry + px(13)
+            t = self.small.render(label, True, MUTED)
+            surf.blit(t, t.get_rect(midleft=(vr.x, cy)))
+            t = self.small.render(value, True, TEXT)
+            r = t.get_rect(midright=(vr.right, cy))
+            surf.blit(t, r)
+            dot(surf, c, (r.x - px(12), cy), px(4))
+            ry += px(26)
+
         closure = pi.closure_ms if pi and pi.closure_ms else 0.0
         frac = min(1.0, closure / CLOSURE_LIMIT_MS)
-        bar = pygame.Rect(vr.x, my + 18, vr.w, 10)
-        pygame.draw.rect(surf, (32, 38, 50), bar, border_radius=5)
+        cy = ry + px(13)
+        t = self.small.render("Eyes shut", True, MUTED)
+        surf.blit(t, t.get_rect(midleft=(vr.x, cy)))
+        shut = f"{closure / 1000:.1f}" + (" of 8 s" if frac < 1 else " s")
+        t = self.small.render(shut, True, TEXT if closure else SOFT)
+        surf.blit(t, t.get_rect(midright=(vr.right, cy)))
+        bar = pygame.Rect(vr.x, ry + px(30), vr.w, px(6))
+        pygame.draw.rect(surf, UNLIT, bar, border_radius=px(3))
         if frac > 0:
-            fill = RED if frac >= 1 else AMBER if frac > 0.4 else GREEN
-            pygame.draw.rect(surf, fill, (bar.x, bar.y, max(6, int(bar.w * frac)), bar.h),
-                             border_radius=5)
-        label = (f"eyes shut {closure / 1000:.1f} s / 8 s" if closure
-                 else "eyes shut 0.0 s / 8 s  (car pulls over at 8 s)")
-        surf.blit(self.small.render(label, True, GREY), (vr.x, my))
+            bar.w = max(px(6), int(bar.w * frac))
+            pygame.draw.rect(surf, RED if frac > 0.5 else AMBER, bar, border_radius=px(3))
 
-        # buttons
-        by = my + 40
-        bw = (vr.w - 10) // 2
-        mouse = pygame.mouse.get_pos()
-        for i, b in enumerate((self.calibrate, self.reset)):
-            b.rect = pygame.Rect(vr.x + i * (bw + 10), by, bw, 40)
-            hover = b.rect.collidepoint(mouse)
-            flash = now < b.flash_until
-            base = b.color if (hover or flash) else (30, 36, 48)
-            pygame.draw.rect(surf, base, b.rect, border_radius=10)
-            pygame.draw.rect(surf, b.color, b.rect, 2, border_radius=10)
-            txt = self.font.render(b.label, True, WHITE)
-            key = self.small.render(b.key, True, (20, 20, 20))
-            kr = pygame.Rect(0, 0, 22, 22)
-            total = txt.get_width() + 8 + kr.w
-            tx = b.rect.centerx - total // 2
-            surf.blit(txt, (tx, b.rect.centery - txt.get_height() // 2))
-            kr.topleft = (tx + txt.get_width() + 8, b.rect.centery - 11)
-            pygame.draw.rect(surf, (225, 228, 235), kr, border_radius=5)
-            surf.blit(key, key.get_rect(center=kr.center))
+        by, bw = ry + px(52), (vr.w - px(8)) // 2
+        self.lane.label = f"Lane assist: {'on' if self.lane_on else 'off'}"
+        self.calibrate.rect = pygame.Rect(vr.x, by, bw, px(40))
+        self.reset.rect = self.calibrate.rect.move(bw + px(8), 0)
+        self.lane.rect = pygame.Rect(vr.x, by + px(48), vr.w, px(40))
+        for b in (self.calibrate, self.reset, *([self.lane] if self.on_lane else [])):
+            lit = b.rect.collidepoint(pygame.mouse.get_pos()) or now < b.flash_until
+            surf.blit(card(b.rect.w, px(40), px(10), (72, 72, 76) if lit else RAISED, 255), b.rect)
+            t, key = self.small.render(b.label, True, TEXT), self.small.render(b.key, True, SOFT)
+            left = b.rect.centerx - (t.get_width() + px(10) + key.get_width()) // 2
+            surf.blit(t, t.get_rect(midleft=(left, b.rect.centery)))
+            if b is self.lane:
+                dot(surf, GREEN if self.lane_on else UNLIT, (left - px(12), b.rect.centery), px(4))
+            surf.blit(key, key.get_rect(midleft=(left + t.get_width() + px(10), b.rect.centery)))
         if now < self._note_until:
-            n = self.small.render(self._note, True, GREY)
-            surf.blit(n, (vr.x, by + 46))
-
-    def _glass(self, surf: pygame.Surface, r: pygame.Rect, color: tuple[int, int, int],
-               now: float) -> None:
-        glow = pygame.Surface((r.w + 24, r.h + 24), pygame.SRCALPHA)
-        strength = 70 if color in (GREEN, DIM) else int(90 + 70 * (0.5 + 0.5 * math.sin(now * 6)))
-        for i, a in enumerate((strength // 4, strength // 2, strength)):
-            pygame.draw.rect(glow, (*color, a), glow.get_rect().inflate(-8 * i, -8 * i),
-                             width=3, border_radius=18)
-        surf.blit(glow, (r.x - 12, r.y - 12))
-        panel = pygame.Surface(r.size, pygame.SRCALPHA)
-        pygame.draw.rect(panel, (*GLASS, 215), panel.get_rect(), border_radius=14)
-        surf.blit(panel, r.topleft)
-        pygame.draw.rect(surf, EDGE, r, 1, border_radius=14)
+            t = self.small.render(self._note, True, TEXT)
+            tag = card(t.get_width() + px(24), px(32), px(8))
+            surf.blit(tag, (vr.x + px(8), vr.bottom - px(40)))
+            surf.blit(t, t.get_rect(midleft=(vr.x + px(20), vr.bottom - px(24))))
 
     def _video(self, surf: pygame.Surface, r: pygame.Rect, seq: int, jpeg: bytes | None,
                live: bool) -> None:
@@ -301,22 +289,15 @@ class DriverCam:
                 self._seq = seq
             except (pygame.error, ValueError):
                 pass
-        pygame.draw.rect(surf, (6, 8, 12), r, border_radius=8)
+        pygame.draw.rect(surf, (8, 8, 9), r, border_radius=6)
         if self._img is not None:
             surf.blit(self._img, self._img.get_rect(center=r.center))
         if not live:
             veil = pygame.Surface(r.size, pygame.SRCALPHA)
             veil.fill((0, 0, 0, 150))
             surf.blit(veil, r.topleft)
-            msg = self.font.render("waiting for the camera stream...", True, GREY)
+            msg = self.small.render("Waiting for the camera", True, SOFT)
             surf.blit(msg, msg.get_rect(center=r.center))
-
-    def _brackets(self, surf: pygame.Surface, r: pygame.Rect, color: tuple[int, int, int]) -> None:
-        n, t = 22, 3
-        for cx, cy, dx, dy in ((r.left, r.top, 1, 1), (r.right - 1, r.top, -1, 1),
-                               (r.left, r.bottom - 1, 1, -1), (r.right - 1, r.bottom - 1, -1, -1)):
-            pygame.draw.line(surf, color, (cx, cy), (cx + dx * n, cy), t)
-            pygame.draw.line(surf, color, (cx, cy), (cx, cy + dy * n), t)
 
     def _calibration_overlay(self, surf: pygame.Surface, r: pygame.Rect,
                              cam: dict[str, Any]) -> None:
@@ -327,11 +308,11 @@ class DriverCam:
         left = d.get("calibration_left_s")
         head, sub = CALIBRATION_TEXT[step]
         veil = pygame.Surface(r.size, pygame.SRCALPHA)
-        veil.fill((10, 30, 70, 150))
+        veil.fill((0, 0, 0, 150))
         surf.blit(veil, r.topleft)
-        a = self.big.render(head, True, WHITE)
+        a = self.big.render(head, True, TEXT)
         surf.blit(a, a.get_rect(center=(r.centerx, r.centery - 22)))
         if isinstance(left, (int, float)):
             sub = f"{sub} {left:.0f} s"
-        b = self.font.render(sub, True, (210, 225, 255))
+        b = self.font.render(sub, True, TEXT)
         surf.blit(b, b.get_rect(center=(r.centerx, r.centery + 16)))

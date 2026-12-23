@@ -214,12 +214,15 @@ class AutoDriver:
             if ahead
             else 0.0
         )
+        # In a fast bend the nose points into it, which Stanley takes for "turning enough", and the
+        # car runs wide. Measured on Town04 with the Model 3; nothing below about 78 km/h.
+        slip = kappa * max(0.0, 0.0073 * v * v - 3.45)
         steer = stanley_steer(
             heading,
             cross,
             v,
             self.max_steer_rad,
-            feedforward_rad=math.atan(self.wheelbase_m * kappa),
+            feedforward_rad=math.atan(self.wheelbase_m * kappa) + slip,
         )
         return max(-1.0, min(1.0, steer / self.steer_multiplier(v)))
 

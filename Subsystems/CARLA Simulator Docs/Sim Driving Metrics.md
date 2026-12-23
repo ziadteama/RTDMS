@@ -41,7 +41,7 @@ fusion input: [[CARLA Driving Simulation Plan]] (option C, Phase 3 and 4) and
 
 The reversal counter follows Markkula & Engström 2006: local extrema of the steering signal
 (`driving_metrics.py:7-8`). It counts the steering the driver asked for (`driver.steer`), not what
-lane assist applied (`drive.py:334`).
+lane assist applied (`drive.py:386`).
 
 ## Configuration (`MetricsConfig`)
 
@@ -63,7 +63,7 @@ lane assist applied (`drive.py:334`).
 
 Only "driver" samples: the driver is steering (not lane assist, not the car), at ≥ 40 km/h, not in
 reverse (`driving_metrics.py:137-139`). `Drive` sets `driver_steering` to true only in NORMAL or
-CAPPED with assist off (`drive.py:336`).
+CAPPED with assist off (`drive.py:388`).
 
 > [!info] The window pauses while the car steers
 > The window is the last 60 s of *your own* driving, not of clock time. While lane assist, holding
@@ -84,7 +84,7 @@ The first 180 s of valid driving build a per-driver baseline (`driving_metrics.p
 - baseline reversals = `max(1.0, reversals per minute)`.
 
 Until then, quality is `calibrating` and the HUD shows "driving: learning your baseline"
-(`app.py:289-290`). A pad steers differently from a wheel, and people differ, so fusion uses ratios
+(`app.py:309-310`). A pad steers differently from a wheel, and people differ, so fusion uses ratios
 to this baseline as well as absolute values (`driving_metrics.py:17-18`).
 
 ## How the numbers reach fusion
@@ -108,7 +108,7 @@ sequenceDiagram
 ```
 
 Sources:
-- sending: `drive.py:340-341`, `bridge.py:115-122`, `bridge.py:133-140`
+- sending: `drive.py:392-393`, `bridge.py:115-122`, `bridge.py:133-140`
 - Pi validation: `pi/src/rtdms_pi/http_debug.py:35-53`, `:123-135`
 - freshness: `pi/src/rtdms_pi/state.py:94`, `:167`
 - fusion: `fusion/src/dms_fusion/__init__.py:125-142`
@@ -136,8 +136,8 @@ What fusion does with them (`fusion/src/dms_fusion/__init__.py:68-79`):
 | departures | distracted | `repeated` | `lane departures` |
 
 > [!warning] Not calibrated
-> The thresholds must be calibrated on the volunteer sessions (`sim/README.md:206-207`,
-> [[Open Items and Next Steps]]). The volunteer protocol is in `sim/README.md:160-168`.
+> The thresholds must be calibrated on the volunteer sessions (`sim/README.md:238-239`,
+> [[Open Items and Next Steps]]). The volunteer protocol is in `sim/README.md:192-200`.
 
 ## Measured in the runner
 

@@ -126,9 +126,31 @@ def release_traffic(client: carla.Client, tm_port: int = 8000) -> None:
     client.get_trafficmanager(tm_port).set_synchronous_mode(False)
 
 
+# Our own light, next to CARLA's presets: a lower sun than ClearNoon, so trees, rock and cars have
+# shape and shadow, with broken cloud and a little haze for distance.
+OUR_WEATHER = {
+    "ClearAfternoon": {
+        "sun_altitude_angle": 28.0,
+        "sun_azimuth_angle": 60.0,
+        "cloudiness": 15.0,
+        "wind_intensity": 15.0,
+        "fog_density": 2.0,
+        "fog_distance": 60.0,
+        "fog_falloff": 0.6,
+        "wetness": 0.0,
+        "scattering_intensity": 1.0,
+        "mie_scattering_scale": 0.03,
+        "rayleigh_scattering_scale": 0.0331,
+    },
+}
+
+
 def set_weather(world: carla.World, name: str) -> bool:
-    """Apply a CARLA weather preset by name (e.g. ClearNoon, ClearNight, HardRainNight).
-    Returns True when it is a night preset (headlights on)."""
+    """Apply our light (OUR_WEATHER) or a CARLA weather preset by name (e.g. ClearNoon,
+    ClearNight, HardRainNight). Returns True when it is a night preset (headlights on)."""
+    if name in OUR_WEATHER:
+        world.set_weather(carla.WeatherParameters(**OUR_WEATHER[name]))
+        return False
     preset = getattr(carla.WeatherParameters, name, None)
     if not isinstance(preset, carla.WeatherParameters):
         names = sorted(
@@ -136,6 +158,7 @@ def set_weather(world: carla.World, name: str) -> bool:
             for n in dir(carla.WeatherParameters)
             if isinstance(getattr(carla.WeatherParameters, n), carla.WeatherParameters)
         )
+        names = [*OUR_WEATHER, *names]
         raise ValueError(f"unknown weather {name!r}; one of: {', '.join(names)}")
     world.set_weather(preset)
     return "Night" in name or "Sunset" in name

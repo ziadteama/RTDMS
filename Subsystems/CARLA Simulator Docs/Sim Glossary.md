@@ -43,10 +43,10 @@ Ranks: `bridge.py:18`. Buzzer: `sound.py:27-32`. Causes: `fusion/src/dms_fusion/
 | **CAPPED** | Mode "speed limited": the cap, lane assist when hands are off, keep right. | `reactions.py:45`, `:140-147` |
 | **WAITING** | Mode "holding lane" at 50 km/h with hazards. Only with `pull_over_on_max=False` (the first ladder). | `reactions.py:46`, `:59-60` |
 | **PULLOVER** | Mode "pulling over": the minimal-risk manoeuvre to a stop in the rightmost lane. | `reactions.py:47`, `pullover.py:1-5` |
-| **STOPPED** | Mode "stopped": brake, hand brake, hazards. | `reactions.py:48`, `drive.py:304` |
+| **STOPPED** | Mode "stopped": brake, hand brake, hazards. | `reactions.py:48`, `drive.py:351` |
 | **Keep right** | In CAPPED, hands off: signal, move one lane at a time to the rightmost lane, hold it. | `pullover.py:166-217` |
-| **Lane assist** | In CAPPED, with `abs(stick) < 0.15`, the car steers to hold the lane. | `drive.py:54`, `:318-320` |
-| **Hands off** | `abs(stick) < 0.15` after the 0.08 deadzone. | `drive.py:54` |
+| **Lane assist** | In CAPPED, with `abs(stick) < 0.15`, the car steers to hold the lane. | `drive.py:66`, `:365-367` |
+| **Hands off** | `abs(stick) < 0.15` after the 0.08 deadzone. | `drive.py:66` |
 | **Minimal-risk manoeuvre** | The pull-over: signal, change lanes right, move to the lane edge, brake at 2 m/s². | `pullover.py:1-5` |
 | **SDLP** | Standard deviation of lateral position: how much the car wobbles in its lane, in metres, over the last 60 s of your own driving. | `driving_metrics.py:6` |
 | **SDLP ratio** | SDLP ÷ your baseline SDLP. | `driving_metrics.py:231` |
@@ -58,12 +58,12 @@ Ranks: `bridge.py:18`. Buzzer: `sound.py:27-32`. Causes: `fusion/src/dms_fusion/
 | **Quality** | `calibrating`, `insufficient` or `good`; fusion uses `good` only. | `driving_metrics.py:203-210`, `fusion/src/dms_fusion/__init__.py:128` |
 | **Weaving** | Fusion's vehicle signal: SDLP ≥ 0.35 m and ratio ≥ 2.5, or reversals ≥ 20 /min and ratio ≥ 3.0. | `fusion/src/dms_fusion/__init__.py:107-142` |
 | **PERCLOS** | Percentage of eye closure over time; a face-model drowsiness measure, computed on the Pi or webcam side, not in the sim. The Pi's camera page shows it. | [[Face Subsystem]] |
-| **Closure (`closure_ms`)** | How long the eyes have been shut now; 0 = open. The sim's driver cam shows it up to 8000 ms. | `bridge.py:59-70`, `camera_view.py:39` |
+| **Closure (`closure_ms`)** | How long the eyes have been shut now; 0 = open. The sim's driver cam shows it up to 8000 ms. | `bridge.py:59-70`, `camera_view.py:37` |
 | **Stale** | A Pi reading older than 1.0 s: the bridge reports offline. | `bridge.py:93` |
 | **Fake Pi** | The real fusion code with a virtual driver, served on the Pi's ports. | [[Module - fake_pi]] |
 | **Scripted driver** | The runner's lane-keeping robot driver. | [[Module - runner]] |
-| **Hero** | CARLA `role_name` of the driven car. | `drive.py:105` |
+| **Hero** | CARLA `role_name` of the driven car. | `drive.py:132` |
 | **Moment** | A marked crash or manual save for the dash cam: sim time, label, wall time. | `replay_clips.py:28-31` |
-| **Sync mode** | CARLA steps only when the client ticks, at `1 / hz` s. | `drive.py:95-97` |
-| **Town04** | The CARLA map used: a highway loop (`Town04_Opt`). | `app.py:94` |
+| **Sync mode** | CARLA steps only when the client ticks, at `1 / hz` s. | `drive.py:121-123` |
+| **Town04** | The CARLA map used: a highway loop (`Town04_Opt`). | `app.py:102` |
 | **D52** | The 16 Dec decision: eating / drinking alerts and keep right. | [[Project Log 2026-11]] |

@@ -43,7 +43,7 @@ CARLA (`sim/src/rtdms_sim/driving_metrics.py:1-19`).
 
 ## Inputs and outputs
 
-- **In:** one `Sample` per tick from [[Module - drive]] (`drive.py:328-338`).
+- **In:** one `Sample` per tick from [[Module - drive]] (`drive.py:380-390`).
 - **Out:** a `VehicleReport` once a second → [[Module - bridge]] `send_vehicle()` → Pi `POST /vehicle`.
   The same report goes into the session log as `v_*` columns ([[Module - log]]).
 

@@ -28,7 +28,7 @@ of the HTTP link changes.
 | Fake Pi | `.\sim\start.ps1 -FakePi` or `app --fake-pi [SCENARIO]` | `fake_pi` fusion in-process | F-keys or a timeline | in-process fake Pi |
 | No DMS | `app` with no `--pi` / `--fake-pi` | nobody | none | nowhere |
 
-Mode selection in code: `sim/src/rtdms_sim/app.py:322-342`. In `start.ps1`: `sim/start.ps1:54-65`.
+Mode selection in code: `sim/src/rtdms_sim/app.py:363-383`. In `start.ps1`: `sim/start.ps1:58-69`.
 
 ## Real Pi
 
@@ -40,9 +40,9 @@ Mode selection in code: `sim/src/rtdms_sim/app.py:322-342`. In `start.ps1`: `sim
   from the laptop. On 20 Dec that was over Tailscale. The README also gives `172.20.10.2` on the Pi's
   hotspot (`sim/README.md:32`).
 - **Reads:** `http://<pi>:8090/alert` and `http://<pi>:8080/status` (`bridge.py:196-198`). The driver-cam
-  panel reads `http://<pi>:8080/stream.mjpg` and posts `/calibrate` (`app.py:397-400`).
+  panel reads `http://<pi>:8080/stream.mjpg` and posts `/calibrate` (`app.py:448-451`).
 - **Sends:** a driving report to `http://<pi>:8090/vehicle` once a second, unless `--no-vehicle`
-  (`app.py:333-338`), and `crash: true` on a hard collision.
+  (`app.py:374-379`), and `crash: true` on a hard collision.
 - **Really exercises:**
   - the Pi's IR camera and models;
   - the Pi's fusion and alert policy;
@@ -67,15 +67,15 @@ are in [[Distraction Subsystem]].
 ```
 
 `start.ps1` starts `python -m rtdms_sim.webcam_pi --log <sessions\webcam_<time>.csv>` in the face venv,
-then the app with `--pi 127.0.0.1 --driver-keys` (`sim/start.ps1:59-64`).
+then the app with `--pi 127.0.0.1 --driver-keys` (`sim/start.ps1:63-68`).
 
 - **Needs:** `D:\CARLA\face-venv` with `models/face`, `fusion` and `sim` installed (mediapipe needs
-  numpy 2; CARLA needs numpy 1, so they cannot share a venv: `sim/README.md:93-101`). It also needs a
+  numpy 2; CARLA needs numpy 1, so they cannot share a venv: `sim/README.md:125-133`). It also needs a
   webcam; `--camera-index` picks it (`webcam_pi.py:90`).
 - **Pipeline:** webcam → `dms_face` FacePipeline → `driver_changes()` → `FakePi` (real `dms_fusion`)
   → `:8090/alert`, `:8080/status`, `:8080/stream.mjpg` (`webcam_pi.py:1-11`).
 - **First run** calibrates: 10 s eyes open looking at the road, then 3 s eyes closed. The profile is
-  saved as `models/face/profiles/webcam.json` (`sim/README.md:110-111`).
+  saved as `models/face/profiles/webcam.json` (`sim/README.md:142-143`).
 - **Really exercises:**
   - the real face model on your real eyes;
   - the real fusion code and timings;
@@ -83,10 +83,10 @@ then the app with `--pi 127.0.0.1 --driver-keys` (`sim/start.ps1:59-64`).
 - **Does not exercise:**
   - The Pi, the IR camera and the IR distraction models. Phone, texting, eating / drinking and the
     watch still come from the F-keys (F2, F3, F9, F7 / F8).
-  - Your real eyes override F1 / F4 / F5 / F6 (`sim/README.md:113-114`).
+  - Your real eyes override F1 / F4 / F5 / F6 (`sim/README.md:145-146`).
 
 > [!warning] Looking down reads as eyes closed
-> In webcam mode, looking down at the keyboard can read as eyes closed (`sim/README.md:208`). A nod
+> In webcam mode, looking down at the keyboard can read as eyes closed (`sim/README.md:240`). A nod
 > resets the face model's closure count. `ClosureHold` keeps a confirmed closure through flicker and
 > a nod (`webcam_pi.py:42-68`).
 
@@ -102,11 +102,11 @@ D:\CARLA\venv\Scripts\python.exe -m rtdms_sim.app --fake-pi unresponsive --scrip
 - **Needs:** `fusion` installed in the CARLA venv (`sim/README.md:22`).
 - **How it works:** `FakePi` runs `EmergencyMonitor`, `decide`, `AlertPolicy` and `BreakReminder` from
   `dms_fusion` in-process. `serve()` exposes them on `127.0.0.1:8090` and `:8080`
-  (`app.py:322-328`, `fake_pi.py:1-10`).
+  (`app.py:363-369`, `fake_pi.py:1-10`).
 - **The virtual driver** is a `Driver` dataclass (`fake_pi.py:40-50`). You change it with the F-keys
   ([[Sim Controls]]), or a named scenario plays a timeline (`fake_pi.py:56-74`).
 - **Scripted driver:** `--scripted-driver` puts the runner's `ScriptedDriver` on the wheel. It shuts
-  its eyes when the fake driver does (`app.py:141-146`, `app.py:385-389`).
+  its eyes when the fake driver does (`app.py:149-154`, `app.py:428-432`).
 - **Really exercises:** the real fusion timings, for example eyes shut → MAX at 8 s → EMERGENCY 10 s or
   20 s later, and the sim's whole reaction chain.
 - **Does not exercise:**
@@ -126,6 +126,6 @@ in-process fake Pi on simulation time. There is no HTTP: the bridge `fetch` and 
 
 ## Separate fake Pi process
 
-`python -m rtdms_sim.fake_pi --scenario <name>` serves the fake Pi on its own (`fake_pi.py:275-319`).
+`python -m rtdms_sim.fake_pi --scenario <name>` serves the fake Pi on its own (`fake_pi.py:279-323`).
 Start the app with `--pi 127.0.0.1 --driver-keys`; the F-keys then go to `POST /driver`
-(`app.py:339-340`).
+(`app.py:380-381`).

@@ -11,7 +11,7 @@ import math
 import queue
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -34,10 +34,22 @@ from .pullover import (
 from .reactions import Mode, Reaction, ReactionMachine
 from .world_extras import clear_leftovers
 
+VIEWS = ("bonnet", "chase", "cockpit")  # the camera button goes round these
 CAMERAS = {  # relative to the car; y < 0 = left seat (left-hand drive)
+    # at the windscreen, ahead of CARLA's low-poly interior (its mirror blocks a lot of road)
+    "bonnet": carla.Transform(carla.Location(x=0.62, z=1.36), carla.Rotation(pitch=-3)),
     "cockpit": carla.Transform(carla.Location(x=0.15, y=-0.36, z=1.25), carla.Rotation(pitch=-4)),
     "chase": carla.Transform(carla.Location(x=-6.5, z=2.6), carla.Rotation(pitch=-12)),
+    "rear": carla.Transform(carla.Location(x=-2.45, z=1.05), carla.Rotation(yaw=180, pitch=-22)),
 }
+FOV = {"bonnet": 90.0, "cockpit": 100.0, "chase": 90.0, "rear": 110.0}
+CAMERA_LOOK = {  # the driver's view; CARLA's defaults come out grey, overexposed and smeared
+    "motion_blur_intensity": "0.12",
+    "exposure_compensation": "-0.55",  # in stops
+    "slope": "0.95",  # tone curve: more contrast
+    "temp": "6800",  # white balance, a touch warmer
+}
+NIGHT_EXPOSURE = "0.8"  # with the day setting the road disappears in the dark
 DASHCAMS = {  # name: (mount, image size, fov) - a dual dash cam, rendered after the drive
     "front": (
         carla.Transform(carla.Location(x=0.55, z=1.42), carla.Rotation(pitch=2)),
@@ -52,6 +64,20 @@ DASHCAMS = {  # name: (mount, image size, fov) - a dual dash cam, rendered after
 }
 WAITING_DECEL = 1.0  # m/s², easing to the WAITING speed
 LANE_ASSIST_HANDS_OFF = 0.15  # |stick| below this = hands off (after the deadzone)
+LANE_ASSIST_BEND = 5.0  # m/s² sideways: hands off, the car slows for bends sharper than this
+
+
+def ground_px(back_m: float, right_m: float, size: tuple[int, int]) -> tuple[float, float] | None:
+    """Where a point on the ground shows up in the (mirrored) rear view: `back_m` behind the
+    rear camera, `right_m` to the car's right. None when it is behind the lens."""
+    mount = CAMERAS["rear"]
+    tilt, high = math.radians(-mount.rotation.pitch), mount.location.z
+    depth = back_m * math.cos(tilt) + high * math.sin(tilt)
+    down = high * math.cos(tilt) - back_m * math.sin(tilt)
+    if depth <= 0.1:
+        return None
+    f = size[0] / 2 / math.tan(math.radians(FOV["rear"] / 2))
+    return size[0] / 2 + f * right_m / depth, size[1] / 2 + f * down / depth
 
 
 def pick_spawn(world_map: carla.Map, index: int | None) -> carla.Transform:
@@ -97,7 +123,8 @@ class Sim:
         self.extra_actors: list[carla.Actor] = []
         self.camera: carla.Sensor | None = None
         self.frames: queue.Queue[carla.Image] = queue.Queue()
-        self.view = "cockpit"
+        self.view = VIEWS[0]
+        self.reversing = False  # in R the view becomes the rear camera (not in chase)
         self.frame = 0
 
         self.spawn = pick_spawn(self.map, spawn)
@@ -116,6 +143,10 @@ class Sim:
     def sim_time(self) -> float:
         return self.frame / self.hz
 
+    @property
+    def rear_view(self) -> bool:
+        return self.reversing and self.view != "chase"  # chase sees behind the car anyway
+
     def attach_camera(self) -> None:
         if self.camera is not None:
             self.camera.stop()
@@ -124,14 +155,26 @@ class Sim:
         bp = self.world.get_blueprint_library().find("sensor.camera.rgb")
         bp.set_attribute("image_size_x", str(self.size[0]))
         bp.set_attribute("image_size_y", str(self.size[1]))
-        bp.set_attribute("fov", "100" if self.view == "cockpit" else "90")
-        self.camera = self.world.spawn_actor(bp, CAMERAS[self.view], attach_to=self.car)
+        view = "rear" if self.rear_view else self.view
+        bp.set_attribute("fov", str(FOV[view]))
+        for name, value in CAMERA_LOOK.items():
+            bp.set_attribute(name, value)
+        if self.world.get_weather().sun_altitude_angle < 0:
+            bp.set_attribute("exposure_compensation", NIGHT_EXPOSURE)
+        self.camera = self.world.spawn_actor(bp, CAMERAS[view], attach_to=self.car)
         self.frames = queue.Queue()
         self.camera.listen(self.frames.put)
 
     def toggle_view(self) -> None:
-        self.view = "chase" if self.view == "cockpit" else "cockpit"
+        self.view = VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)]
         if self.size is not None:
+            self.attach_camera()
+
+    def set_reversing(self, on: bool) -> None:
+        if on == self.reversing:
+            return
+        self.reversing = on
+        if self.size is not None and self.view != "chase":
             self.attach_camera()
 
     def reset_car(self) -> None:
@@ -144,6 +187,8 @@ class Sim:
         return math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
 
     def tick(self) -> np.ndarray | None:
+        """Steps the world; returns the newest camera picture (BGRA), at most one tick old: CARLA
+        draws this tick's picture while the car logic and the HUD run, instead of after them."""
         frame = self.world.tick()
         self.frame += 1
         if self.camera is None:
@@ -151,12 +196,11 @@ class Sim:
         try:
             while True:
                 img = self.frames.get(timeout=2.0)
-                if img.frame >= frame:
+                if img.frame >= frame - 1 and self.frames.empty():
                     break
         except queue.Empty:
             return None
-        bgra = np.frombuffer(img.raw_data, dtype=np.uint8).reshape(img.height, img.width, 4)
-        return bgra[:, :, 2::-1]  # BGRA → RGB
+        return np.frombuffer(img.raw_data, dtype=np.uint8).reshape(img.height, img.width, 4)
 
     def close(self) -> None:
         if self.camera is not None:
@@ -246,6 +290,7 @@ class Drive:
         self._mode = Mode.NORMAL
         self._wait_v = 0.0
         self._pull_done = False
+        self.lane_keep = False  # the driver switched lane assist on
         self.assisting = False  # lane-keep assist steered this tick
         self.metrics = DrivingMetrics()
         self.log: SessionLog | None = None
@@ -266,6 +311,8 @@ class Drive:
         stick = deadzone(max(-1.0, min(1.0, raw.steer)), self.shaper.config.stick_deadzone)
         driver = self.shaper.update(raw, v * 3.6, dt)
         r = self.machine.update(now, pi, stick, self._pull_done)
+        if self.lane_keep and r.mode is Mode.NORMAL:  # alerts switch it on by themselves
+            r = replace(r, lane_assist=True)
 
         if r.mode is not self._mode:  # entering a mode
             if r.mode is Mode.PULLOVER:
@@ -316,8 +363,13 @@ class Drive:
                 move = self.mover.update(now, lane.lanes_to_right, clear)
                 right_blinker = move.right_blinker
             self.assisting = r.lane_assist and abs(stick) < LANE_ASSIST_HANDS_OFF and not reverse
-            if self.assisting:  # hands off during an alert: the car holds (or moves right) the lane
+            if self.assisting:  # hands off: the car holds the lane (or, in an alert, moves right)
                 steer = self.auto.lane_steer(move.lane_shift if move else 0, 0.0, v)
+                bend_throttle, bend_brake = self.auto_cap(
+                    v, self.auto.curve_speed(lat_accel=LANE_ASSIST_BEND)
+                )
+                throttle = min(throttle, bend_throttle)
+                driver_brake = max(driver_brake, bend_brake)
             ctrl = carla.VehicleControl(
                 throttle=throttle, steer=steer, brake=driver_brake, reverse=reverse
             )

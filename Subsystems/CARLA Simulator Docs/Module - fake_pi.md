@@ -51,10 +51,10 @@ and test the car's reactions without the hardware. The alert timings come from `
 | `FUSION_HAS_VEHICLE` | `fake_pi.py:36` | whether `decide()` takes `vehicle` |
 | `Driver` | `fake_pi.py:40-50` | `face`, `eyes_closed`, `drowsy`, `distracted`, `call`, `texting`, `eating`, `worn` |
 | `SCENARIOS` | `fake_pi.py:56-74` | timelines (below) |
-| `FakePi.step()` | `fake_pi.py:109-164` | applies the timeline, computes closure and face state, runs `EmergencyMonitor.update` → `decide` → `AlertPolicy.update` |
-| `FakePi.snapshot()` | `fake_pi.py:166-168` | (alert, camera, driver) |
-| `serve(pi, host, runtime_port, camera_port, hz=10, frames, on_calibrate)` | `fake_pi.py:171-272` | HTTP servers + step loop |
-| `main(argv)` | `fake_pi.py:275-319` | standalone: `--scenario`, `--timeline FILE`, `--host`, ports |
+| `FakePi.step()` | `fake_pi.py:109-165` | applies the timeline, computes closure and face state, runs `EmergencyMonitor.update` → `decide` → `AlertPolicy.update` |
+| `FakePi.snapshot()` | `fake_pi.py:169-171` | (alert, camera, driver) |
+| `serve(pi, host, runtime_port, camera_port, hz=10, frames, on_calibrate)` | `fake_pi.py:175-276` | HTTP servers + step loop |
+| `main(argv)` | `fake_pi.py:279-323` | standalone: `--scenario`, `--timeline FILE`, `--host`, ports |
 
 ## Scenarios
 
@@ -71,19 +71,19 @@ and test the car's reactions without the hardware. The alert timings come from `
 | `eating` | 10 → eating; 30 → not (uncommitted) |
 | `late_drowsy` | 230 → drowsy (after a driving baseline) |
 
-> [!warning] Known fusion gap
-> Eyes shut, then the face lost **before** the 8 s trigger → no alarm at all (`fake_pi.py:60-61`,
-> test `sim/tests/test_fake_pi.py:51`). It is listed in [[Open Items and Next Steps]] as needing a
-> fusion decision.
+> [!note] Face lost before the 8 s trigger
+> Raised no alarm until 22 Dec. Now eyes that were shut for 1.5 s or more keep counting while the
+> face is out of view, so `max` still comes 8 s after they closed ([[Project Log 2026-11]] D58).
 
 ## Tests
 
-`sim/tests/test_fake_pi.py`, 8 tests:
+`sim/tests/test_fake_pi.py`, 9 tests:
 - no watch waits 20 s (`:32`)
 - watch 10 s (`:39`)
 - slump still reaches emergency (`:45`)
-- the known gap (`:51`)
-- opening the eyes cancels (`:60`)
-- a phone call is continuous (`:68`)
+- slump before the trigger escalates on time (`:51`)
+- leaving the view with open eyes raises nothing (`:59`)
+- opening the eyes cancels (`:65`)
+- a phone call is continuous (`:73`)
 - manual changes and ack (`:74`)
 - the camera payload (`:85`)

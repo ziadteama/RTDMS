@@ -87,19 +87,19 @@ The update order matters (`reactions.py:84-119`):
 | Pull over on `max` (decision 5) | `True` | `sim/src/rtdms_sim/reactions.py:60` |
 | Takeover steer (after deadzone) | `abs(stick) >= 0.3` | `sim/src/rtdms_sim/reactions.py:61` |
 | Takeover hold time | 0.4 s | `sim/src/rtdms_sim/reactions.py:62` |
-| Lane assist "hands off" | `abs(stick) < 0.15` (after deadzone), not reversing | `sim/src/rtdms_sim/drive.py:54`, `:318` |
-| Stick deadzone | 0.08 | `sim/src/rtdms_sim/controller.py:16` |
-| Easing to WAITING speed | 1.0 m/s² | `sim/src/rtdms_sim/drive.py:53` |
-| Cap enforcement: brake when over | `v > cap + 1.5 m/s` → throttle 0, brake `min(0.4, 0.08 × (v − cap))` | `sim/src/rtdms_sim/drive.py:383-384` |
-| Cap enforcement: hold | `v > cap − 1.0 m/s` → throttle `cap / 45` | `sim/src/rtdms_sim/drive.py:385-386` |
-| STOPPED control | brake 1.0, hand brake on | `sim/src/rtdms_sim/drive.py:304` |
+| Lane assist "hands off" | `abs(stick) < 0.15` (after deadzone), not reversing | `sim/src/rtdms_sim/drive.py:66`, `:365` |
+| Stick deadzone | 0.08 | `sim/src/rtdms_sim/controller.py:18` |
+| Easing to WAITING speed | 1.0 m/s² | `sim/src/rtdms_sim/drive.py:65` |
+| Cap enforcement: brake when over | `v > cap + 1.5 m/s` → throttle 0, brake `min(0.4, 0.08 × (v − cap))` | `sim/src/rtdms_sim/drive.py:435-436` |
+| Cap enforcement: hold | `v > cap − 1.0 m/s` → throttle `cap / 45` | `sim/src/rtdms_sim/drive.py:437-438` |
+| STOPPED control | brake 1.0, hand brake on | `sim/src/rtdms_sim/drive.py:351` |
 | Bridge poll period | 0.1 s (10 Hz) | `sim/src/rtdms_sim/bridge.py:92` |
 | Bridge stale limit (→ offline) | 1.0 s | `sim/src/rtdms_sim/bridge.py:93` |
 | HTTP timeout, GET and POST | 0.4 s | `sim/src/rtdms_sim/bridge.py:73`, `:78` |
-| Crash impulse | > 2000 N·s | `sim/src/rtdms_sim/app.py:55`, `:461` |
+| Crash impulse | > 2000 N·s | `sim/src/rtdms_sim/app.py:62`, `:536` |
 | Crash flag on reports | 5 s | `sim/src/rtdms_sim/bridge.py:124` |
-| "Driver took over" banner | 3 s | `sim/src/rtdms_sim/app.py:458` |
-| Crash banner | 5 s | `sim/src/rtdms_sim/app.py:462` |
+| "Driver took over" banner | 3 s | `sim/src/rtdms_sim/app.py:533` |
+| Crash banner | 5 s | `sim/src/rtdms_sim/app.py:537` |
 
 ### Pull-over and keep right (`PulloverConfig`)
 
@@ -187,21 +187,27 @@ without the stop:
 4. **DONE** once "0 lanes to the right" has held for 1 s. DONE stays until `start()` is called again,
    so a lane that appears later on the right, such as an on-ramp, is not taken (`pullover.py:166-170`).
 
-`Drive` calls `mover.start()` on entering CAPPED (`drive.py:276-277`) and `mover.update()` every
-CAPPED tick (`drive.py:314-317`). The move only steers when lane assist is on, which means your hands
-are off. If you steer, the blinker and phase still update, but you drive (`drive.py:318-320`).
+`Drive` calls `mover.start()` on entering CAPPED (`drive.py:323-324`) and `mover.update()` every
+CAPPED tick (`drive.py:361-364`). The move only steers when lane assist is on, which means your hands
+are off. If you steer, the blinker and phase still update, but you drive (`drive.py:365-367`).
 
 > [!warning] Keep right can take an exit lane
 > "Rightmost lane" means the rightmost *driving* lane (`autodrive.py:13-26`). On Town04 that can be an
 > exit lane, which the car then follows. In one 16 Dec Pi run this happened, and the scripted driver
-> slowed to about 16 km/h on the ramp (`sim/README.md:209-210`).
+> slowed to about 16 km/h on the ramp (`sim/README.md:241-242`).
 
 ## Lane assist
 
-In CAPPED, with `abs(stick) < 0.15`, `Drive` replaces your steering with
-`AutoDriver.lane_steer(lane_shift, 0.0, v)` (`drive.py:318-320`). Any real steering input wins. Your
+In CAPPED (and in NORMAL when the driver switched it on, [[Sim Controls#Lane assist]]), with `abs(stick) < 0.15`, `Drive` replaces your steering with
+`AutoDriver.lane_steer(lane_shift, 0.0, v)` (`drive.py:365-367`). Any real steering input wins. Your
 throttle is never raised above the cap: `throttle = min(throttle, cap_throttle)`, and
-`brake = max(brake, cap_brake)` (`drive.py:306-311`).
+`brake = max(brake, cap_brake)` (`drive.py:353-358`).
+
+While it steers, the car also slows for bends that need more than 5 m/s² sideways.
+
+Hands off for 60 s on the motorway (22 Dec), furthest from the lane centre: 0.21 m at 50, 0.26 m at 90,
+0.34 m at 110, 0.38 m at 130 and 0.51 m at 150 km/h (asked speed; it slows for the bends). Before the slip
+correction it was 1.27 m at 110 and it left the lane at 130.
 
 ## Takeover and latching
 
@@ -227,7 +233,7 @@ The sim never sends an SOS. Fusion's `emergency` flag goes to the phone app, whi
 - shows "EMERGENCY - car is stopping in the rightmost lane" and says
   "Emergency. Sending S O S from the phone." (`explain.py:105-128`);
 - lists "SOS — phone is calling for help" in CAR ACTIONS (`explain.py:301-302`);
-- in STOPPED, shows the GPS position that goes with the SOS (`app.py:303-305`).
+- in STOPPED, shows the GPS position that goes with the SOS (`app.py:323-325`).
 
 A crash is different. The sim reports it (`crash: true`) and the Pi turns it into
 `emergency: "crash"` ([[Sim Architecture]], crash sequence).

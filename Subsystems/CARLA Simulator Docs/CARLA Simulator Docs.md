@@ -5,7 +5,7 @@ tags:
   - carla
   - moc
 status: current
-updated: 2026-12-20
+updated: 2026-12-22
 source_files:
   - sim/
 aliases:
@@ -63,8 +63,9 @@ One note per module in `sim/src/rtdms_sim/`.
 | [[Module - driving_metrics]] | Pure SDLP / reversals / line crossings / TLC with baseline | committed |
 | [[Module - dashcam]] | Driver-camera ring buffer, AVI writer, stamp | uncommitted changes |
 | [[Module - replay_clips]] | Front / rear road clips rendered from the CARLA recorder | **new, uncommitted** |
-| [[Module - camera_view]] | Driver-cam panel: MJPEG reader, alert glow, Calibrate / Reset | uncommitted changes |
-| [[Module - hud]] | Speed panel, status, banner, CAR ACTIONS, subtitle, gaze warning | uncommitted changes |
+| [[Module - camera_view]] | Driver-cam panel: MJPEG reader, what the monitor sees, Calibrate / Reset | uncommitted changes |
+| [[Module - hud]] | Gauge and warning lights, what the car is doing, warnings, subtitle | uncommitted changes |
+| [[Module - phone]] | The Sahi app in the window: your phone over USB, or its web build without a phone | uncommitted, new |
 | [[Module - sound]] | Buzzer patterns and spoken lines on the laptop speakers | **new, uncommitted** |
 | [[Module - explain]] | Pure: what to show and say, and when | **new, uncommitted** |
 | [[Module - report]] | Markdown results table from runner JSON | uncommitted changes |

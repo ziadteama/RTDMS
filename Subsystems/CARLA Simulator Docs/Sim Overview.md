@@ -24,7 +24,7 @@ Back to [[CARLA Simulator Docs]].
 A driver-in-the-loop simulator on the laptop. You drive a CARLA car with a PlayStation pad, or the
 keyboard, while the RTDMS driver monitor watches you. The monitor can be the real Pi, a fake Pi
 running the real fusion code, or the laptop webcam running the real face model. The car then reacts
-to the monitor's alert (`sim/README.md:3-8`, `sim/src/rtdms_sim/app.py:1-17`).
+to the monitor's alert (`sim/README.md:3-8`, `sim/src/rtdms_sim/app.py:1-20`).
 
 It runs on the laptop, never on the Pi (`sim/README.md:12`).
 
@@ -44,7 +44,7 @@ The project cannot put a drowsy driver on a real road. The sim gives three thing
 > [!note] The sim is a demo and test bench, not the car
 > Driving in a sim is not driving a car. Use it for the reaction chain and for relative changes,
 > not for absolute road accuracy. A pad steers differently from a wheel, which is why every driver
-> gets a baseline (`sim/README.md:202-203`).
+> gets a baseline (`sim/README.md:234-235`).
 
 ## How it fits with the rest of RTDMS
 
@@ -76,7 +76,7 @@ graph LR
 | The car's reactions follow the fusion ladder | 92 unit tests, headless CARLA scenarios | [[Sim Testing]] |
 | Eyes shut 8 s → pull-over → stopped in the rightmost lane | `unresponsive*` and `slump` scenarios | [[Sim Testing]] |
 | Drowsy / eating / phone → keep right at 80 / 60 km/h | 16 Dec runner: drowsy, eating, phone reach "in the rightmost lane" | [[Project Log 2026-11]] (16 Dec entry) |
-| Sim ↔ fusion link latency | `rtdms_sim.latency`: median ~50 ms, p95 ~110 ms at 10 Hz polling | `sim/README.md:154-155` |
+| Sim ↔ fusion link latency | `rtdms_sim.latency`: median ~50 ms, p95 ~110 ms at 10 Hz polling | `sim/README.md:186-187` |
 | It works against the real Pi IR camera | 2 Dec first drive against the real Pi; 16 Dec recorded eat / drink clip through the Pi's IR pipeline | [[CARLA Simulator Build Record]] §16.7, [[Project Log 2026-11]] |
 
 > [!question] Not proven yet
@@ -94,6 +94,6 @@ and of the driver camera stream. They are written only on a crash or when you pr
 ([[Sim Outputs]]).
 
 > [!warning] Driver-camera clips contain the driver's face
-> The `_driver.avi` clip is the driver camera's own JPEG stream (`sim/src/rtdms_sim/app.py:409-410`).
+> The `_driver.avi` clip is the driver camera's own JPEG stream (`sim/src/rtdms_sim/app.py:467-468`).
 > That is video of a person, saved to `D:\RTDMS-dashcam`. Treat it under the project's consent
 > rule and delete it when it is no longer needed.

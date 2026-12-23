@@ -38,9 +38,10 @@ The CARLA side of the car's own driving: lane geometry, the right-lane check, st
 | `lead_vehicle(ahead_m=70, half_lane_m=1.6)` | `autodrive.py:139-158` | (gap, speed) of the nearest car ahead in this lane; gap is bumper to bumper (−4.5 m) |
 | `follow_speed(target, speed)` | `autodrive.py:160-167` | keep a 2 s gap + 5 m standstill |
 | `right_lane_clear(lane, behind_m=20, ahead_m=25)` | `autodrive.py:169-187` | false if no right lane, inside a junction, or a car in the right lane (±1.9 m) |
-| `lane_steer(lane_shift, edge_offset_m, speed)` | `autodrive.py:189-224` | Stanley at the front axle + curvature feed-forward over ~0.3 s of road; `lane_shift=1` tracks the right lane |
-| `drive(lane_shift, edge, target, speed)` | `autodrive.py:230-241` | `VehicleControl`: `lane_steer` + `speed_command(follow_speed(min(target, curve_speed)))`; hand brake when stopped |
-| `Lights.set(hazards, right_blinker, headlights)` | `autodrive.py:244-261` | sets lamps only when they change; hazards = both blinkers |
+| `lane_steer(lane_shift, edge_offset_m, speed)` | `autodrive.py:189-227` | Stanley at the front axle + curvature feed-forward over ~0.3 s of road; `lane_shift=1` tracks the right lane |
+| slip correction in `lane_steer` | `autodrive.py:217-219` | above about 78 km/h: adds steering for the nose-in angle of a fast bend; fitted on Town04 with the Model 3, so check it again for another car |
+| `drive(lane_shift, edge, target, speed)` | `autodrive.py:233-244` | `VehicleControl`: `lane_steer` + `speed_command(follow_speed(min(target, curve_speed)))`; hand brake when stopped |
+| `Lights.set(hazards, right_blinker, headlights)` | `autodrive.py:247-264` | sets lamps only when they change; hazards = both blinkers |
 
 ## Inputs and outputs
 

@@ -63,7 +63,7 @@ With no audio device or no speech engine, the sim runs silent; the screen still 
 | `max` | 1200 Hz 0.15 s, 1800 Hz 0.15 s | two-tone alarm |
 
 From `sound.py:27-32`. The app sets the buzzer to the Pi's pattern when online, else `none`
-(`app.py:473-474`).
+(`app.py:551-552`).
 
 ## Inputs and outputs
 
@@ -77,10 +77,10 @@ From `sound.py:27-32`. The app sets the buzzer to the Pi's pattern when online, 
   - WAV files in `sim/voice_cache/`.
 
 > [!note] Phrases are made before they are needed
-> `prepare()` makes every known phrase in the background at start (`app.py:357`). A phrase not in
+> `prepare()` makes every known phrase in the background at start (`app.py:398`). A phrase not in
 > the cache yet is made on first use and played when it is ready, if it is still the latest line
 > (`sound.py:156-162`, `:173-192`).
 
 ## Tests
 
-No unit tests. `--no-sound` turns it off (`app.py:168-170`).
+No unit tests. `--no-sound` turns it off (`app.py:176-178`).

@@ -77,10 +77,10 @@ The blinker is on in SIGNAL, CHANGE_LANE and EDGE (`pullover.py:146`).
 ## Inputs and outputs
 
 - **In:** `PulloverInputs` built by [[Module - drive]] from `AutoDriver.lane()` and `right_lane_clear()`
-  (`drive.py:283-292`).
+  (`drive.py:330-339`).
 - **Out:** `PulloverCommand`, which `AutoDriver.drive(lane_shift, edge_offset_m, target_speed_mps, v)`
   turns into a `VehicleControl`. For keep right, `MoveCommand.lane_shift` goes into
-  `AutoDriver.lane_steer()` (`drive.py:320`).
+  `AutoDriver.lane_steer()` (`drive.py:367`).
 
 ## Tests
 
