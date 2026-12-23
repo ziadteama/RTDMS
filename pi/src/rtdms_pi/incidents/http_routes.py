@@ -133,7 +133,9 @@ def _handle_get_incident_file(
             etag = '"' + hashlib.file_digest(file, "sha256").hexdigest() + '"'
             common = {"ETag": etag, "Accept-Ranges": "bytes"}
             request = {k.lower(): v for k, v in headers.items()}
-            if "range" in request and request.get("if-range", etag) == etag:
+            if "range" in request and (
+                request["range"] == "" or request.get("if-range", etag) == etag
+            ):
                 status, response, body = _handle_range(file, size, request["range"])
                 if status == 416:
                     file.close()

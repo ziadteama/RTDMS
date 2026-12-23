@@ -4,6 +4,7 @@
     "default",
     "driver-2"
   ],
+  "paused": false,
   "sensitivity": "normal",
   "eye_closure_s": 2.0,
   "offroad_gaze_s": 2.0,

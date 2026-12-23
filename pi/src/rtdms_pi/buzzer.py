@@ -107,6 +107,7 @@ class PatternPlayer:
         self._sleep = sleep or self._wake.wait
         self._lock = threading.Lock()
         self._live = AlertPattern.NONE
+        self._paused = False
         self._override: tuple[AlertPattern, float] | None = None
         self._active: AlertPattern | None = None
         self._epoch = clock()
@@ -115,18 +116,21 @@ class PatternPlayer:
         if autostart:
             self._thread.start()
 
-    def set_pattern(self, pattern: AlertPattern) -> None:
+    def set_pattern(self, pattern: AlertPattern, *, paused: bool = False) -> None:
         with self._lock:
-            if self._stop.is_set() or self._live == pattern:
+            if self._stop.is_set() or (self._live == pattern and self._paused == paused):
                 return
-            self._live = pattern
+            self._paused = paused
+            self._live = AlertPattern.NONE if paused else pattern
+            if paused:
+                self._override = None
         self._wake.set()
 
     def test_pattern(self, pattern: AlertPattern, seconds: float = 2.0) -> None:
         if not 0 < seconds <= 10:
             raise ValueError("test duration must be between 0 and 10 seconds")
         with self._lock:
-            if self._stop.is_set():
+            if self._stop.is_set() or self._paused:
                 return
             self._override = (pattern, self.clock() + seconds)
             self._active = None

@@ -1,4 +1,4 @@
-"""Session gate for bless's shared service. Disk mutations run off its event loop."""
+"""Owner authentication and session expiry. Disk mutations run off the event loop."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ class AuthGate:
         self._clock = clock
         self._last_auth_time: float | None = None
         self._generation = -1
+        self._session_ended = self._clock()
         self.result: dict[str, Any] = {"seq": 0, "ok": False}
         self._pending: asyncio.Task[None] | None = None
 
@@ -38,35 +39,47 @@ class AuthGate:
             and self._clock() - self._last_auth_time < self.ttl_s
         )
 
+    def pause_session(self) -> tuple[int, float, float]:
+        """Ownership generation, session end (projected if active), monotonic now."""
+        last = self._last_auth_time
+        end = last + self.ttl_s if last is not None else self._session_ended
+        return self.owner.generation, end, self._clock()
+
     def touch(self) -> None:
         if self.authed:
             self._last_auth_time = self._clock()
 
     def reset(self) -> None:
+        if self._last_auth_time is not None:
+            self._session_ended = min(self._clock(), self._last_auth_time + self.ttl_s)
         self._last_auth_time = None
         self.result = {"seq": self.result["seq"] + 1, "ok": False}
 
-    def reject(self, reason: str = "bad_request") -> bool:
-        self.reset()
-        self.result["reason"] = reason
+    def reject(self, reason: str = "bad_request", *, takeover: bool = False) -> bool:
+        # A failed attempt must preserve an authenticated peer and any pending claim.
+        if self._pending is None and not (takeover and self.authed):
+            self.reset()
+            self.result["reason"] = reason
         return False
 
-    def accept(self, payload: dict[str, Any]) -> bool:
+    def accept(self, payload: dict[str, Any], *, takeover: bool = False) -> bool:
         if self._pending:
             return False  # keep the pending outcome readable
         clean = validate("auth", payload)
         if clean is None or clean != payload:
-            return self.reject()
+            return self.reject(takeover=takeover)
         if clean.get("claim"):
+            if takeover and self.authed:
+                return False
             self._mutate(
                 lambda: self.owner.claim(clean["token"], clean["owner_secret"]), login=True
             )
             return True  # read auth for final outcome
-        self.reset()
-        self._generation = self.owner.generation
+        generation = self.owner.generation
         if not self.owner.verify(clean["token"]):
-            self.result["reason"] = "wrong_code"
-            return False
+            return self.reject("wrong_code", takeover=takeover)
+        self.reset()
+        self._generation = generation
         self._last_auth_time = self._clock()
         self.result["ok"] = True
         return True

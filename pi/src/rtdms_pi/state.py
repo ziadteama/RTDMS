@@ -46,6 +46,7 @@ class PhoneReport:
     phone_p: float | None = None
     phone_score: float | None = None
     sustained_phone_ms: float | None = None
+    ear_phone_score: float | None = None
 
 
 @dataclass(frozen=True)

@@ -250,7 +250,9 @@ def test_production_guards_and_health_budget(monkeypatch, service):
     )
     health = probe()
     assert health["ble_open"] and health["software_version"]
-    assert set(health["capabilities"]) == {"pairing_v2", "range_clips", "category_sensitivity"}
+    assert set(health["capabilities"]) == {
+        "pairing_v2", "range_clips", "category_sensitivity", "paused",
+    }
     assert validate("health", health) == health and len(to_json_bytes(health)) <= 512
 
 

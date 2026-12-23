@@ -47,10 +47,13 @@ class PhoneService:
         apply_phone_calibration: Callable[[dict[str, Any]], None] | None = None,
         validate_outgoing: bool = False,
         watch_alert: WatchAlert | None = None,
+        on_pause_change: Callable[[], None] | None = None,
     ) -> None:
         self.validate_outgoing = validate_outgoing
         self.port, self.state, self.player = port, runtime_state, player
         self.settings, self.incidents, self.clock = settings, incidents, clock
+        settings.owner_session = auth.pause_session
+        self.on_pause_change = on_pause_change
         self.auth, self.health_fn, self.on_command = auth, health_fn, on_command
         self.start_calibration = start_calibration
         self.apply_phone_calibration = apply_phone_calibration
@@ -90,13 +93,13 @@ class PhoneService:
     def _reader(self, char: Char) -> Callable[[], bytes]:
         return lambda: self.read(char)
 
-    def _writer(self, char: Char) -> Callable[[bytes], None]:
-        return lambda raw: self.write(char, raw)
+    def _writer(self, char: Char) -> Callable[[bytes, bool], None]:
+        return lambda raw, takeover: self.write(char, raw, takeover=takeover)
 
     def on_disconnect(self) -> None:
         self.auth.reset()
 
-    def _garmin_write(self, raw: bytes) -> None:
+    def _garmin_write(self, raw: bytes, _takeover: bool) -> bool:
         tracker = self.garmin.tracker
         before_lost, before_received = tracker.lost, tracker.received
         packet = self.garmin.handle_write(raw)  # synchronous, before any phone scheduling
@@ -105,6 +108,7 @@ class PhoneService:
         for _ in range(min(60, tracker.lost - before_lost)):
             self.loss.record(lost=True)
         self.loss.record(lost=tracker.received == before_received)
+        return packet is not None
 
     def read(self, char: Char) -> bytes:
         if char == Char.WATCH_ALERT:
@@ -134,7 +138,7 @@ class PhoneService:
             raise ValueError("outgoing payload exceeds budget")
         return encoded if self.auth.authed else b""
 
-    def write(self, char: Char, raw: bytes) -> None:
+    def write(self, char: Char, raw: bytes, *, takeover: bool = False) -> None:
         if char == Char.AUTH and self.auth.open_mode:
             return  # dev open mode: any (or empty) token is accepted, nothing to check
         if char != Char.AUTH and not self.auth.authed:
@@ -144,13 +148,14 @@ class PhoneService:
         except (ValueError, UnicodeError, RecursionError):
             self.stats.bad_writes += 1
             if char == Char.AUTH:
-                self.auth.reject()
+                self.auth.reject(takeover=takeover)
                 raise GattWriteRejected("insufficient authentication") from None
             return
         if char == Char.AUTH:
-            if not isinstance(obj, dict) or not self.auth.accept(obj):
+            self.settings.expire_pause()
+            if not isinstance(obj, dict) or not self.auth.accept(obj, takeover=takeover):
                 if not isinstance(obj, dict):
-                    self.auth.reject()
+                    self.auth.reject(takeover=takeover)
                 self.stats.bad_writes += 1
                 raise GattWriteRejected("insufficient authentication")
             return
@@ -172,7 +177,10 @@ class PhoneService:
                 if merged is not None:
                     handle_settings(merged, self.settings)
                     self.auth.touch()
-                    return
+            if merged is not None:
+                if "paused" in merged and self.on_pause_change is not None:
+                    self.on_pause_change()
+                return
         else:
             clean = validate(schema, obj)
             if clean is not None:

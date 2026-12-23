@@ -26,6 +26,7 @@
   "capabilities": [
     "pairing_v2",
     "range_clips",
-    "category_sensitivity"
+    "category_sensitivity",
+    "paused"
   ]
 }

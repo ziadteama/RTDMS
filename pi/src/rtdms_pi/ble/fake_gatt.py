@@ -23,7 +23,7 @@ class FakeGatt:
         uuid: str,
         props: frozenset[str],
         on_read: Callable[[], bytes] | None,
-        on_write: Callable[[bytes], None] | None,
+        on_write: Callable[[bytes, bool], bool | None] | None,
     ) -> None:
         self.characteristics[uuid] = Characteristic(props, on_read, on_write)
 
@@ -47,7 +47,7 @@ class FakeGatt:
         callback = self.characteristics[uuid].on_write
         if callback is None:
             raise ValueError("not writable")
-        callback(value)
+        callback(value, False)
 
     def read(self, uuid: str) -> bytes:
         callback = self.characteristics[uuid].on_read

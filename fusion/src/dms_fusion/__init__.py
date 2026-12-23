@@ -31,6 +31,7 @@ def decide(
     emergency: EmergencyStatus | None = None,
     break_due: bool = False,
     vehicle: dict[str, object] | None = None,
+    phone_min_ms: float = 300,
 ) -> FusionDecision:
     """Map model reports → alert pattern. Thresholds are stubs until calibrated."""
     reasons: list[str] = []
@@ -48,7 +49,7 @@ def decide(
                 reasons.append(f"phone {action}")
         phone_score = phone.get("phone_score")
         sustained = float(phone.get("sustained_phone_ms") or 0.0)
-        if isinstance(phone_score, (int, float)) and phone_score >= 0.55 and sustained >= 300:
+        if isinstance(phone_score, (int, float)) and phone_score >= 0.55 and sustained >= phone_min_ms:
             pattern = AlertPattern.CONTINUOUS
             reasons.append("phone sustained")
 

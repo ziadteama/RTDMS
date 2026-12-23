@@ -154,3 +154,19 @@ def test_range_resume_etag_size_and_expiry(tmp_path, service, owner):
         assert status == 200 and headers["ETag"] != tag and body == data[::-1]
     finally:
         server.stop()
+
+
+def test_mixed_case_duplicate_range_returns_416(tmp_path, service, owner):
+    store = IncidentStore(tmp_path / "incidents")
+    folder = store.save_incident(ITEM["id"], ITEM, [])
+    (folder / "clip.mp4").write_bytes(b"0123456789")
+    server = serve(HOST, 0, store, service.incidents, owner)
+    try:
+        for condition in ({}, {"If-Range": '"stale"'}):
+            status, headers, body = request(
+                server.port, f"GET {PREFIX}/clip.mp4",
+                AUTH | {"Range": "bytes=0-1", "rAnGe": "bytes=2-3"} | condition,
+            )
+            assert status == 416 and headers["Content-Range"] == "bytes */10" and not body
+    finally:
+        server.stop()

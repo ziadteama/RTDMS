@@ -75,6 +75,7 @@ async def run_ble(
         apply_phone_calibration=runtime.frame_source.apply_phone_calibration,
         validate_outgoing=config.debug_validate,
         watch_alert=runtime.watch_alert,
+        on_pause_change=runtime.tick,
     )
     try:
         await port.start(config.ble_name)

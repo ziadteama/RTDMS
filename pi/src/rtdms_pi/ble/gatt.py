@@ -13,7 +13,8 @@ class GattWriteRejected(Exception):
 class Characteristic:
     props: frozenset[str]
     on_read: Callable[[], bytes] | None
-    on_write: Callable[[bytes], None] | None
+    # The second argument preserves an incumbent auth session on a failed takeover.
+    on_write: Callable[[bytes, bool], bool | None] | None
 
 
 class GattPort(Protocol):
@@ -22,7 +23,8 @@ class GattPort(Protocol):
         uuid: str,
         props: frozenset[str],
         on_read: Callable[[], bytes] | None,
-        on_write: Callable[[bytes], None] | None,
+        # The second argument preserves an incumbent auth session on a failed takeover.
+    on_write: Callable[[bytes, bool], bool | None] | None,
     ) -> None: ...
     def notify(self, uuid: str, value: bytes) -> None: ...
     def set_disconnect_handler(self, callback: Callable[[], None]) -> None: ...
