@@ -1,7 +1,7 @@
 import json
-from urllib.request import urlopen
 
 import pytest
+from conftest import authorized
 from dms_fusion import AlertPattern, FusionDecision
 
 from rtdms_pi.ble.uuids import Char
@@ -13,7 +13,9 @@ from rtdms_pi.state import PhysioReport
 
 @pytest.mark.parametrize("synced", [False, True])
 def test_ble_http_times(service, clock, synced) -> None:
+    from test_ble_service import unlock
     from test_payloads import validate
+    unlock(service)
 
     phone_clock = PhoneClock(monotonic=clock, wall=lambda: 1234)
     service.state.phone_clock = phone_clock
@@ -48,13 +50,14 @@ def test_ble_http_times(service, clock, synced) -> None:
         service.state,
         service.player,
         RuntimeConfig(host="127.0.0.1", http_port=0),
+        service.auth.owner,
     )
     server.start()
     try:
         service.notifier.step()
         for char in (Char.ALERT, Char.PHYSIO):
             name = char.name.lower()
-            with urlopen(f"http://127.0.0.1:{server.port}/{name}") as response:
+            with authorized(f"http://127.0.0.1:{server.port}/{name}") as response:
                 http = json.load(response)
             read = json.loads(service.port.read(char.uuid))
             notify = json.loads(
@@ -64,10 +67,9 @@ def test_ble_http_times(service, clock, synced) -> None:
             validate(name, http)
             assert http["t"] == expected[name]
             assert http["t_src"] == ("phone" if synced else "pi")
-            assert (
-                not {"motion", "wrist_still_s", "ack_age_s", "echo_seq", "fatigue_probability"}
-                & http.keys()
-            )
+            if char is Char.PHYSIO:
+                assert http["ack_age_s"] == 2
+            assert not {"motion", "wrist_still_s", "echo_seq", "fatigue_probability"} & http.keys()
         service.state.set_decision(FusionDecision(AlertPattern.MAX, []))
         clock.advance(0.25)
         service.notifier.step()

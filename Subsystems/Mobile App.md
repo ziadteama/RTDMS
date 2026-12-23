@@ -25,7 +25,10 @@ owner: TBD
 what the Pi sees and decides, adds the things the Pi cannot do on its own (GPS, internet, calls,
 SMS, a screen), and turns a crash into an emergency call with a recorded clip.
 
-> [!success] Status (2026-11-22): runs on a real phone; talked to the Pi; SOS via WhatsApp + SMS
+> [!success] Status (2026-12-23): Sahi 1.0 is built on `app/sahi-1-0`, not on main yet
+> Every approved wireframe area is built: setup, Drive, SOS, Trips, Settings and the emergency contact role. The SOS is owned by native code, texts from the driver's phone, and was checked with real messages on a Huawei. No WhatsApp, and no automatic call to 123. Still open: hardening, the invite flow, a first real push, and checks with the real unit. See [[Open Items and Next Steps]] and [[Project Log 2026-12]]. **Everything dated November below is history.**
+
+> [!note] Status (2026-11-22): runs on a real phone; talked to the Pi; SOS via WhatsApp + SMS
 > Installed on a realme GT 6T (Android 16) from an Expo cloud build, served by Metro over Tailscale; it
 > paired with the Pi's running camera server by typing its address. **English only; an end-user
 > product** ([[Mobile App End-User Scope]]); tabs Drive / Trips / Settings, hidden Diagnostics. Crash
@@ -85,7 +88,7 @@ All 15 screens × dark / light × English / Arabic: `app/docs/screenshots/`.
 > thresholds / detector switches / address entry in feature 7, the raw EAR / PERCLOS / HR numbers in
 > feature 1 and demo mode (9) **move to a hidden Diagnostics screen**; the main app keeps one driver
 > state, trips, plain settings and emergency. The app is also **English only**: no Arabic, no RTL,
-> no language switch (voice alerts in feature 2 are English only). The table is kept as the original
+> no language switch (voice alerts were English only too, until recorded Egyptian Arabic replaced them on 23 Dec 2026, [[ADR-023 Recorded Egyptian Arabic alert voice]]). The table is kept as the original
 > MVP record.
 
 ## Contract v1.3 changes (23 Nov)
@@ -272,7 +275,7 @@ Expo with a **development build** (not Expo Go), because SMS and call need a sma
 | GPS + speed | `expo-location` (+ `expo-task-manager` for background) |
 | Keep running in background | ~~`@notifee/react-native`~~ → `expo-location` foreground service |
 | Notifications | ~~`@notifee/react-native`~~ → `sahi-native` (`NotificationCompat`) |
-| Voice alerts | `expo-speech` (`ar-EG` / `en-US`, depends on installed voices) |
+| Voice alerts | recorded Egyptian Arabic clips played with `expo-audio`; `expo-speech` (`en-US`) as the fallback ([[ADR-023 Recorded Egyptian Arabic alert voice]]) |
 | Vibration | `expo-haptics` + RN `Vibration` |
 | Auto SMS + call | Small native module via Expo config plugin (Android `SmsManager`, `ACTION_CALL`) |
 | Trips / incidents DB | `expo-sqlite` |

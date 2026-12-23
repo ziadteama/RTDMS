@@ -1,16 +1,16 @@
 # Pi API, as Sahi uses it
 
 Base URL: `http://10.42.0.1:8080` (the unit's own hotspot), configurable in Diagnostics (and pairing fallback).
-Plain HTTP + JSON, no auth (the hotspot's WPA2 password is the access control). Types live in
+Plain HTTP + JSON. Every route needs `Authorization: Bearer <owner secret>` from pairing (contract 1.8); the link is not encrypted (SAH-59). The app prefers Bluetooth: state arrives as notifications, with a 1 Hz read as the fallback. Types live in
 [`src/pi/types.ts`](../src/pi/types.ts); parsers in [`src/pi/parse.ts`](../src/pi/parse.ts) turn
 anything malformed into `null`, never a guess.
 
 | Method | Path | On the Pi today | In `mock-pi/` | In demo mode | App uses it for |
 |---|---|---|---|---|---|
 | GET | `/stream.mjpg` | ✅ `stream.py` | ✅ placeholder frames | — | Setup and calibration (never on Drive tab while driving) |
-| GET | `/status` | ✅ `stream.py` | ✅ | ✅ | Drive tab, trips, crash extras (5 Hz) |
+| GET | `/status` | ✅ `stream.py` | ✅ | ✅ | Drive tab, trips, crash extras (Bluetooth notify; 1 Hz fallback) |
 | POST | `/calibrate` | ✅ `stream.py` | ✅ | ✅ | Guided calibration / driving position |
-| GET | `/alert` | 🆕 proposed | ✅ | ✅ | Color, notification, voice, haptics (5 Hz) |
+| GET | `/alert` | 🆕 proposed | ✅ | ✅ | Color, notification, voice, haptics (Bluetooth notify; 1 Hz fallback) |
 | GET | `/physio` | 🆕 proposed | ✅ | ✅ | Diagnostics (1 Hz) |
 | GET / PUT | `/settings` | 🆕 proposed | ✅ | ✅ | Diagnostics → Detection / Thresholds |
 | POST | `/test_alert` | 🆕 proposed | ✅ | ✅ | Settings → Alerts → Test alert |
@@ -18,7 +18,7 @@ anything malformed into `null`, never a guess.
 | POST | `/incident` | 🆕 proposed | ✅ | ✅ | Crash / SOS: keep the ring buffer |
 | GET | `/incidents` | 🆕 proposed | ✅ | ✅ | Trips → Incident clips |
 | GET | `/incidents/<id>/clip.mp4` | 🆕 proposed | ✅ sample clip | bundled clip | Incident player + download |
-| GET | `/incidents/<id>/data.jsonl` | 🆕 **added by the app** | ✅ | ✅ | Incident sensor timeline |
+| GET | `/incidents/<id>/data.jsonl` | 🆕 **added by the app** | ✅ | ✅ | not read since the clip player redesign |
 | GET | `/incidents/<id>/meta.json` | 🆕 proposed | ✅ | — | (not read by the app yet) |
 | POST | `/system/restart`, `/system/shutdown` | 🆕 proposed | ✅ (logged, ignored) | ✅ | Diagnostics → Controls |
 
@@ -176,6 +176,10 @@ The Pi writes `incidents/<id>/clip.avi` at once, then `clip.mp4` (ffmpeg, low pr
 
 ## `GET /incidents/<id>/clip.mp4` (proposed)
 
+The app sends `Authorization: Bearer <owner secret>` on the list and the clip, resumes with
+`Range: bytes=<have>-` and `If-Range: <etag>` (pi-link 1.8), and asks port 8081 first.
+`size_bytes` and `expires_at_ms` in the list are read when present.
+
 H.264 MP4 (phones cannot play MJPEG AVI), 25 s: 15 s before + 10 s after `t_crash`. The app
 streams it in `expo-video` and can save it under the app's documents folder.
 
@@ -195,15 +199,16 @@ The app asks for a native confirmation first.
 
 ## Pairing QR code
 
-A standard Wi-Fi QR with one extra field, so any phone camera can still join the hotspot:
+A standard Wi-Fi QR with extra fields, so any phone camera can still join the hotspot
+(`contracts/pi-link/CONTRACT.md` §Pairing is authoritative):
 
 ```
-WIFI:T:WPA;S:RTDMS-Pi;P:<password>;U:http://10.42.0.1:8080;;
+WIFI:T:WPA;S:<ssid>;P:<password>;U:http://10.42.0.1:8080;B:<ble name>;K:<setup code>;V:1;;
 ```
 
-`U:` (base URL) is optional; without it the app uses `http://10.42.0.1:8080`. A bare
-`http://host:port` QR also works (mock Pi on a laptop). Special characters in fields are escaped
-with `\` as in the Wi-Fi QR format. Parser + tests: `parseQr` in `src/pi/parse.ts`.
+The app needs `K` (16-character setup code, also typed as `XXXX-XXXX-XXXX-XXXX`); it derives the
+hotspot password from it. Parser: `parseUnitLabel` in `src/pi/pairing-code.ts`. A paired unit
+requires `Authorization: Bearer <owner secret>` on every HTTP request, the stream included.
 On Android the app joins with `WifiNetworkSpecifier` and binds its process to that network
 (`sahi-native` `joinWifi`), because the hotspot has no internet and Android would otherwise send
 requests for `10.42.0.1` over mobile data.

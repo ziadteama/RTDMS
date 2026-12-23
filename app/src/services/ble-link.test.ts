@@ -4,7 +4,7 @@ import { requestBlePermissions } from '@/pi/ble/permissions';
 import { useSecure } from '@/state/secure';
 import { useSettings } from '@/state/settings';
 
-import { startBleLink } from './ble-link';
+import { holdBleLink, startBleLink } from './ble-link';
 
 jest.mock('expo-sqlite/kv-store', () => ({
   Storage: { getItemSync: jest.fn(() => null), setItemSync: jest.fn(), removeItemSync: jest.fn(), clearSync: jest.fn() },
@@ -95,4 +95,32 @@ describe('startBleLink', () => {
     await flush();
     expect(link.state).toBe('idle');
   });
+});
+
+it('lets go of the unit while pairing holds it, and takes it back', async () => {
+  useSettings.getState().set({ bleName: 'RTDMS-Pi' });
+  useSecure.getState().setPiToken(TOKEN);
+  const stop = startBleLink();
+  await flush();
+  const release = holdBleLink();
+  expect(link.state).toBe('idle');
+  release();
+  release();
+  await flush();
+  expect(link.state).toBe('scanning');
+  stop();
+});
+
+it('does not start an unauthenticated link in a release build', async () => {
+  const globals = globalThis as unknown as { __DEV__: boolean };
+  globals.__DEV__ = false;
+  try {
+    useSettings.getState().set({ bleName: 'RTDMS-Pi' });
+    const stop = startBleLink();
+    await flush();
+    expect(link.state).toBe('idle');
+    stop();
+  } finally {
+    globals.__DEV__ = true;
+  }
 });

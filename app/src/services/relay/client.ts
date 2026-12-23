@@ -1,125 +1,49 @@
-import { getInstallId } from '@/state/secure';
-import { getRelayConfig, type RelayConfig } from './config';
-import {
-  parseDeleteResponse,
-  parseHealthResponse,
-  parseRegisterResponse,
-  parseSosGetResponse,
-  parseSosPostResponse,
-} from './parse';
-import type {
-  DeleteRegisterResponse,
-  HealthResponse,
-  RegisterContact,
-  RegisterResponse,
-  SosGetResponse,
-  SosPostResponse,
-  SosRequestPayload,
-} from './types';
+import { parseContact, parseContacts, parseEmergency } from './parse';
+import { session, type CloudSession } from './session';
+import type { CloudContact, CloudEmergency, EmergencyCreate } from './types';
 
-export type RelayClientDeps = {
-  fetch?: typeof fetch;
-  getInstallId?: () => string;
-  getConfig?: () => RelayConfig | null;
-  timeoutSosMs?: number;
-  timeoutDefaultMs?: number;
-};
+export type EmergencyResult = { status: number; emergency: CloudEmergency | null };
 
-export type RelayClient = {
-  register(driverName: string, contacts: RegisterContact[]): Promise<RegisterResponse | null>;
-  sendSos(payload: SosRequestPayload): Promise<SosPostResponse | null>;
-  sosStatus(clientId: string): Promise<SosGetResponse | null>;
-  unregister(): Promise<DeleteRegisterResponse | null>;
-  health(): Promise<HealthResponse | null>;
-};
-
-export function createRelayClient(deps: RelayClientDeps = {}): RelayClient {
-  const fetchFn = deps.fetch ?? globalThis.fetch;
-  const fetchInstallId = deps.getInstallId ?? getInstallId;
-  const fetchConfig = deps.getConfig ?? getRelayConfig;
-  const timeoutSosMs = deps.timeoutSosMs ?? 8_000;
-  const timeoutDefaultMs = deps.timeoutDefaultMs ?? 10_000;
-
-  async function request(path: string, options: { method: 'GET' | 'POST' | 'DELETE'; body?: unknown; timeoutMs: number; auth: boolean }) {
-    const config = fetchConfig();
-    if (!config && options.auth) return null;
-    const url = `${config?.baseUrl ?? ''}${path}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs);
-    try {
-      const headers: Record<string, string> = {};
-      if (options.auth && config) {
-        headers['Authorization'] = `Bearer ${config.apiKey}`;
-        headers['X-Install-Id'] = fetchInstallId();
-      }
-      if (options.body !== undefined) {
-        headers['Content-Type'] = 'application/json';
-      }
-      const res = await fetchFn(url, {
-        method: options.method,
-        headers,
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-        signal: controller.signal,
-      });
-      if (!res.ok) return null;
-      return await res.json().catch(() => null);
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
+/** The driver side of the v2 API. Null = not set up or unreachable. */
+export function createSosClient(cloud: CloudSession) {
+  const emergency = async (method: 'GET' | 'POST', path: string, body?: unknown, beforeSend?: () => boolean): Promise<EmergencyResult | null> => {
+    const res = await cloud.request({ method, path, body, beforeSend });
+    return res && { status: res.status, emergency: res.status < 300 ? parseEmergency(res.body) : null };
+  };
+  const at = (clientId: string) => `/emergencies/${encodeURIComponent(clientId)}`;
+  const contactAction = async (id: string, action: 'invite' | 'revoke') => {
+    const res = await cloud.request({ method: 'POST', path: `/contacts/${encodeURIComponent(id)}/${action}` });
+    return res && { status: res.status, contact: res.status === 200 ? parseContact(res.body) : null };
+  };
   return {
-    async register(driverName: string, contacts: RegisterContact[]): Promise<RegisterResponse | null> {
-      const data = await request('/v1/register', {
-        method: 'POST',
-        body: { driver_name: driverName, contacts },
-        timeoutMs: timeoutDefaultMs,
-        auth: true,
-      });
-      return parseRegisterResponse(data);
+    configured: cloud.configured,
+    registered: cloud.registered,
+    /**
+     * Replaces the cloud's contact list. A new contact's row carries its invite code, once.
+     * `driverPhone`: a number to share, null to delete it, omitted to leave it as it is.
+     */
+    async syncContacts(
+      driverName: string, contacts: { name: string; phone: string; active?: boolean }[], driverPhone?: string | null,
+    ): Promise<CloudContact[] | null> {
+      const res = await cloud.request({ method: 'PUT', path: '/contacts', body: {
+        driver_name: driverName.slice(0, 60) || 'Driver',
+        driver_phone: driverPhone,
+        contacts: contacts.map(({ name, phone, active }) => ({ name: name.slice(0, 60), phone, active })),
+      } });
+      return res?.status === 200 ? parseContacts(res.body) : null;
     },
-
-    async sendSos(payload: SosRequestPayload): Promise<SosPostResponse | null> {
-      const data = await request('/v1/sos', {
-        method: 'POST',
-        body: payload,
-        timeoutMs: timeoutSosMs,
-        auth: true,
-      });
-      return parseSosPostResponse(data);
-    },
-
-    async sosStatus(clientId: string): Promise<SosGetResponse | null> {
-      const data = await request(`/v1/sos/${encodeURIComponent(clientId)}`, {
-        method: 'GET',
-        timeoutMs: timeoutDefaultMs,
-        auth: true,
-      });
-      return parseSosGetResponse(data);
-    },
-
-    async unregister(): Promise<DeleteRegisterResponse | null> {
-      const data = await request('/v1/register', {
-        method: 'DELETE',
-        timeoutMs: timeoutDefaultMs,
-        auth: true,
-      });
-      return parseDeleteResponse(data);
-    },
-
-    async health(): Promise<HealthResponse | null> {
-      const config = fetchConfig();
-      if (!config) return null;
-      const data = await request('/v1/health', {
-        method: 'GET',
-        timeoutMs: timeoutDefaultMs,
-        auth: false,
-      });
-      return parseHealthResponse(data);
-    },
+    /** A fresh invite code; any older one stops working. */
+    invite: (contactId: string) => contactAction(contactId, 'invite'),
+    revoke: (contactId: string) => contactAction(contactId, 'revoke'),
+    create: (input: EmergencyCreate, beforeSend?: () => boolean) => emergency('POST', '/emergencies', input, beforeSend),
+    get: (clientId: string) => emergency('GET', at(clientId)),
+    /** Stops queued cloud sends without telling anyone. */
+    cancel: (clientId: string) => emergency('POST', `${at(clientId)}/cancel`, { reason: 'driver_ok' }),
+    /** Stops queued sends and tells those already reached that the driver is OK. */
+    retract: (clientId: string) => emergency('POST', `${at(clientId)}/retract`, { reason: 'driver_ok' }),
+    unregister: cloud.remove,
   };
 }
 
-export const relay = createRelayClient();
+export type SosClient = ReturnType<typeof createSosClient>;
+export const relay = createSosClient(session);

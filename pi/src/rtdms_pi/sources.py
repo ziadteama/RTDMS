@@ -13,6 +13,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from .config import RuntimeConfig
 from .garmin_source import GarminPhysioSource as GarminPhysioSource
+from .http_auth import protected
+from .incidents.frames import ClipRecorder
+from .ownership import Ownership
 from .state import FaceReport, PhoneReport, PhysioReport
 
 
@@ -122,6 +125,7 @@ def map_status(status: dict[str, Any], t: float) -> FrameResult:
             else None,
             phone_score=number(hybrid.get("phone_score")),
             sustained_phone_ms=number(hybrid.get("sustained_phone_ms")),
+            ear_phone_score=number(hybrid.get("ear")),
         )
     return FrameResult(
         face, phone, number(status.get("fps")) or 0.0, number(status.get("temp_c")), True, t
@@ -142,7 +146,11 @@ class StreamPipelineSource:
 
     def __init__(self, config: RuntimeConfig, clock: Callable[[], float] = time.monotonic) -> None:
         self.config, self.clock = config, clock
+        self.owner: Ownership | None = None
+        self._server: Any = None
         self.shared: Any = None  # boundary to the untyped upstream script
+        self.clip: ClipRecorder | None = None
+        self._frame_t: float | None = None  # capture time of the frame being processed
         self._thread: threading.Thread | None = None
         self._last: float | None = None
 
@@ -173,6 +181,18 @@ class StreamPipelineSource:
 
         class _HookedShared(Shared):
             _ready = False
+            _jpeg: bytes | None = None
+
+            @property
+            def jpeg(self) -> bytes | None:
+                return self._jpeg
+
+            @jpeg.setter
+            def jpeg(self, value: bytes | None) -> None:
+                # Set only while a viewer is connected, after process() on the same thread.
+                self._jpeg = value
+                if self._ready and value is not None:
+                    owner._offer_jpeg(value)
 
             @property
             def status(self) -> dict[str, Any]:
@@ -191,10 +211,17 @@ class StreamPipelineSource:
         if self.config.stream_port:
             # Same page, MJPEG, /status and /calibrate as the standalone camera service; frames are
             # only encoded while a viewer is connected.
-            server = stream.DualStackServer(
-                (self.config.host, self.config.stream_port), stream.make_handler(self.shared)
+            if self.owner is None:
+                raise RuntimeError("stream requires ownership provider")
+            handler = protected(stream.make_handler(self.shared), self.owner)
+            self._server = stream.DualStackServer(
+                (self.config.host, self.config.stream_port), handler
             )
-            threading.Thread(target=server.serve_forever, daemon=True, name="stream-http").start()
+            threading.Thread(
+                target=self._server.serve_forever, daemon=True, name="stream-http"
+            ).start()
+
+        self._tap_pipeline(stream)
 
         def run() -> None:
             try:
@@ -204,6 +231,35 @@ class StreamPipelineSource:
 
         self._thread = threading.Thread(target=run, daemon=True, name="vision")
         self._thread.start()
+
+    def _tap_pipeline(self, stream: Any) -> None:
+        """See each frame's driver view and capture time without changing stream.py."""
+        make = getattr(stream, "DistractionPipeline", None)
+        if self.clip is None or make is None:
+            return
+        make = getattr(make, "_untapped", make)
+
+        def tapped(*args: Any, **kwargs: Any) -> Any:
+            pipe = make(*args, **kwargs)
+            process = pipe.process
+
+            def process_and_tap(frame: Any, t: float) -> Any:
+                result = process(frame, t)
+                self._frame_t = t  # monotonic, stamped by the camera thread
+                # With a viewer the stream encodes this view itself: reuse that JPEG instead.
+                if self.clip is not None and not getattr(self.shared, "viewers", 0):
+                    self.clip.offer_view(result.view, t)
+                return result
+
+            pipe.process = process_and_tap
+            return pipe
+
+        tapped._untapped = make  # type: ignore[attr-defined]
+        stream.DistractionPipeline = tapped
+
+    def _offer_jpeg(self, jpeg: bytes) -> None:
+        if self.clip is not None and self._frame_t is not None:
+            self.clip.offer_jpeg(jpeg, self._frame_t)
 
     def start_calibration(self) -> None:
         if self.shared is None:
@@ -216,6 +272,9 @@ class StreamPipelineSource:
         self.shared.submit_phone_calibration(profile)
 
     def stop(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
         if self.shared is not None:
             with self.shared.cond:
                 self.shared.running = False

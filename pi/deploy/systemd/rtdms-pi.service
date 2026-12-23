@@ -3,11 +3,12 @@ Description=RTDMS Pi runtime
 After=network.target
 
 [Service]
+Environment=RTDMS_PAIRING_PIN=17
 # Create this dedicated account and grant video/GPIO access during provisioning.
 User=rtdms
 WorkingDirectory=/opt/rtdms
 # Defaults are hardware-free. Add --camera --buzzer gpio after hardware bring-up.
-ExecStart=/opt/rtdms/venv/bin/rtdms-pi
+ExecStart=/opt/rtdms/venv/bin/rtdms-pi --production
 Restart=on-failure
 Nice=10
 CPUWeight=20

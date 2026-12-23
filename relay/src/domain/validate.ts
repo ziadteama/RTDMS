@@ -6,10 +6,13 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 export interface ValidContact {
   name: string;
   phone: string;
+  active?: boolean;
+  sms_only?: boolean;
 }
 
 export interface ValidRegisterPayload {
   driverName: string;
+  driverPhone?: string | null;
   contacts: ValidContact[];
 }
 
@@ -72,10 +75,15 @@ function parseAndDeduplicateContacts(
     if (!isValidPhone(c["phone"])) {
       return { error: "invalid_phone" };
     }
+    for (const flag of [c.active, c.sms_only]) {
+      if (flag !== undefined && typeof flag !== "boolean") return { error: "invalid_contact_flags" };
+    }
     const phone = (c["phone"] as string).trim();
     if (!seenPhones.has(phone)) {
       seenPhones.add(phone);
-      contacts.push({ name: (c["name"] as string).trim(), phone });
+      contacts.push({ name: (c["name"] as string).trim(), phone,
+        ...(typeof c.active === "boolean" ? { active: c.active } : {}),
+        ...(typeof c.sms_only === "boolean" ? { sms_only: c.sms_only } : {}) });
     }
   }
 
@@ -93,6 +101,8 @@ export function validateRegisterPayload(
     return { ok: false, error: "invalid_driver_name" };
   }
 
+  const driverPhone = b.driver_phone;
+  if (driverPhone != null && !isValidPhone(driverPhone)) return { ok: false, error: "invalid_driver_phone" };
   const parsed = parseAndDeduplicateContacts(b["contacts"]);
   if ("error" in parsed) {
     return { ok: false, error: parsed.error };
@@ -103,23 +113,33 @@ export function validateRegisterPayload(
     data: {
       driverName: (b["driver_name"] as string).trim(),
       contacts: parsed.contacts,
+      driverPhone,
     },
   };
 }
 
 
 export function emergency(b: Record<string, unknown>): Input | undefined {
-  if (!isValidUuid(b.client_id) || !isValidKind(b.kind) || !Number.isSafeInteger(b.t_event)) return;
+  if (!isValidUuid(b.client_id) || !isValidKind(b.kind) || !timestamp(b.t_event)) return;
   const channels = b.channels === undefined ? ["sms", "push"] : b.channels;
   if (!Array.isArray(channels) || channels.some(c => c !== "sms" && c !== "push")
     || new Set(channels).size !== channels.length) return;
-  let location: Input["location"] = null;
-  if (b.location != null) {
-    const { lat, lon, accuracy_m, fix_at } = b.location as NonNullable<Input["location"]>;
+  const location = parseLocation(b.location);
+  if (location === undefined) return;
+  return { client_id: b.client_id.toLowerCase(), kind: b.kind, t_event: b.t_event, channels, location };
+}
+
+function timestamp(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && Math.abs(value) <= 8.64e15;
+}
+
+export function parseLocation(value: unknown): Input["location"] | undefined {
+  if (value == null) return null;
+  if (typeof value === "object") {
+    const { lat, lon, accuracy_m, fix_at } = value as NonNullable<Input["location"]>;
     if (typeof lat !== "number" || typeof lon !== "number" || !validateCoordinates(lat, lon)) return;
     if (accuracy_m !== undefined && (!Number.isFinite(accuracy_m) || accuracy_m < 0)) return;
-    if (fix_at !== undefined && !Number.isSafeInteger(fix_at)) return;
-    location = { lat, lon, accuracy_m, fix_at };
+    if (fix_at !== undefined && !timestamp(fix_at)) return;
+    return { lat, lon, accuracy_m, fix_at };
   }
-  return { client_id: b.client_id.toLowerCase(), kind: b.kind, t_event: b.t_event as number, channels, location };
 }

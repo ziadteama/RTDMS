@@ -6,11 +6,12 @@
  */
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import SahiNative from '@modules/sahi-native';
 import { armState, gpsLost } from '@/crash/arm-state';
 import { CrashMonitor, synthesizeCrash, unpackMotion, type CrashExtras } from '@/crash/detector';
+import { heldMoment } from '@/demo/hold';
 import { speedAt } from '@/demo/scenario';
 import { t } from '@/i18n';
 import { DemoTransport } from '@/pi/transport';
@@ -36,14 +37,14 @@ const recentSpeeds: { t: number; kmh: number }[] = [];
 function onFix(loc: Location.LocationObject): void {
   const kmh = loc.coords.speed != null && loc.coords.speed >= 0 ? loc.coords.speed * 3.6 : null;
   if (useSettings.getState().demo) {
-    setLive({ location: { lat: loc.coords.latitude, lon: loc.coords.longitude, at: loc.timestamp } });
+    setLive({ location: { lat: loc.coords.latitude, lon: loc.coords.longitude, accuracy: loc.coords.accuracy, at: loc.timestamp } });
     return; // demo speed comes from the scenario
   }
   recordSpeed(loc.timestamp, kmh);
   setLive({
     speedKmh: kmh,
     gpsAt: loc.timestamp,
-    location: { lat: loc.coords.latitude, lon: loc.coords.longitude, at: loc.timestamp },
+    location: { lat: loc.coords.latitude, lon: loc.coords.longitude, accuracy: loc.coords.accuracy, at: loc.timestamp },
   });
 }
 
@@ -116,20 +117,31 @@ export function startMonitor(): () => void {
     while (hr.length && hr[0]!.t < now - 60_000) hr.shift();
   });
 
+  // Android can refuse a foreground service; it is retried each time the app comes forward.
+  const startService = () =>
+    Location.startLocationUpdatesAsync(LOCATION_TASK, {
+      accuracy: Location.Accuracy.BestForNavigation,
+      timeInterval: 1000,
+      distanceInterval: 0,
+      foregroundService: {
+        notificationTitle: t('service.title'),
+        notificationBody: t('service.starting'),
+        killServiceOnDestroy: false,
+      },
+    }).catch(() => setLive({ gpsAt: null, serviceRefused: true }));
+  const warm = () => { if (!demo) SahiNative?.warmLocation?.(); };
+  warm();
+  const app = AppState.addEventListener('change', (state) => {
+    if (state === 'active') warm();
+    if (state === 'active' && Platform.OS === 'android' && useLive.getState().serviceRefused)
+      void locationPermission().then((granted) => (granted && !stopped ? startService() : undefined));
+  });
+
   void (async () => {
     if (!(await locationPermission())) {
       setLive({ gpsAt: null, speedKmh: null });
     } else if (Platform.OS === 'android') {
-      await Location.startLocationUpdatesAsync(LOCATION_TASK, {
-        accuracy: Location.Accuracy.BestForNavigation,
-        timeInterval: 1000,
-        distanceInterval: 0,
-        foregroundService: {
-          notificationTitle: t('service.title'),
-          notificationBody: t('service.body'),
-          killServiceOnDestroy: false,
-        },
-      }).catch(() => setLive({ gpsAt: null }));
+      await startService();
     } else {
       watch = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 1000, distanceInterval: 0 },
@@ -151,7 +163,7 @@ export function startMonitor(): () => void {
     timers.push(
       setInterval(() => {
         const transport = pi();
-        const kmh = transport instanceof DemoTransport ? speedAt(transport.now()) : 0;
+        const kmh = transport instanceof DemoTransport && !heldMoment() ? speedAt(transport.now()) : 0;
         motionAt = Date.now();
         recordSpeed(Date.now(), kmh);
         setLive({ speedKmh: kmh, gpsAt: Date.now() });
@@ -162,6 +174,7 @@ export function startMonitor(): () => void {
 
   return () => {
     stopped = true;
+    app.remove();
     stopUnresponsive();
     unsub();
     timers.forEach(clearInterval);

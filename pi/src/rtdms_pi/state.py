@@ -46,6 +46,7 @@ class PhoneReport:
     phone_p: float | None = None
     phone_score: float | None = None
     sustained_phone_ms: float | None = None
+    ear_phone_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -163,7 +164,9 @@ class RuntimeState:
             physio = s.physio
             if physio is not None and not 0 <= now - physio.t <= self.physio_stale_s:
                 physio = None
-            vehicle_fresh = s.vehicle_t is not None and 0 <= now - s.vehicle_t <= self.vehicle_stale_s
+            vehicle_fresh = (
+                s.vehicle_t is not None and 0 <= now - s.vehicle_t <= self.vehicle_stale_s
+            )
             return replace(
                 s,
                 t=now,

@@ -4,7 +4,7 @@ tags:
   - backlog
   - status
 status: current
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 # Open Items and Next Steps
@@ -12,6 +12,32 @@ updated: 2026-11-30
 ↑ [[Home]] | [[Project Log 2026-11]] | [[MVP Readiness]] | [[Orchestration Playbook]]
 
 The single list of what is **not** done. Update it when something moves.
+
+## Sahi 1.0, now (23 Dec) — detail in [[Project Log 2026-12]]
+
+Tasks live in Linear (project Sahi 1.0, team SAH). Sections below dated November are history where they disagree with this table: WhatsApp is retired, and PR #94, the CARLA, vehicle-signal, crash-alarm and Headlights branches are merged.
+
+The whole app is built on `app/sahi-1-0`. **Nothing from it is on `main` yet.** Start with [[Handoff 2026-12-23]].
+
+| Item | State |
+|---|---|
+| SOS hardening from the review (SAH-7, SAH-20, SAH-23) | merged into `app/sahi-1-0`; not run on a phone yet |
+| Unit: owner session per Bluetooth device, sensitivity, pause (`pi/link-hardening`, SAH-17, SAH-25) | reviewed and merged into `app/sahi-1-0`; needs a real Pi check with phone and Garmin together |
+| Invites sent from the driver's phone (`app/driver-invites`, SAH-42) | reviewed and merged into `app/sahi-1-0`; 60 relay tests pass, Postgres included. Not tried on a phone |
+| First real push alert on the realme (SAH-41) | needs the invite branch merged; Firebase is ready |
+| SOS on the phone: deep sleep, exact alarms denied, reboot, force-stop, two contacts, Android 16 | not tested |
+| App pause and capabilities from contract 1.9 | built (`services/pause-sync.ts`), unit tests; needs a real unit |
+| Egyptian Arabic alert voice (SAH-61, ADR-023, branch `app/egyptian-voice`) | built, unit tests; try on the Huawei then the realme: delay, music, Bluetooth, screen off, during a call. Re-record on a paid plan before real users |
+| Arabic and English screens, including «أنا تمام» on the SOS button (SAH-60) | later, when both languages are supported |
+| Side-by-side check of every screen against the wireframes | partly done |
+| Tests for the contact and settings screens (inbox, consent, invite, delete dialogs) | open |
+| Real Pi check: phone, Garmin, camera and buzzer together | needs the Pi |
+| Backup SOS text from the cloud (SAH-40) | parked for the pilot: no paid SMS provider |
+| Host the relay (SAH-44) | needs a Google Cloud billing decision |
+| Encrypt the phone-to-unit link (SAH-59) | before real customers |
+| Unit over-the-air updates (SAH-51) | not supported yet |
+| Drinking alerts | off: the camera flag cannot tell a cup from food |
+| CI: the physiology job fails (lint, SAH-4) | open |
 
 ## Live demo (23 Nov evening) — detail in [[Demo Prep 2026-11-23]]
 

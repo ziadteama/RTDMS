@@ -7,6 +7,7 @@ import jsonschema
 import pytest
 from dms_fusion import AlertPattern, FusionDecision
 
+from rtdms_pi.ble.contract import contract_dir
 from rtdms_pi.clock import PhoneClock
 from rtdms_pi.payloads import (
     alert_payload,
@@ -19,7 +20,7 @@ from rtdms_pi.state import FaceReport, PhoneReport, PhysioReport, Snapshot
 
 CLOCK = PhoneClock(wall=lambda: 100.0)
 
-CONTRACT = Path(__file__).resolve().parents[2] / "contracts/pi-link"
+CONTRACT = contract_dir()
 
 
 def validate(name: str, payload: dict[str, object]) -> None:

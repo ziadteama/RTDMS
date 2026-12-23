@@ -21,12 +21,14 @@ class Char(IntEnum):
     HEALTH = 10
     WATCH_ALERT = 11  # 0b: 2 raw bytes for the Garmin watch, not JSON (contract v1.3)
 
+    PAIRING = 12
+
     @property
     def uuid(self) -> str:
         return phone_uuid(self)
 
 
 def phone_uuid(nn: int) -> str:
-    if not 1 <= nn <= 11:
+    if not 1 <= nn <= 12:
         raise ValueError("unknown phone characteristic")
     return "1375193a-7edb-4a34-b3f2-18130239" + f"{nn:04x}"

@@ -4,7 +4,7 @@ tags: [product-docs, adr]
 status: accepted
 date: 2026-11-21
 supersedes: null
-superseded_by: null
+superseded_by: "[[ADR-023 Recorded Egyptian Arabic alert voice]] (spoken alerts only)"
 owner: unassigned
 created: 2026-12-21
 sources: "[[Mobile App End-User Scope]]; [[Project Log 2026-11]] (D8, D9)"

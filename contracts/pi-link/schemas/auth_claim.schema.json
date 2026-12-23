@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "auth_claim",
+  "description": "Normal session: token = owner secret. Claim: token = setup code (dashes and case ignored), claim = true, owner_secret = new secret. Unknown fields are rejected.",
+  "type": "object",
+  "required": [
+    "token",
+    "claim",
+    "owner_secret"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "token": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 64
+    },
+    "contract": {
+      "type": "integer"
+    },
+    "claim": {
+      "const": true
+    },
+    "owner_secret": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{32,64}$"
+    }
+  },
+  "dependentRequired": {
+    "claim": [
+      "owner_secret"
+    ],
+    "owner_secret": [
+      "claim"
+    ]
+  }
+}

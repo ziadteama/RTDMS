@@ -1,12 +1,16 @@
 import { parseAlert } from '@/pi/parse';
 import { INITIAL_LIVE, setLive, useLive } from '@/state/live';
-import { db } from '@/state/db';
+import type { SosSnapshot } from '@modules/sahi-native';
+import { snapshots } from './sos-controller';
 
 import { triggerSos } from './emergency';
 import { startUnresponsiveMonitor } from './unresponsive';
 
-jest.mock('./emergency', () => ({ triggerSos: jest.fn() }));
-jest.mock('@/state/db', () => ({ db: { incidents: jest.fn(() => []) } }));
+jest.mock('./emergency', () => ({ triggerSos: jest.fn(() => 42) }));
+jest.mock('./sos-controller', () => ({
+  snapshots: jest.fn(() => []),
+  active: (row: SosSnapshot) => row.stage === 'COUNTDOWN',
+}));
 const alert = (emergency?: 'unresponsive' | 'crash') => parseAlert({ pattern: 'max', reasons: [], t: 1, emergency });
 beforeEach(() => { jest.clearAllMocks(); useLive.setState(INITIAL_LIVE); });
 
@@ -33,7 +37,7 @@ test('a vehicle crash from the Pi starts the crash SOS', () => {
 });
 
 test('does not start another unresponsive SOS while one is pending', () => {
-  jest.mocked(db.incidents).mockReturnValueOnce([{ kind: 'unresponsive', outcome: 'pending' }] as ReturnType<typeof db.incidents>);
+  jest.mocked(snapshots).mockReturnValueOnce([{ kind: 'unresponsive', stage: 'COUNTDOWN' } as SosSnapshot]);
   setLive({ connection: 'online', alert: alert('unresponsive') });
   const stop = startUnresponsiveMonitor();
   expect(triggerSos).not.toHaveBeenCalled();
@@ -43,11 +47,28 @@ test('does not start another unresponsive SOS while one is pending', () => {
 test('does not start an unresponsive SOS while a crash or manual SOS is counting down', () => {
   for (const kind of ['crash', 'manual'] as const) {
     jest.clearAllMocks();
-    jest.mocked(db.incidents).mockReturnValueOnce([{ kind, outcome: 'pending' }] as ReturnType<typeof db.incidents>);
+    jest.mocked(snapshots).mockReturnValueOnce([{ kind, stage: 'COUNTDOWN' } as SosSnapshot]);
     useLive.setState(INITIAL_LIVE);
     setLive({ connection: 'online', alert: alert('unresponsive') });
     const stop = startUnresponsiveMonitor();
     expect(triggerSos).not.toHaveBeenCalled();
     stop();
   }
+});
+
+test('retries a Pi emergency after a failed trigger and latches only after native acceptance', () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(100_000);
+  jest.mocked(triggerSos).mockReturnValueOnce(-1);
+  const stop = startUnresponsiveMonitor();
+  try {
+    setLive({ connection: 'online', alert: alert('crash') });
+    setLive({ alert: alert('crash') });
+    expect(triggerSos).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(105_000);
+    setLive({ alert: alert('crash') });
+    expect(triggerSos).toHaveBeenCalledTimes(2);
+    now.mockReturnValue(120_000);
+    setLive({ alert: alert('crash') });
+    expect(triggerSos).toHaveBeenCalledTimes(2);
+  } finally { stop(); now.mockRestore(); }
 });

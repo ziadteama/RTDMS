@@ -1,88 +1,42 @@
 import type { Contact } from '@/state/secure';
-import type { RelayClient } from './client';
+
+import type { SosClient } from './client';
 import { syncRelayContacts } from './contacts';
-import type { RegisterResponse } from './types';
 
-describe('syncRelayContacts & registration status mapping', () => {
-  const sampleContacts: Contact[] = [
-    { id: '1', name: 'Mum', phone: '01001234567' },
-    { id: '2', name: 'Dad', phone: '01009876543' },
-    { id: '3', name: 'Work', phone: '01005551111' },
-    { id: '4', name: 'Friend', phone: '01002223333' },
-  ];
+const contacts: Contact[] = [
+  { id: '1', name: 'Mum', phone: '01001234567' },
+  { id: '2', name: 'Dad', phone: '01009876543' },
+];
+const client = (over: Partial<SosClient>) => ({ configured: () => true, registered: () => true, ...over }) as SosClient;
 
-  it('normalizes numbers to E.164 and maps relay statuses correctly', async () => {
-    let capturedDriver = '';
-    let capturedList: { name: string; phone: string }[] = [];
+it('normalizes numbers and maps the service states', async () => {
+  const sync = jest.fn(async () => [
+    { id: 'a', name: 'Mum', phone_last4: '4567', status: 'accepted' as const, has_app: true },
+    { id: 'b', name: 'Dad', phone_last4: '6543', status: 'opted_out' as const, has_app: false },
+  ]);
+  const result = await syncRelayContacts('Driver', contacts, client({ syncContacts: sync }));
+  expect(sync).toHaveBeenCalledWith('Driver', [
+    expect.objectContaining({ phone: '+201001234567' }), expect.objectContaining({ phone: '+201009876543' }),
+  ]);
+  expect(result.map((c) => c.relayStatus)).toEqual(['ok', 'opted_out']);
+});
 
-    const fakeRelay: RelayClient = {
-      register: async (driverName, contacts): Promise<RegisterResponse> => {
-        capturedDriver = driverName;
-        capturedList = contacts;
-        return {
-          contacts: [
-            { phone_last4: '4567', status: 'ok' },
-            { phone_last4: '6543', status: 'opted_out' },
-            { phone_last4: '1111', status: 'invalid' },
-            { phone_last4: '3333', status: 'pending' },
-          ],
-        };
-      },
-      sendSos: async () => null,
-      sosStatus: async () => null,
-      unregister: async () => null,
-      health: async () => null,
-    };
+it('keeps contacts, marked failed, when the service is unreachable', async () => {
+  const result = await syncRelayContacts('Driver', contacts, client({ syncContacts: async () => null }));
+  expect(result).toHaveLength(2);
+  expect(result.every((c) => c.relayStatus === 'failed')).toBe(true);
+});
 
-    const result = await syncRelayContacts('Driver', sampleContacts, fakeRelay);
+it('changes nothing when the cloud path is not set up', async () => {
+  const sync = jest.fn();
+  await expect(syncRelayContacts('Driver', contacts, client({ configured: () => false, syncContacts: sync }))).resolves.toBe(contacts);
+  expect(sync).not.toHaveBeenCalled();
+});
 
-    expect(capturedDriver).toBe('Driver');
-    expect(capturedList).toEqual([
-      { name: 'Mum', phone: '+201001234567' },
-      { name: 'Dad', phone: '+201009876543' },
-      { name: 'Work', phone: '+201005551111' },
-      { name: 'Friend', phone: '+201002223333' },
-    ]);
-
-    expect(result[0]!.relayStatus).toBe('ok');
-    expect(result[1]!.relayStatus).toBe('opted_out');
-    expect(result[2]!.relayStatus).toBe('invalid');
-    expect(result[3]!.relayStatus).toBe('pending');
-  });
-
-  it('marks contacts as failed when relay call fails, but keeps contacts saved', async () => {
-    const failingRelay: RelayClient = {
-      register: async () => null, // network/server failure
-      sendSos: async () => null,
-      sosStatus: async () => null,
-      unregister: async () => null,
-      health: async () => null,
-    };
-
-    const result = await syncRelayContacts('Driver', sampleContacts, failingRelay);
-
-    expect(result).toHaveLength(4);
-    for (const c of result) {
-      expect(c.relayStatus).toBe('failed');
-      expect(c.phone.startsWith('+20')).toBe(true);
-    }
-  });
-
-  it('calls unregister when contacts list is empty', async () => {
-    let unregisterCalled = false;
-    const fakeRelay: RelayClient = {
-      register: async () => null,
-      sendSos: async () => null,
-      sosStatus: async () => null,
-      unregister: async () => {
-        unregisterCalled = true;
-        return { ok: true };
-      },
-      health: async () => null,
-    };
-
-    const result = await syncRelayContacts('Driver', [], fakeRelay);
-    expect(unregisterCalled).toBe(true);
-    expect(result).toEqual([]);
-  });
+it('clears the service list only for a registered install', async () => {
+  const sync = jest.fn(async () => []);
+  await syncRelayContacts('Driver', [], client({ registered: () => false, syncContacts: sync }));
+  expect(sync).not.toHaveBeenCalled();
+  await syncRelayContacts('Driver', [], client({ syncContacts: sync }));
+  expect(sync).toHaveBeenCalledWith('Driver', []);
 });

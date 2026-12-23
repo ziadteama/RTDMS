@@ -216,4 +216,49 @@ describe('PlxBleLink', () => {
     expect(link.state).toBe('online');
     expect(link.btOff).toBe(false);
   });
+
+  const authWrites = () => fakeDevice.writes.filter((w) => w.charUuid === CHAR_UUID.AUTH).length;
+
+  it('authenticates again when notifications stop for more than 3 s (contract 1.8)', async () => {
+    link.start(target);
+    await flushAsync();
+    expect(authWrites()).toBe(1);
+    await jest.advanceTimersByTimeAsync(2000);
+    fakeDevice.emitMonitor(CHAR_UUID.ALERT, { pattern: 'none' });
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(authWrites()).toBe(1);
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(authWrites()).toBe(2);
+  });
+
+  it('renews an ended session once when a write is refused', async () => {
+    link.start(target);
+    await flushAsync();
+    const write = fakeDevice.writeCharacteristicWithResponseForService.bind(fakeDevice);
+    let refused = false;
+    fakeDevice.writeCharacteristicWithResponseForService = async (s, uuid, value) => {
+      if (uuid === CHAR_UUID.SETTINGS && !refused) {
+        refused = true;
+        throw { attErrorCode: 8 };
+      }
+      await write(s, uuid, value);
+    };
+    await link.writeSettings({ sensitivity: 'low' });
+    expect(authWrites()).toBe(2);
+    expect(fakeDevice.writes.at(-1)!.charUuid).toBe(CHAR_UUID.SETTINGS);
+  });
+
+  it('never connects without the owner secret in a release build', async () => {
+    const globals = globalThis as unknown as { __DEV__: boolean };
+    globals.__DEV__ = false;
+    try {
+      link.start({ name: 'RTDMS-Pi', token: null });
+      await flushAsync();
+      expect(link.state).toBe('offline');
+      expect(link.lastError).toBe('auth');
+      expect(fakeDevice.writes).toHaveLength(0);
+    } finally {
+      globals.__DEV__ = true;
+    }
+  });
 });

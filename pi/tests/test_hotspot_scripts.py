@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import stat
 import subprocess
 from pathlib import Path
 
@@ -29,25 +28,11 @@ def test_hotspot_up_dry_run(tmp_path: Path) -> None:
     assert "autoconnect no" in stdout
     assert "nmcli radio wifi on" in stdout
     assert "nmcli con up rtdms-ap" in stdout
-    expected_modify = (
-        "printf '%s\\n' '<psk from file>' | "
-        "nmcli --ask connection modify rtdms-ap wifi-sec.psk"
-    )
-    assert expected_modify in stdout
-
     # PSK argument must never appear in nmcli connection add
     first_cmd = stdout.splitlines()[0]
     assert "wifi-sec.psk" not in first_cmd
 
-    # PSK file should be created with mode 0o600
-    assert psk_file.exists()
-    mode = stat.S_IMODE(psk_file.stat().st_mode)
-    assert mode == 0o600
-
-    psk = psk_file.read_text(encoding="utf-8").strip()
-    assert len(psk) > 0
-    # stdout must never contain the PSK text
-    assert psk not in stdout
+    assert not psk_file.exists()  # only provisioning can generate credentials
 
 
 def test_hotspot_up_dfs_channel_fails(tmp_path: Path) -> None:

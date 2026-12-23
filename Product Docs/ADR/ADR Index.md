@@ -22,7 +22,7 @@ sources: [Subsystems/Project Log 2026-11.md, Subsystems/Project Log 2026-12.md, 
 | ADR-005 | Heart rate is not a fatigue detector | accepted | 2026-11-23 | [[ADR-005 Heart rate is not a fatigue detector]] |
 | ADR-006 | Garmin FR265 as proof-of-concept wearable | accepted | 2026-11-23 | [[ADR-006 Garmin FR265 as PoC wearable]] |
 | ADR-007 | Expo / React Native development build, Android only | accepted | 2026-11-21 | [[ADR-007 Expo React Native Android dev build]] |
-| ADR-008 | Sahi is a consumer end-user product, English only | accepted | 2026-11-21 | [[ADR-008 Consumer end-user product English only]] |
+| ADR-008 | Sahi is a consumer end-user product, English only (spoken alerts replaced by ADR-023) | accepted | 2026-11-21 | [[ADR-008 Consumer end-user product English only]] |
 | ADR-009 | BLE first, HTTP fallback, Wi-Fi hotspot only for video | accepted | 2026-11-22 | [[ADR-009 BLE first HTTP fallback Wi-Fi for video]] |
 | ADR-010 | Single GATT service for all phone characteristics | accepted | 2026-11-21 | [[ADR-010 Single GATT service]] |
 | ADR-011 | Eye calibration runs on the unit's own camera | accepted | 2026-11-24 | [[ADR-011 Calibration on the unit camera]] |
@@ -36,5 +36,7 @@ sources: [Subsystems/Project Log 2026-11.md, Subsystems/Project Log 2026-12.md, 
 | ADR-019 | Push carries the alert only; details fetched after sign-in | accepted | 2026-12-21 | [[ADR-019 Alert-only push]] |
 | ADR-020 | Watch "I'm OK" cancel disabled until authenticated and incident-bound | accepted | 2026-12-21 | [[ADR-020 Watch cancel disabled until authenticated]] |
 | ADR-021 | Heart rate stored on the phone by default, with disclosure and delete | accepted | 2026-12-21 | [[ADR-021 Heart rate stored on the phone by default with disclosure]] |
+| ADR-022 | Headlights is the app theme; the Night Road logo stays (replaces the palette and type of ADR-016) | accepted | 2026-12-23 | [[ADR-022 Headlights is the app theme]] |
+| ADR-023 | Alerts speak recorded Egyptian Arabic; screens stay English (replaces ADR-008 for spoken alerts) | accepted | 2026-12-23 | [[ADR-023 Recorded Egyptian Arabic alert voice]] |
 
 Backfilled 2026-12-21 from the vault; dates marked "(assumption — confirm)" inside an ADR are inferred. Decision numbers (D1…D35) refer to [[Project Log 2026-11]].

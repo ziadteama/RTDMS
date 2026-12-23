@@ -5,7 +5,7 @@
 #                                      [--dry-run] [--rollback]
 #   --ref REF     what to deploy (default origin/main, fetched first); only committed files
 #   --install     afterwards run pi/deploy/install.sh on the Pi; the rest of the arguments go to it
-#                 (e.g. --install --open)
+#                 (e.g. --install --secure)
 #   --rollback    restore the newest backup (~/rtdms-pi/.bak-*) and restart
 # Before every deploy the files about to change are saved in ~/rtdms-pi/.bak-<stamp>/code.tgz
 # (last 5 kept). Ends with check.sh --wait 120 on the Pi; its exit code is ours.

@@ -15,6 +15,8 @@ export type LiveState = {
   link: 'ble' | 'http' | null;
   /** The phone's Bluetooth is switched off, so the unit cannot be reached over Bluetooth. */
   btOff: boolean;
+  /** The unit refused this phone's pairing (an old pairing after contract 1.8): pair again. */
+  pairAgain: boolean;
   lastOkAt: number | null;
   status: PiStatus | null;
   alert: PiAlert | null;
@@ -26,16 +28,23 @@ export type LiveState = {
   /** GPS speed (km/h), null when there is no fix with speed. */
   speedKmh: number | null;
   gpsAt: number | null;
-  location: { lat: number; lon: number; at: number } | null;
+  location: { lat: number; lon: number; accuracy?: number | null; at: number } | null;
   /** Phone-only readiness: enabled, fresh GPS and IMU, recent speed above the arming floor. */
   armed: boolean;
   armReason: ArmReason;
+  /** Android is not running the monitoring service: nothing watches with the screen off. */
+  serviceRefused: boolean;
+  /** Per-category sensitivity on the unit: `saved` only after the unit sent it back. */
+  sensitivitySync: 'waiting' | 'saved' | 'unsupported' | 'failed';
+  /** Whether the unit confirmed the driver's pause or resume (pi-link 1.9). */
+  unitPause: 'waiting' | 'confirmed' | 'unsupported';
 };
 
 export const INITIAL_LIVE: LiveState = {
   connection: 'connecting',
   link: null,
   btOff: false,
+  pairAgain: false,
   lastOkAt: null,
   status: null,
   alert: null,
@@ -48,6 +57,9 @@ export const INITIAL_LIVE: LiveState = {
   location: null,
   armed: false,
   armReason: 'no_gps',
+  serviceRefused: false,
+  sensitivitySync: 'waiting',
+  unitPause: 'waiting',
 };
 
 export const useLive = create<LiveState>(() => INITIAL_LIVE);

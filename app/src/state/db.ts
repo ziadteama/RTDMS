@@ -1,48 +1,21 @@
 import { openDatabaseSync } from 'expo-sqlite';
 
-import { EMPTY_SUMMARY, type Incident, type Trip, type TripSummary } from '@/trips/model';
+import { EMPTY_SUMMARY, type Incident, type TripSummary } from '@/trips/model';
 
-import { bump, type Db } from './db-api';
+import { bump, type Db, type StoredTrip, type StoredEvent, type Clip, type ContactInfo } from './db-api';
+
+import { migrate } from './schema';
 
 export { useDbQuery, useDbVersion } from './db-api';
 
 const sql = openDatabaseSync('sahi.db');
-sql.execSync(`
-PRAGMA journal_mode = WAL;
-CREATE TABLE IF NOT EXISTS trips (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  started_at INTEGER NOT NULL,
-  ended_at INTEGER,
-  demo INTEGER NOT NULL DEFAULT 0,
-  score REAL,
-  summary TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
-  t INTEGER NOT NULL,
-  kind TEXT NOT NULL,
-  value TEXT NOT NULL,
-  detail TEXT
-);
-CREATE INDEX IF NOT EXISTS events_trip ON events(trip_id, t);
-CREATE TABLE IF NOT EXISTS hr (
-  trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
-  t INTEGER NOT NULL,
-  bpm REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS hr_trip ON hr(trip_id, t);
-CREATE TABLE IF NOT EXISTS incidents (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  trip_id INTEGER,
-  t INTEGER NOT NULL,
-  data TEXT NOT NULL
-);
-PRAGMA foreign_keys = ON;
-`);
+migrate(sql);
 
-type TripRow = { id: number; started_at: number; ended_at: number | null; demo: number; score: number | null; summary: string };
-const toTrip = (r: TripRow): Trip => ({
+type TripRow = Pick<StoredTrip, 'role' | 'scoreVersion'> & { deductions: string | null; id: number; started_at: number; ended_at: number | null; demo: number; score: number | null; summary: string };
+const toTrip = (r: TripRow): StoredTrip => ({
+  role: r.role,
+  scoreVersion: r.scoreVersion,
+  deductions: r.deductions ? JSON.parse(r.deductions) : null,
   id: r.id,
   startedAt: r.started_at,
   endedAt: r.ended_at,
@@ -60,9 +33,14 @@ export const db: Db = {
     return r.lastInsertRowId;
   },
   saveTrip(id, p) {
-    if (p.endedAt !== undefined) sql.runSync('UPDATE trips SET ended_at = ? WHERE id = ?', p.endedAt, id);
-    if (p.score !== undefined) sql.runSync('UPDATE trips SET score = ? WHERE id = ?', p.score, id);
-    if (p.summary) sql.runSync('UPDATE trips SET summary = ? WHERE id = ?', JSON.stringify(p.summary), id);
+    sql.withTransactionSync(() => {
+      if (p.role !== undefined) sql.runSync('UPDATE trips SET role = ? WHERE id = ?', p.role, id);
+      if (p.scoreVersion !== undefined) sql.runSync('UPDATE trips SET scoreVersion = ? WHERE id = ?', p.scoreVersion, id);
+      if (p.deductions !== undefined) sql.runSync('UPDATE trips SET deductions = ? WHERE id = ?', p.deductions ? JSON.stringify(p.deductions) : null, id);
+      if (p.endedAt !== undefined) sql.runSync('UPDATE trips SET ended_at = ? WHERE id = ?', p.endedAt, id);
+      if (p.score !== undefined) sql.runSync('UPDATE trips SET score = ? WHERE id = ?', p.score, id);
+      if (p.summary) sql.runSync('UPDATE trips SET summary = ? WHERE id = ?', JSON.stringify(p.summary), id);
+    });
     bump();
   },
   openTrip() {
@@ -87,19 +65,53 @@ export const db: Db = {
     sql.runSync('INSERT INTO events (trip_id, t, kind, value, detail) VALUES (?, ?, ?, ?, ?)', tripId, t, kind, value, detail);
     bump();
   },
-  events: (tripId) =>
-    sql
-      .getAllSync<{ id: number; trip_id: number; t: number; kind: string; value: string; detail: string | null }>(
-        'SELECT * FROM events WHERE trip_id = ? ORDER BY t',
-        tripId,
-      )
-      .map((r) => ({ id: r.id, tripId: r.trip_id, t: r.t, kind: r.kind as never, value: r.value, detail: r.detail })),
+  events: (tripId) => sql.getAllSync<Omit<StoredEvent, 'disputed'> & { disputed: number }>(
+    'SELECT id, trip_id AS tripId, t, kind, value, detail, disputed, note FROM events WHERE trip_id = ? ORDER BY t', tripId,
+  ).map(r => ({ ...r, disputed: r.disputed === 1 })),
+  disputeEvent(id, disputed, note = null) {
+    sql.runSync('UPDATE events SET disputed = ?, note = ? WHERE id = ?', Number(disputed), note, id);
+    bump();
+  },
+  addMonitoring(tripId, at, gapUntil = null) {
+    sql.runSync('INSERT INTO monitoring VALUES (?, ?, ?)', tripId, at, gapUntil);
+    bump();
+  },
+  monitoring: tripId => sql.getAllSync('SELECT at, gapUntil FROM monitoring WHERE trip_id = ? ORDER BY at', tripId),
+  saveClip(c) {
+    sql.runSync(`INSERT OR REPLACE INTO clips
+      (incidentId, tripId, kind, eventTime, size, downloaded, path, state, expiresAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      c.incidentId, c.tripId, c.kind, c.eventTime, c.size, c.downloaded, c.path, c.state, c.expiresAt);
+    bump();
+  },
+  clips: () => sql.getAllSync<Clip>('SELECT * FROM clips ORDER BY eventTime DESC'),
+  deleteClip(id) {
+    sql.runSync('DELETE FROM clips WHERE incidentId = ?', id);
+    bump();
+  },
+  saveContact(c) {
+    sql.runSync('INSERT OR REPLACE INTO contact_info (id, role, active, enrolment, lastTest) VALUES (?, ?, ?, ?, ?)',
+      c.id, c.role, Number(c.active), c.enrolment, c.lastTest ? JSON.stringify(c.lastTest) : null);
+    bump();
+  },
+  contact(id) {
+    const c = sql.getFirstSync<Omit<ContactInfo, 'active' | 'lastTest'> & { active: number; lastTest: string | null }>(
+      'SELECT * FROM contact_info WHERE id = ?', id);
+    return c && { ...c, active: c.active === 1, lastTest: c.lastTest ? JSON.parse(c.lastTest) : null };
+  },
+  deleteContact(id) {
+    sql.runSync('DELETE FROM contact_info WHERE id = ?', id);
+    bump();
+  },
   addHr(tripId, t, bpm) {
     sql.runSync('INSERT INTO hr (trip_id, t, bpm) VALUES (?, ?, ?)', tripId, t, bpm);
   },
   hr: (tripId) => sql.getAllSync<{ t: number; bpm: number }>('SELECT t, bpm FROM hr WHERE trip_id = ? ORDER BY t', tripId),
-  addIncident(i) {
-    const r = sql.runSync('INSERT INTO incidents (trip_id, t, data) VALUES (?, ?, ?)', i.tripId, i.t, JSON.stringify(i));
+  deleteHr() {
+    sql.runSync('DELETE FROM hr');
+    bump();
+  },
+  addIncident(i, localId) {
+    const r = sql.runSync('INSERT INTO incidents (id, trip_id, t, data) VALUES (?, ?, ?, ?)', localId ?? null, i.tripId, i.t, JSON.stringify(i));
     bump();
     return r.lastInsertRowId;
   },
@@ -125,7 +137,7 @@ export const db: Db = {
     bump();
   },
   wipe() {
-    sql.execSync('DELETE FROM events; DELETE FROM hr; DELETE FROM incidents; DELETE FROM trips;');
+    sql.execSync('DELETE FROM clips; DELETE FROM contact_info; DELETE FROM events; DELETE FROM hr; DELETE FROM incidents; DELETE FROM trips;');
     bump();
   },
 };

@@ -29,7 +29,7 @@ The secondary/returning reference test target is a Huawei Y9a (model `FRL-L22`):
 ### 1.2 Core Architectural Principles
 1. Audience & Scope: The audience is the driver of a personal car (`.cursor/rules/end-user-product.mdc`). Three tabs: **Drive**, **Trips**, **Settings**. Engineering items (hardware metrics, numeric thresholds, detector toggles, manual address entry, demo mode) live in a hidden Diagnostics screen (tap version 7 times in Settings > About).
 2. Local-Only Boundary: Zero cloud dependencies, zero external analytics, zero remote push services. All telemetry, contacts, and tokens remain strictly between the phone and your Sahi unit. Never assume Google Mobile Services (GMS) in code, even when running on devices with Google Play services present.
-3. English-Only Application: The application interface, consent statement, voice prompt cues, system notifications, and documentation are strictly English only.
+3. English-Only Application: The application interface, consent statement, system notifications, and documentation are strictly English only. Alerts and the SOS countdown are spoken in recorded Egyptian Arabic, with the phone's English voice as the fallback (ADR-023).
 4. Hybrid Link Split (`contracts/pi-link/CONTRACT.md`, `Subsystems/Phone-Pi Link.md`):
    - Bluetooth Low Energy (BLE): Always-on control, safety, and telemetry plane. Unit acts as GATT peripheral; phone acts as central. Carries alerts, status, physiology, clock synchronization, settings, and crash incident trigger writes.
    - Wi-Fi Hotspot: High-bandwidth bulk data plane only. Connects solely for setup/calibration video alignment and recorded incident clip downloads (`/incidents/*`). Live camera video is never streamed on the Drive tab while driving. The network is unbound immediately when not in active use.
@@ -110,12 +110,12 @@ stateDiagram-v2
 | `trip end` | Cleanup complete | `idle` | Set `tripId = null`; release wake lock; display trip card. |
 | `driving` / `backgrounded` | OS OEM battery manager terminates process (`SIGKILL` via ColorOS / PowerGenie) | `killed by OEM` | Hardware drops link; heartbeat ceases; process dies silently without `onDestroy()`. (Android 16 kill behavior: unverified, test on device). |
 | `killed by OEM` | User launches app from launcher | `idle` | Detect heartbeat gap; show pause banner; close stale trip in SQLite. |
-| `Any` | Device powers off or restarts | `device reboot` | OS halts; on startup broadcasts `BOOT_COMPLETED` (if permitted by ColorOS / EMUI auto-launch controls; Android 16 delivery: unverified, test on device). |
+| `Any` | Device powers off or restarts | `device reboot` | OS halts. The native SOS receiver can recover at `LOCKED_BOOT_COMPLETED`. Normal startup uses `BOOT_COMPLETED` (if permitted by ColorOS / EMUI auto-launch controls; Android 16 delivery: unverified, test on device). |
 | `device reboot` | `BOOT_COMPLETED` received or app launched | `idle` | Close stale trip; inspect heartbeat gap; re-arm monitoring if enabled. (Android 16 startup: unverified, test on device). |
 | Any active | Package update installed (`MY_PACKAGE_REPLACED`) | `app update` | Run SQLite schema migrations; re-audit permissions (Android 12+ BLE, notification, while-in-use location) and battery exemptions. |
 | `idle` / `driving` | `health.contract != app version` | `contract mismatch` | Display "Pi software mismatch" banner; keep compatible characteristics; drop invalid ones. |
-| Any operational | User selects "Forget this unit" in Settings -> Your Sahi unit | `unpair` | Clear BLE token and Wi-Fi credentials from SecureStore; disconnect BLE link. |
-| Any operational | User selects "Delete all data" in Settings -> Privacy and my data | `uninstall & deletion` | Wipe SQLite tables; wipe SecureStore; clear KV-store; restart app via `reloadAppAsync`. |
+| Any operational | User selects "Forget this unit" in Settings -> Your Sahi unit | `unpair` | Require a fresh Forget result and an unowned unit before clearing the BLE token and Wi-Fi credentials. |
+| Any operational | User selects "Delete all data" in Settings -> Privacy and my data | `uninstall & deletion` | Check and clear the native SOS journal only when idle, then wipe phone data and request cloud deletion. Unit ownership is managed through Forget this unit. |
 | Any | User uninstalls application via Android OS | `uninstall & deletion` | OS deletes application sandbox; Pi token remains until rotated on Pi. |
 
 ---

@@ -4,6 +4,7 @@
  * so Material You does not tint them purple.
  */
 import { Host, Slider, Switch } from '@expo/ui';
+import { semantics } from '@expo/ui/jetpack-compose/modifiers';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -22,7 +23,8 @@ export function Toggle({ value, onChange, label, disabled }: { value: boolean; o
   const host = useHost();
   return (
     <Host matchContents {...host}>
-      <Switch value={value} onValueChange={onChange} disabled={disabled} testID={label} />
+      <Switch value={value} onValueChange={onChange} disabled={disabled} testID={label}
+        modifiers={process.env.EXPO_OS === 'android' ? [semantics({ contentDescription: label })] : undefined} />
     </Host>
   );
 }

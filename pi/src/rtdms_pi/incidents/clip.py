@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import queue
 import subprocess
 import threading
@@ -16,9 +18,11 @@ class Mp4Transcoder:
         self,
         run: Callable[..., Any] | None = None,
         ffmpeg_bin: str = "ffmpeg",
+        timeout_s: float = 300.0,
     ) -> None:
         self.run = run or subprocess.run
         self.ffmpeg_bin = ffmpeg_bin
+        self.timeout_s = timeout_s
         self._queue: queue.Queue[Path | None] = queue.Queue()
         self._worker_thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -42,20 +46,30 @@ class Mp4Transcoder:
             "-n",
             "19",
             self.ffmpeg_bin,
+            "-nostdin",
+            "-loglevel",
+            "error",
             "-y",
             "-i",
             str(avi_path),
+            "-an",
+            "-vf",  # Android: even size, limited-range yuv420p from gray or full-range JPEG
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p",
             "-c:v",
             "libx264",
             "-preset",
             "veryfast",
             "-crf",
             "28",
+            "-threads",
+            "1",
             "-movflags",
             "+faststart",
+            "-f",  # the temporary name does not say which container
+            "mp4",
             str(tmp_mp4),
         ]
-        return self.run(cmd, check=True, capture_output=True)
+        return self.run(cmd, check=True, capture_output=True, timeout=self.timeout_s)
 
     def transcode(self, incident_dir: Path) -> bool:
         avi_path = incident_dir / "clip.avi"
@@ -70,9 +84,12 @@ class Mp4Transcoder:
             if hasattr(proc, "returncode") and proc.returncode != 0:
                 self._update_meta(meta_path, mp4_error=f"ffmpeg exit {proc.returncode}")
                 return False
-            if tmp_mp4.is_file():
+            if tmp_mp4.is_file() and tmp_mp4.stat().st_size:
+                with tmp_mp4.open("rb") as done:
+                    os.fsync(done.fileno())  # a crash may be followed by a power cut
                 tmp_mp4.replace(target_mp4)
                 self._update_meta(meta_path, clip_ready=True)
+                avi_path.unlink(missing_ok=True)
                 return True
             self._update_meta(meta_path, mp4_error="output file missing")
             return False
@@ -80,6 +97,9 @@ class Mp4Transcoder:
             self._update_meta(meta_path, mp4_error="ffmpeg missing")
             return False
         except Exception as err:
+            if getattr(err, "returncode", None) == 127:  # `nice` could not find ffmpeg
+                self._update_meta(meta_path, mp4_error="ffmpeg missing")
+                return False
             stderr = getattr(err, "stderr", None)
             if isinstance(stderr, bytes):
                 msg = stderr.decode("utf-8", errors="replace")
@@ -95,16 +115,15 @@ class Mp4Transcoder:
                     pass
 
     def _worker(self) -> None:
-        while self._running:
-            try:
-                item = self._queue.get(timeout=0.2)
-            except queue.Empty:
-                continue
+        while True:
+            item = self._queue.get()
             if item is None:
                 self._queue.task_done()
                 break
             try:
                 self.transcode(item)
+            except Exception:  # one bad directory must not end the worker
+                logging.getLogger(__name__).exception("Clip conversion failed")
             finally:
                 self._queue.task_done()
 
@@ -117,6 +136,19 @@ class Mp4Transcoder:
                 target=self._worker, daemon=True, name="mp4-transcode"
             )
             self._worker_thread.start()
+
+    def recover(self, root: Path) -> None:
+        """Re-queue clips that a restart or power cut left pending."""
+        for avi in sorted(root.glob("*/clip.avi")):
+            directory = avi.parent
+            if directory.name.startswith(".") or (directory / "clip.mp4").is_file():
+                continue
+            try:
+                meta = json.loads((directory / "meta.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if "mp4_error" not in meta:
+                self.enqueue(directory)
 
     def enqueue(self, incident_dir: Path) -> None:
         self.start()

@@ -18,7 +18,7 @@ who has never seen the code know what this is and why they would touch it?"
 The driver's own car is the face of the app: its headlights are eyes that show what the unit sees.
 Two references, combined by the user: Rivian (a drawn vehicle fills the top, rounded cards on black,
 big plain words) and Gentler Streak (a path for "your usual", a line that leaves it, sentences before
-numbers). Approved preview: [`design-preview/headlights.html`](../../design-preview/headlights.html).
+numbers). Approved design for every 1.0 screen: [`wireframes/`](wireframes/) (owner, 2026-12-23).
 
 ![Headlights in the app](screenshots/headlights.png)
 
@@ -69,12 +69,12 @@ new dev build**); the web build loads them in `theme/fonts.web.ts`.
 | `countdown` | 104 / 112 | regular, tabular | SOS |
 | `figure` | 52 / 56 | regular, tabular | tiles |
 | `metric` | 38 / 42 | regular, tabular | scores, values |
-| `title` | 32 / 36 | bold | screen and panel titles |
-| `headline` | 21 / 26 | bold | card titles, large buttons |
+| `title` | 25 / 30 | bold | screen and panel titles |
+| `headline` | 18 / 23 | bold | card titles, large buttons |
 | `metricSmall` | 20 / 26 | regular, tabular | small values |
-| `body` | 17 / 24 | regular | rows, text |
-| `label` | 16 / 21 | bold | buttons, field labels |
-| `caption` | 14 / 19 | regular | hints, times |
+| `body` | 15 / 21 | regular | rows, text |
+| `label` | 15 / 21 | bold | buttons, field labels |
+| `caption` | 13 / 18 | regular | hints, times |
 
 Sizes follow the system font size; the display sizes are capped (`components/text.tsx`) so a
 warning still fits the panel.
@@ -83,7 +83,7 @@ warning still fits the panel.
 
 - Spacing (4-pt grid): `xxs 2 · xs 4 · sm 8 · md 12 · lg 16 · gutter 20 · xl 24 · xxl 32 · xxxl 48`.
   `xs` between cards, `gutter` inside them.
-- Radius: `sm 12 · md 18` (fields) `· control 24` (buttons) `· lg 30` (cards) `· full`.
+- Radius: `sm 12 · md 16` (fields) `· control 16` (buttons) `· lg 20` (cards) `· full`.
 - Touch targets: `min 48`, `large 64` (in-car buttons), `huge 96` ("I'm OK").
 - Tab screens end with `insets.bottom + TAB_BAR.space` so the floating bar covers nothing.
 
@@ -121,7 +121,7 @@ the tabs draw but do not open anything.
 - Settings sections: Your Sahi unit, Alerts, Emergency, Privacy and my data, App, About (version tap
   7× opens Diagnostics). No numeric thresholds.
 - SOS result text states only what happened: demo, nobody to message, all messages failed, or requested.
-- English only, on screen and spoken (user decision 2026-11-21).
+- English only on screen (user decision 2026-11-21). Alerts and the SOS countdown are spoken in recorded Egyptian Arabic (ADR-023, 2026-12-23): direct orders, calm, never shouted. Lines: `assets/voice/README.md`.
 
 ## Banned
 
@@ -130,7 +130,6 @@ lead to a decision, text placed straight on ink with card colors.
 
 ## App icon and splash
 
-An open eye with a green pupil (awake, all good) on the dark background.
-Source: [`assets/images/icon-mark.svg`](../assets/images/icon-mark.svg); every PNG is rendered
-from it by `node scripts/render-icons.mjs` (adaptive foreground inside the 66 % safe zone,
-monochrome layer for themed icons, splash, favicon).
+Night Road, in car mint on ink (ADR-016 for the mark, ADR-022 for the colours). In the app it is
+`components/night-road.tsx`; every PNG is rendered by `node scripts/render-icons.mjs`
+(adaptive foreground, background and monochrome layers, splash, favicon).

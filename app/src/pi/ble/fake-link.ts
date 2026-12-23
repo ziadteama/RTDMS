@@ -1,6 +1,6 @@
 import { alertAt, physioAt, SCENARIO_LENGTH_S, statusAt } from '@/demo/scenario';
 
-import type { BleLink, BleNotify, BleNotifyKind, BleState, BleTarget, BleUnit } from './types';
+import type { BleLink, BleNotify, BleNotifyKind, BleState, BleTarget, BleUnit, PairingGatt } from './types';
 
 /**
  * In-memory BleLink for Jest, the web build and screenshots (same idea as FakeFaceSource). Tests
@@ -21,7 +21,10 @@ export class FakeBleLink implements BleLink {
     health?: () => unknown;
     command?: (body: unknown) => unknown;
     incident?: (body: unknown) => unknown;
+    open?: (deviceId: string) => PairingGatt | Promise<PairingGatt>;
   } = {};
+  /** Phone Bluetooth switch, as radioOn() reports it. */
+  radio = true;
   written: { char: 'settings' | 'command' | 'incident'; body: unknown }[] = [];
   private stateCbs = new Set<(s: BleState) => void>();
   private notifyCbs = new Set<(n: BleNotify) => void>();
@@ -80,6 +83,13 @@ export class FakeBleLink implements BleLink {
   }
   async scan(name: string) {
     return this.nearby.filter((u) => u.name === name);
+  }
+  async radioOn() {
+    return this.radio;
+  }
+  async open(deviceId: string): Promise<PairingGatt> {
+    if (!this.handlers.open) throw new Error('ble: unit unreachable');
+    return this.handlers.open(deviceId);
   }
   async readRssi() {
     return this.state === 'online' ? this.rssi : null;

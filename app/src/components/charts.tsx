@@ -68,25 +68,3 @@ export function WeekChart({ weeks }: { weeks: { week: number; score: number | nu
     </View>
   );
 }
-
-/** A thin trend line (heart rate over a trip). */
-export function Sparkline({ points, height = 64 }: { points: number[]; height?: number }) {
-  const { colors } = useTheme();
-  const [w, setW] = useState(0);
-  if (points.length < 2) return null;
-  const min = Math.min(...points);
-  const span = Math.max(1, Math.max(...points) - min);
-  // about 80 points is all a phone-wide line can show
-  const step = Math.ceil(points.length / 80);
-  const kept = points.filter((_, i) => i % step === 0);
-  const d = kept.map((p, i) => `${((w * i) / Math.max(1, kept.length - 1)).toFixed(1)} ${(3 + (height - 6) * (1 - (p - min) / span)).toFixed(1)}`).join('L');
-  return (
-    <View style={{ height }} onLayout={(e) => setW(Math.round(e.nativeEvent.layout.width))}>
-      {w > 0 ? (
-        <Svg width={w} height={height}>
-          <Path d={`M${d}`} fill="none" stroke={colors.path.line} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-        </Svg>
-      ) : null}
-    </View>
-  );
-}

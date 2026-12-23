@@ -9,7 +9,8 @@ from collections.abc import Callable, Mapping
 from types import FrameType
 from typing import Any
 
-from dms_fusion import decide
+from dms_fusion import AlertPattern, FusionDecision, decide
+from dms_fusion.policy import Sensitivity
 
 from .buzzer import PatternPlayer
 from .safety import Safety
@@ -36,6 +37,7 @@ class Runtime:
         self.frame_source, self.physio_source = frame_source, physio_source
         self.player, self.state, self.clock = player, state, clock
         self.settings_provider = settings_provider
+        self._sensitivity = Sensitivity()
         self._period = 1.0 / tick_rate
         self._lock = threading.RLock()
         self._stop = threading.Event()
@@ -61,6 +63,7 @@ class Runtime:
                 "texting": s.phone.texting,
                 "phone_score": s.phone.phone_score,
                 "sustained_phone_ms": s.phone.sustained_phone_ms,
+                "ear_phone_score": s.phone.ear_phone_score,
             }
             if s.phone
             else None
@@ -70,17 +73,27 @@ class Runtime:
         from .detector_gate import apply_settings
 
         face, phone, physio = apply_settings(settings, face, phone, physio)
+        paused = bool(settings and settings.get("paused") is True)
+        levels = settings.get("category_sensitivity", {}) if settings else {}
+        face, phone, phone_min_ms = self._sensitivity.apply(
+            face, phone, levels, s.face_t if s.camera_ok else None, self.state.stale_s
+        )
         vehicle = dict(s.vehicle) if s.vehicle is not None else None
+        safety_inputs = self.safety.inputs(s) if self.safety is not None else None
+        raw = decide(
+            face=face, phone=phone, physiology=physio, vehicle=vehicle,
+            phone_min_ms=phone_min_ms,
+            emergency=safety_inputs["emergency"] if safety_inputs is not None else None,
+            break_due=safety_inputs["break_due"] if safety_inputs is not None else False,
+        )
         episode = 0
         if self.safety is None:
-            decision = decide(face=face, phone=phone, physiology=physio, vehicle=vehicle)
+            decision = FusionDecision(AlertPattern.NONE) if paused else raw
         else:
-            raw = decide(face=face, phone=phone, physiology=physio, vehicle=vehicle,
-                         **self.safety.inputs(s))
-            out = self.safety.finish(raw, s)
+            out = self.safety.finish(raw, s, paused=paused)
             decision, episode = out.decision, out.episode
         self.state.set_decision(decision, episode)
-        self.player.set_pattern(decision.pattern)
+        self.player.set_pattern(decision.pattern, paused=paused)
 
     def diagnostics(self) -> dict[str, object]:
         """Shadow counts and watch round-trip figures for health.physio_diag (BLE and HTTP)."""

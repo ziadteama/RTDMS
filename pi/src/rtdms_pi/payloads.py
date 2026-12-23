@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from importlib.metadata import PackageNotFoundError, version
+from typing import Any
 
 from dms_fusion import FusionDecision
 
@@ -112,9 +114,11 @@ def physio_payload(snapshot: Snapshot, clock: PhoneClock) -> dict[str, object]:
     raw = p.raw
     d["watch_connected"] = raw.get("watch_connected") is True
     # Preserve HR context first; diagnostics and beat arrays yield to the notify budget.
-    # ack_age_s is small and must reach the phone so watch "I'm OK" can cancel SOS.
+    # Watch acknowledgement is informational only (ADR-020).
     numeric = ["hr_bpm", "hr_baseline_bpm", "hr_delta_bpm", "hr_trend_bpm_per_10min", "ack_age_s"]
-    optional = ["hr_bpm", "ack_age_s", "quality", "worn", *numeric[1:-1], "hrv_state", "rmssd_ms", "rr_ms"]
+    optional = [
+        "hr_bpm", "ack_age_s", "quality", "worn", *numeric[1:-1], "hrv_state", "rmssd_ms", "rr_ms"
+    ]
     for key in [*numeric, "rmssd_ms"]:
         if key in raw:
             value = number(raw[key])
@@ -132,6 +136,44 @@ def physio_payload(snapshot: Snapshot, clock: PhoneClock) -> dict[str, object]:
     if raw.get("quality") in ("good", "degraded", "bad"):
         d["quality"] = raw["quality"]
     return _budget(d, optional)
+
+
+def _software_version() -> str:
+    try:
+        return version("rtdms-pi")
+    except PackageNotFoundError:  # run from a source tree (simulator, tools)
+        return "unknown"
+
+
+SOFTWARE_VERSION = _software_version()
+
+
+def finish_health(d: dict[str, Any], ble_open: bool = False) -> None:
+    """FR-UNT-6. Keep capabilities and the required fields in a 512-byte long read."""
+    d.update(
+        software_version=SOFTWARE_VERSION,
+        capabilities=["pairing_v2", "range_clips", "category_sensitivity", "paused"],
+    )
+    if ble_open:
+        d["ble_open"] = True
+    if len(to_json_bytes(d)) > 512 and "physio_diag" in d:
+        d["physio_diag"] = {key: value for key, value in d["physio_diag"].items()
+                            if value is not None}
+    # Keep the available physiology counters ahead of optional system statistics.
+    for key in ("mem_total_mb", "mem_used_mb", "disk_free_mb", "volts_5v"):
+        if len(to_json_bytes(d)) <= 512:
+            return
+        d.pop(key, None)
+    diag = d.get("physio_diag", {})
+    for key in ("shadow_only", "shadow_disagree", "shadow_agree", "watch_offset_spread_ms",
+                "watch_alert_rtt_p95_ms", "watch_alert_rtt_p50_ms", "late_packets"):
+        if len(to_json_bytes(d)) <= 512:
+            return
+        diag.pop(key, None)
+    for key in ("physio_diag", "temp_c", "throttled", "wifi"):
+        if len(to_json_bytes(d)) <= 512:
+            return
+        d.pop(key, None)
 
 
 def health_payload(
@@ -176,4 +218,5 @@ def health_payload(
             "shadow_only": None,
             **physio_diag,
         }
+    finish_health(d)
     return d

@@ -6,10 +6,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from conftest import TOKEN
+
 from rtdms_pi.incidents.http_server import serve
 from rtdms_pi.incidents.store import IncidentStore
-
-TOKEN = "test-secret-token-http-server"
 
 
 class MockReporter:
@@ -23,10 +23,10 @@ class MockReporter:
         return "2024-11-20T15-40-02-400Z"
 
 
-def test_incident_server_ephemeral_port(tmp_path: Path) -> None:
+def test_incident_server_ephemeral_port(tmp_path: Path, owner) -> None:
     store = IncidentStore(root=tmp_path)
     reporter = MockReporter()
-    server = serve("127.0.0.1", 0, store, reporter, TOKEN)
+    server = serve("127.0.0.1", 0, store, reporter, owner)
     try:
         port = server.port
         assert port > 0

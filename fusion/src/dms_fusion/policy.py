@@ -9,6 +9,7 @@ Pure state over injected time.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import AlertPattern, FusionDecision
@@ -20,6 +21,58 @@ _RANK = {
     AlertPattern.CONTINUOUS: 3,
     AlertPattern.MAX: 4,
 }
+
+
+class Sensitivity:
+    """Adjust onset using only evidence actually exported by the models."""
+
+    def __init__(self) -> None:
+        self._since: dict[str, float] = {}
+        self._last_frame: float | None = None
+
+    def apply(
+        self,
+        face: dict[str, object] | None,
+        phone: dict[str, object] | None,
+        levels: Mapping[str, str],
+        frame_t: float | None,
+        stale_s: float,
+    ) -> tuple[dict[str, object] | None, dict[str, object] | None, float]:
+        last = self._last_frame
+        if frame_t is None or (last is not None and not 0 <= frame_t - last <= stale_s):
+            self._since.clear()
+        elif last is not None and frame_t - last > 0.5:
+            self._since.pop("ear", None)
+        self._last_frame = frame_t
+
+        def ready(category: str, detected: bool) -> bool:
+            if frame_t is None or not detected or levels.get(category) != "low":
+                self._since.pop(category, None)
+                return detected
+            return frame_t - self._since.setdefault(category, frame_t) >= 0.5
+
+        state = face.get("state") if face else None
+        drowsy = ready("drowsiness", state == "drowsy")
+        distracted = ready("distraction", state == "distracted")
+        if (state == "drowsy" and not drowsy) or (state == "distracted" and not distracted):
+            face = None
+        flagged = bool(phone and (phone.get("call") is True or phone.get("texting") is True))
+        if not ready("phone", flagged) and flagged and phone is not None:
+            phone = {**phone, "call": False, "texting": False}
+        phone_level = levels.get("phone", "normal")
+        ear = phone.get("ear_phone_score") if phone else None
+        # Hybrid's ear check already uses this confidence cut. Require fresh,
+        # uninterrupted positives for the shorter high-sensitivity window.
+        if (
+            phone_level == "high" and frame_t is not None
+            and isinstance(ear, (int, float)) and 0.5 < ear <= 1
+        ):
+            if frame_t - self._since.setdefault("ear", frame_t) >= 1.2:
+                phone = {**(phone or {}), "call": True}
+        else:
+            self._since.pop("ear", None)
+        phone_min_ms = {"low": 800, "high": 200}.get(phone_level, 300)
+        return face, phone, phone_min_ms
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +106,13 @@ class AlertPolicy:
     def episode(self) -> int:
         return self._episode
 
-    def update(self, now: float, raw: FusionDecision, *, calibrating: bool = False) -> PolicyOutput:
+    def update(
+        self, now: float, raw: FusionDecision, *, calibrating: bool = False, paused: bool = False
+    ) -> PolicyOutput:
+        if paused:
+            self._active = FusionDecision(AlertPattern.NONE)
+            self._ended.clear()
+            return self._out()
         if calibrating:  # the driver closes the eyes on purpose: nothing may alert
             self._end(now)
             return self._out()

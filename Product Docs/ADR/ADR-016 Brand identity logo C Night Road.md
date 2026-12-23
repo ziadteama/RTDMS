@@ -4,7 +4,7 @@ tags: [product-docs, adr]
 status: accepted
 date: 2026-12-21
 supersedes: null
-superseded_by: null
+superseded_by: "[[ADR-022 Headlights is the app theme]] (palette and typography only)"
 owner: unassigned
 created: 2026-12-21
 sources: "[[Project Log 2026-12]]; [[Sahi 1.0 Build Plan]]; [[Astra review 2026-12-21]]"

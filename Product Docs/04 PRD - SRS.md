@@ -58,11 +58,11 @@ Edge cases: no GPS fix; unit out of BLE range; phone rebooted mid-trip (hard-cas
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
 | FR-ALT-1 | The unit shall raise buzzer patterns `none / short_beep / repeated / continuous / max` from `fusion.decide()` per frame; the app shall map every pattern, never quieter as severity rises | Must | exists (`fusion/`, `pi/`, `pi/alert.ts`) |
-| FR-ALT-2 | The phone shall mirror unit alerts with notification, voice and vibration, including screen-off | Must | exists (`services/alerts.ts`) |
+| FR-ALT-2 | The phone shall mirror unit alerts with notification, voice (recorded Egyptian Arabic, English fallback; ADR-023) and vibration, including screen-off | Must | exists (`services/alerts.ts`, `services/voice-clips.ts`); recorded voice not yet tried on a phone |
 | FR-ALT-3 | Alert categories: drowsiness (eye closure/PERCLOS/microsleep), distraction (gaze/head pose off road), phone use (call, texting), drinking. Eating is unsupported | Must | exists (`models/face`, `models/distraction`) |
 | FR-ALT-4 | Driver shall set sensitivity Low/Normal/High and toggle sound/vibration per category; no numeric thresholds in driver UI | Should | extend |
 | FR-ALT-5 | Repeat suppression and a gradual first-week introduction shall limit alert fatigue | Should | new |
-| FR-ALT-6 | The driver shall be able to flag an alert as wrong ("Why?" + feedback) and see the plain-language reason | Should | new (spec only: flow-3-4; no code found) |
+| FR-ALT-6 | The driver shall be able to flag an alert as wrong ("Why?" + feedback) and see the plain-language reason | Should | app built (`screens/trips/alert.tsx`); not tried on a phone |
 | FR-ALT-7 | The wearable shall give wrist vibration on escalation. Watch "I'm OK" cancellation of an SOS is **disabled** until an authenticated wearable identity bound to one incident exists (ADR-020). Garmin is a PoC sensor; inputs vendor-agnostic | Could | extend (`pi/watch_alert.py`; cancel removal pending) |
 
 User story: *As a driver I want a clear, escalating warning when I drift, and no false alarms that make me turn Sahi off.*
@@ -76,21 +76,21 @@ Edge: sunglasses/mask (face `UNAVAILABLE`, show "Can't see you", never alert on 
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| FR-SOS-1 | SOS triggers: crash (phone IMU + GPS speed drop), manual hold-to-SOS, `unresponsive` (unit emergency monitor). All use one saved emergency state machine | Must | extend (`crash/`, `services/emergency.ts`; `unresponsive` kind needs fix per Build Plan phase 1) |
-| FR-SOS-2 | A full-screen countdown with a large cancel target, alarm tone, TTS and haptics from t=0; crash countdown default **30 s**, configurable 30/45/60 s; manual SOS countdown 10 s | Must | extend (code default is 45 s today; issue "Set the SOS countdown to 30 seconds") |
-| FR-SOS-3 | Crash detector arms only at >20 km/h with fresh GPS + motion; visible arming state; ≥4 g spike (code accepts exactly 4 g, `detector.ts:137`) + speed drop + stillness; hard cases (drop, bump, braking) must not trigger | Must | exists (`crash/arm-state.ts`) |
-| FR-SOS-4 | On expiry, SMS to **every** contact (GSM-7, ≤160 chars, coordinates + time, no URL) via the **phone's own SMS (primary)**, with cloud-provider SMS second and push to contacts who have the app via the cloud, deduplicated per contact so no contact gets uncoordinated sends from both paths; jobs idempotent, delivery and acknowledgement tracked separately (opening an SMS composer is never "sent" or "delivered") | Must | extend (`sos-channels.ts`; WhatsApp channel to be removed; cloud rebuilt) |
-| FR-SOS-5 | The SOS screen shall show one live delivery row per contact (queued/sent/delivered/failed/acknowledged); undelivered shall retry with backoff and persist across restart | Must | extend (`incident-queue.ts`) |
-| FR-SOS-6 | Cancel after dispatch shall send a retraction message ("I'm OK") to all contacts | Should | new |
-| FR-SOS-7 | Emergency escalation to calling emergency services: stage 2 is a tap-to-call prompt; automatic dialling is (assumption — confirm) dropped/OPEN since flow-5 is stale | Should | extend |
+| FR-SOS-1 | SOS triggers: crash (phone IMU + GPS speed drop), manual hold-to-SOS, `unresponsive` (unit emergency monitor). All use one saved emergency state machine | Must | SAH-7 native journal in `SosEngine.kt`, device recovery pending |
+| FR-SOS-2 | A full-screen countdown with a large cancel target, alarm tone, TTS and haptics from t=0; crash countdown default **30 s**, configurable 30/45/60 s; manual SOS countdown 10 s | Must | SAH-7 native deadline, C1 screen, manual 10 s, crash and unresponsive 30 s (30/45/60); device check open |
+| FR-SOS-3 | Crash detector arms only at >20 km/h with fresh GPS + motion; visible arming state; ≥4 g spike (code accepts exactly 4 g, `detector.ts:137`) + speed drop + stillness; hard cases (drop, bump, braking) must not trigger | Must | exists (`crash/arm-state.ts`, `detector.ts`; replays in `detector.test.ts`) |
+| FR-SOS-4 | On expiry, SMS to **every** contact (GSM-7, ≤160 chars, coordinates + time, no URL) via the **phone's own SMS (primary)**, with cloud-provider SMS second and push to contacts who have the app via the cloud, deduplicated per contact so no contact gets uncoordinated sends from both paths; jobs idempotent, delivery and acknowledgement tracked separately (opening an SMS composer is never "sent" or "delivered") | Must | SAH-7 phone path in `SosAndroid.kt`; v2 cloud path in `sos-cloud.ts`, only while the app runs and when a service URL is built in; live service unverified |
+| FR-SOS-5 | The SOS screen shall show one live delivery row per contact (queued/sent/delivered/failed/acknowledged); undelivered shall retry with backoff and persist across restart | Must | C2 rows per channel, retry, acknowledgement from the cloud; carrier and live-service checks open |
+| FR-SOS-6 | Cancel after dispatch shall send a retraction message ("I'm OK") to all contacts | Should | phone all clear in `SosEngine.kt`, cloud `/retract`; device check open |
+| FR-SOS-7 | Emergency escalation to calling emergency services: stage 2 is a tap-to-call prompt; automatic dialling is (assumption — confirm) dropped/OPEN since flow-5 is stale | Should | tap-to-call 123 (C4), opens the dialler only |
 | FR-SOS-8 | Contacts: add/edit/remove (E.164, Egypt prefixes 010/011/012/015), test message, active/inactive, role (see 2.4) | Must | exists/extend (`screens/contacts.tsx`, `phone.ts`) |
-| FR-SOS-9 | Cloud SOS coordinates shall be deleted within a **24 h hard maximum**, including queues and logs (assumption — confirm); relay auth by install id, no shared key inside the APK | Must | new |
+| FR-SOS-9 | Cloud SOS coordinates shall be deleted within a **24 h hard maximum**, including queues and logs (assumption — confirm); relay auth by install id, no shared key inside the APK | Must | app side: per-install secret, shared key removed, job location dropped once posted; server retention in `relay/` |
 | FR-SOS-10 | SOS shall never depend on the unit: phone-only crash detection works with the unit absent or off | Must | exists |
 
 User story: *As a driver in a crash I want family told within a minute with my location, and I want to cancel a false alarm easily.*
 Edge: no mobile signal (SMS queued); airplane mode; contact without Egypt prefix; duplicate trigger; app killed mid-countdown; phone dropped (M1); sunglasses/impact replay before automatic escalation is enabled.
 - **AC-SOS-1** Given crash detection enabled, speed >20 km/h, When a 4 g+ spike is followed by stop and stillness, Then the countdown begins within 9 s of impact (NFR-2); drop, bump, braking and roller-coaster replays produce none (`detector.test.ts`, M1–M3).
-- **AC-SOS-2** Given a test contact, When the countdown runs out, Then phone SMS is sent first, the cloud SMS and push path is coordinated so no contact is sent twice, a channel failure never blocks the other, each contact row updates live, and the incident logs "Help requested" (D10, `sos-channels.test.ts`).
+- **AC-SOS-2** Given a test contact, When the countdown runs out, Then phone SMS is sent first, the cloud SMS and push path is coordinated so no contact is sent twice, a channel failure never blocks the other, each contact row updates live, and the incident logs "Help requested" (D10, `SosEngineTest.kt`).
 - **AC-SOS-3** Given the countdown, When the driver taps cancel before expiry, Then nothing is sent; Given it was already sent, Then a retraction is delivered (TC-SOS-RETRACT).
 - **AC-SOS-4** Given no data connection, When SOS fires, Then SMS is attempted/queued, retried after 60 s without a delivery report, and status is never "delivered" unless reported.
 - **AC-SOS-5** Kill the process at five countdown offsets. Recovery preserves the original deadline and UUID, produces zero duplicate submissions and never dispatches a cancelled incident (TC-SOS-RESUME; astra review §4).
@@ -100,12 +100,12 @@ Edge: no mobile signal (SMS queued); airplane mode; contact without Egypt prefix
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| FR-CON-1 | A person can install Sahi as **contact-only**: no driver onboarding, no unit, no camera permission | Must | new |
-| FR-CON-2 | Contact enrolment: invitation link/code from the driver, phone OTP verification, explicit consent; opt out any time (both sides) | Must | new |
-| FR-CON-3 | Emergency inbox: push on SOS carries the alert only; driver name, location and timestamp are fetched after the contact signs in (ADR-019); actions call driver, open Maps, acknowledge ("I'm on it") | Must | new |
-| FR-CON-4 | Acknowledgement (a person acting) is propagated to the driver's delivery row as a state separate from delivery (`openapi` `delivery_attempts` vs `acknowledgements`) | Should | new |
-| FR-CON-5 | A user may hold both roles (dual-role) without re-onboarding | Could | new |
-| FR-CON-6 | Contacts without the app still get SMS (no loss of coverage) | Must | extend |
+| FR-CON-1 | A person can install Sahi as **contact-only**: no driver onboarding, no unit, no camera permission | Must | app built (role at A1, no driver permissions); not tried on a phone |
+| FR-CON-2 | Contact enrolment: the driver's phone texts an invite code from its own SIM (after the driver sees it and confirms), explicit consent; entering the code proves the number, no separate OTP (owner, 2026-12-23); opt out any time (both sides) | Must | app and service built (send, code, consent, decline, app opt out); invitation links are not built; unit and service tests only, no real phone yet |
+| FR-CON-3 | Emergency inbox: push on SOS carries the alert only; driver name, location and timestamp are fetched after the contact signs in (ADR-019); actions call driver, open Maps, acknowledge ("I'm on it") | Must | app built (inbox, detail, push registration); no push sender or Firebase config yet, the service sends no driver phone, and no inbox while the phone is moving in driver mode |
+| FR-CON-4 | Acknowledgement (a person acting) is propagated to the driver's delivery row as a state separate from delivery (`openapi` `delivery_attempts` vs `acknowledgements`) | Should | driver row in C2, live service unverified |
+| FR-CON-5 | A user may hold both roles (dual-role) without re-onboarding | Could | app built; unit tests |
+| FR-CON-6 | Contacts without the app still get SMS (no loss of coverage) | Must | phone SMS to every contact; cloud SMS when that fails or is unconfirmed |
 
 Edge: contact changes number; contact declines; push token expired; contact receives retraction after viewing; driver deletes account.
 - **AC-CON-1** Given a driver with an enrolled contact, When SOS dispatches, Then the contact's phone shows an alert-only push and, after sign-in, the location and an Acknowledge action, and the driver's row shows "acknowledged" (two-phone test, Build Plan phase 3).
@@ -116,12 +116,12 @@ Edge: contact changes number; contact declines; push token expired; contact rece
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| FR-TRP-1 | Trips are stored on the phone only: start/end, route summary, events, score, linked incidents | Must | exists (`state/db.ts`, `trips/`) |
-| FR-TRP-2 | A versioned safety score with each deduction explained in plain language and shown with measured evidence; short-trip floor | Must | extend (`trips/score.ts`) |
-| FR-TRP-3 | Trip recap at trip end: animated score, one positive note, one coaching tip | Should | new |
-| FR-TRP-4 | Rolling 14-day score, weekly trend and weekly coaching | Should | extend (weekly trend exists) |
-| FR-TRP-5 | Driver can reclassify a trip as passenger and dispute an event; disputes recompute the score and are kept locally | Should | new |
-| FR-TRP-6 | Trip detail timeline with events and incident/clip links | Should | extend (`app/trip/[id].tsx`) |
+| FR-TRP-1 | Trips are stored on the phone only: start/end, route summary, events, score, linked incidents | Must | exists (`state/db.ts`, `trips/`); route summary not built |
+| FR-TRP-2 | A versioned safety score with each deduction explained in plain language and shown with measured evidence; short-trip floor | Must | app built, version 2 (`app/docs/SCORING.md`); unit tests |
+| FR-TRP-3 | Trip recap at trip end: animated score, one positive note, one coaching tip | Should | app built; score ring is not animated; unit tests |
+| FR-TRP-4 | Rolling 14-day score, weekly trend and weekly coaching | Should | app built; unit tests |
+| FR-TRP-5 | Driver can reclassify a trip as passenger and dispute an event; disputes recompute the score and are kept locally | Should | app built; unit tests |
+| FR-TRP-6 | Trip detail timeline with events and incident/clip links | Should | app built (replay, gaps, clip links); not tried on a phone |
 
 User story: *As a driver I want a fair, explainable score so I trust and improve with it.*
 Edge: very short trip; trip with unit offline gap; score changes when scoring version changes; zero events.
@@ -137,8 +137,8 @@ Edge: very short trip; trip with unit offline gap; score changes when scoring ve
 | FR-UNT-2 | Transport: BLE first (alerts, status, <100 ms trigger), Wi-Fi only for video, routing bound to the Pi network so mobile data still works | Must | extend (`pi/ble`, `services/ble-link.ts`) |
 | FR-UNT-3 | Guided eye/position calibration with framing check, 10 s/3 s steps, voice cues, confirmation; recalibrate any time | Must | exists (`screens/calibration`, `pi-calibration`) |
 | FR-UNT-4 | Detection health: camera, models running, temperature/throttle, last frame age — shown to the driver as plain readiness; engineering numbers in Diagnostics only | Must | extend (`pi/health.py`, `app/health.tsx`) |
-| FR-UNT-5 | Guided recovery for unit-offline, camera blocked, contract version mismatch, forget/re-pair | Should | extend (states-running 14,15) |
-| FR-UNT-6 | Firmware version display; signed OTA with rollback; lost-phone ownership reset | Should | new |
+| FR-UNT-5 | Guided recovery for unit-offline, camera blocked, contract version mismatch, forget/re-pair | Should | app built for offline, forget, pair again and reset steps; not tried against a unit |
+| FR-UNT-6 | Firmware version display; signed OTA with rollback; lost-phone ownership reset | Should | version display and reset steps in the app; OTA not built (no `ota` capability in the contracts, update flow is demo only) |
 | FR-UNT-7 | The unit shall keep working alone (buzzer alerts) without a phone | Must | exists (`pi/runtime.py`) |
 
 Edge: phone not the owner; two units; unit shipped with stale contract; OTA power loss; thermal throttle at 50 °C.
@@ -153,9 +153,9 @@ Edge: phone not the owner; two units; unit shipped with stale contract; OTA powe
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
 | FR-CLP-1 | On incident the unit saves a ~25 s ring-buffer clip with real frames (fix `jpeg=None` in `pi/main.py`) | Must | extend (`pi/incidents`) |
-| FR-CLP-2 | Clip appears in Trips with a timeline aligned to the impact (0 s), playable in-app | Must | extend (`app/incident/[id].tsx`) |
-| FR-CLP-3 | Resumable download over unit Wi-Fi with progress; local library with storage management | Should | new |
-| FR-CLP-4 | Explicit consent disclosure before any export/share (`flow-8`); no automatic upload | Must | exists (spec) / extend |
+| FR-CLP-2 | Clip appears in Trips with a timeline aligned to the impact (0 s), playable in-app | Must | app built (player with 0 s marker); the unit records no video yet |
+| FR-CLP-3 | Resumable download over unit Wi-Fi with progress; local library with storage management | Should | app built (resume, storage limit, delete); not tried against a unit |
+| FR-CLP-4 | Explicit consent disclosure before any export/share (`flow-8`); no automatic upload | Must | app built (consent before every share) |
 | FR-CLP-5 | Live camera preview only in setup/calibration, never while driving | Must | exists |
 
 Edge: Wi-Fi out of range; storage full; unit overwrote the clip; download interrupted.
@@ -167,9 +167,9 @@ Edge: Wi-Fi out of range; storage full; unit overwrote the clip; download interr
 
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| FR-ACC-1 | Anonymous install identity (random UUID in Keystore) plus a per-install secret authenticates cloud calls; revocable and rotatable; one install cannot read another's data; wiped on reset | Must | extend (UUID exists in `secure-install-id`; the relay still checks a shared bearer key and UUID syntax only, `relay/src/http/auth.ts:4–30`) |
-| FR-ACC-2 | Optional phone-OTP verified identity, required to enrol as a contact | Should | new |
-| FR-ACC-3 | Device management: list/revoke paired unit and contact registrations | Should | new |
+| FR-ACC-1 | Anonymous install identity (random UUID in Keystore) plus a per-install secret authenticates cloud calls; revocable and rotatable; one install cannot read another's data; wiped on reset | Must | app registers and authenticates per install (`services/relay/session.ts`, driver and contact installs separate); rotation pending |
+| FR-ACC-2 | Verified contact identity, required to enrol as a contact: the invite code texted to the contact's number (owner, 2026-12-23). Phone OTP is not used in the pilot (no SMS provider); the service keeps the endpoints for later | Should | app and service built; not tried against a live service |
+| FR-ACC-3 | Device management: list/revoke paired unit and contact registrations | Should | app built (forget unit, remove a contact's app access by re-sending the list without them; the service has no revoke) |
 | FR-ACC-4 | The cloud stores only SOS records (id, kind, coordinates, timestamps, delivery state); coordinates deleted within 24 h hard maximum including queues and logs; coordinate-free emergency metadata kept 30 days (assumption — confirm); no trips, biometrics or footage | Must | new (`relay/` rebuild, `contracts/sos-relay` v2) |
 
 - **AC-ACC-1** At creation +24 hours, coordinates are inaccessible through every API and absent from live databases, queues and application logs. Verify using seeded records and an automated expiry audit (TC-ACC-PURGE).
@@ -181,10 +181,10 @@ Edge: Wi-Fi out of range; storage full; unit overwrote the clip; download interr
 |---|---|---|---|
 | FR-SET-1 | Settings: theme, alerts, emergency (countdown, crash detection, contacts), unit, privacy, about | Must | exists |
 | FR-SET-2 | Permission checklist with recovery and ColorOS/vendor guidance (battery, auto-launch) | Must | exists (flow-1; `permissions.ts`) |
-| FR-SET-3 | Delete all data (app restarts at consent; trips, contacts gone); cloud deletion of registrations/records | Must | exists locally (D12) / new cloud |
-| FR-SET-4 | Retention choices for trips/clips; data export | Should | new |
+| FR-SET-3 | Delete all data (app restarts at consent; trips, contacts gone); cloud deletion of registrations/records | Must | app built: phone data, unit ownership when reachable, cloud installs with retry (unit tests) |
+| FR-SET-4 | Retention choices for trips/clips; data export | Should | app built (retention, export, delete drives and heart rate); unit tests |
 | FR-SET-5 | Hidden Diagnostics (version tap ×7) holds engineering controls; none on driver screens | Must | exists (D5) |
-| FR-SET-6 | Consent and ability to disable monitoring; contact consent management | Must | extend |
+| FR-SET-6 | Consent and ability to disable monitoring; contact consent management | Must | app built (pause, contact consent); contact consent is not stored on the service beyond the accepted invitation |
 | FR-SET-7 | Monitoring survives app kill / reboot where the OS allows; gap detection by heartbeat on next start | Should | new (hard-cases 4.1; no heartbeat code found) |
 
 - **AC-SET-1** Given Settings → Privacy → Delete all data, When confirmed, Then the app restarts at consent with no trips or contacts (D12).
@@ -225,7 +225,7 @@ Fusion mapping (CLAUDE.md): none = normal; short_beep = short distraction/mild g
 | NFR-11 | Accessibility | Reduce-motion honoured; touch targets and contrast per DESIGN.md; severity never colour-only (icon+text); TalkBack labels; large SOS cancel | D3, flow-8 §4 |
 | NFR-12 | Environment | Unit operates −10 °C to 50 °C, day and night; thermal throttle reported | TC-ENV (not yet run) |
 | NFR-13 | Offline | Driving, alerts, crash detection and the phone's own SMS (primary path) work with no mobile data; cloud push and OTA degrade gracefully; app never blocks on the network | D7, AC-SOS-4 |
-| NFR-14 | Compatibility | Android 12+ (API 31+), realme GT 6T/ColorOS primary; English only | VALIDATION §3 |
+| NFR-14 | Compatibility | Android 12+ (API 31+), realme GT 6T/ColorOS primary; English screens, Egyptian Arabic alert voice (ADR-023) | VALIDATION §3 |
 | NFR-15 | Quality gates | tsc, eslint, jest, expo-doctor, Android build pass; Pi tests in Docker | VALIDATION §1 |
 
 ## 4. Traceability
@@ -234,33 +234,33 @@ Evidence: **none** = no test or run; **unit** = automated test exists (container
 
 | FR | Code path | Test reference | Evidence |
 |---|---|---|---|
-| FR-DRV-1 | `app/src/screens/live/`, `pi/src/rtdms_pi/health.py` | D1, D2, TC-DRV-READY | unit (parse); device TBD |
+| FR-DRV-1 | `app/src/screens/drive/`, `app/src/services/monitor-view.ts`, `pi/src/rtdms_pi/health.py` | D1, D2, TC-DRV-READY | `monitor-view.test.ts`, `drive.test.tsx`; device TBD |
 | FR-DRV-2 | `app/src/services/monitor.ts`, `app/src/trips/` | `monitor.test.ts`, TC-DRV-TRIP | unit |
-| FR-DRV-3 | `app/src/screens/live/use-driving-lock.ts` | D4 | none (device) |
-| FR-DRV-4/5 | `app/src/screens/settings/privacy-section.tsx` (pause) | TC-DRV-PREDRIVE | none |
-| FR-DRV-6 | `app/src/services/poller*.ts` | D7, D9, `poller-ble.test.ts` | unit |
+| FR-DRV-3 | `app/src/screens/drive/use-driving-lock.ts` | D4 | `use-driving-lock.test.ts`; device TBD |
+| FR-DRV-4/5 | `app/src/screens/drive/health*`, `app/src/services/monitor-status.ts` | TC-DRV-PREDRIVE | `health-problems.test.ts`, `monitor-status.test.ts`; device TBD |
+| FR-DRV-6 | `app/src/services/poller*.ts`, `monitor-status.ts`, `sahi-native/Monitoring.kt` | D7, D9 | `poller-offline.test.ts`, `monitor-status.test.ts`; screen-off device TBD |
 | FR-ALT-1 | `fusion/src/dms_fusion/`, `pi/src/rtdms_pi/buzzer.py`, `app/src/pi/alert.ts` | `alert.test.ts`, TC-ALT-LAT | unit; buzzer never run on Pi |
-| FR-ALT-2 | `app/src/services/alerts.ts` | D8, `alerts.test.ts` | unit |
+| FR-ALT-2 | `app/src/services/alerts.ts`, `voice-clips.ts` | D8, `alerts.test.ts`, `voice-clips.test.ts` | unit |
 | FR-ALT-3 | `models/face`, `models/distraction` | TC-DET-* | model evals (see subsystem notes) |
-| FR-ALT-4..6 | `app/src/screens/settings/alerts-section.tsx` | TC-ALT-FB | none |
+| FR-ALT-4..6 | `app/src/screens/settings/alerts.tsx`, `app/src/services/alert-policy.ts`, `alerts-sync.ts` | TC-ALT-FB | `alert-policy.test.ts`, `alerts-sync.test.ts` (FR-ALT-6 not here; fusion does not apply sensitivity yet) |
 | FR-ALT-7 | `pi/src/rtdms_pi/watch_alert.py`, `app/src/services/watch-ack-cancel.ts` | TC-ALT-WATCH | none; **defect C3** (`watch-ack-cancel.ts:15–29` cancels every pending incident on any ACK; Garmin writes bypass phone auth, `phone_service.py:63–67,98–103,131–134`, `garmin_source.py:69–70`) — watch cancel to be disabled per ADR-020 |
-| FR-SOS-1/3 | `app/src/crash/`, `app/src/services/emergency.ts` | `detector.test.ts`, `arm-state.test.ts`, M1–M3 | unit; M-tests none; **defect C4** (`detector.ts:50–61,152–160`: up to 5 s to stop + 3 s GPS confirmation + 500 ms polling, so a valid crash can exceed 8 s; the old "~6 s" claim is withdrawn) |
-| FR-SOS-2 | `app/src/app/sos.tsx` | D10, TC-SOS-CD | none; **defect C1** (countdown is React state + chained JS timers, `sos.tsx:45–52,75–90`); default 45 s vs decided 30 s |
-| FR-SOS-4/5 | `app/src/services/sos-channels.ts`, `incident-queue.ts`, `relay/` | `sos-channels.test.ts`, `incident-queue.test.ts`, D10 | unit; WhatsApp path verified, to be replaced; **defect C2** (`sos-channels.ts:80–82,163–172`: opening the SMS composer counts as success and every recipient is marked sent; `emergency.ts:140–149` settles after 1.5 s on SMS counts; `emergency.ts:119` generates a new id at dispatch) |
-| FR-SOS-6/9 | new (`relay/`, `contracts/sos-relay`) | TC-SOS-RETRACT, TC-ACC-PURGE | none |
-| FR-SOS-8 | `app/src/screens/contacts.tsx`, `services/phone.ts` | `phone.test.ts` | unit |
-| FR-CON-1..5 | new (app contact mode, `relay/`) | AC-CON-1..3, TC-CON-* | none |
-| FR-TRP-1/2 | `app/src/trips/score.ts`, `state/db.ts` | `score.test.ts`, `db.test.ts` | unit |
-| FR-TRP-3..6 | `app/src/app/trip/[id].tsx`, `screens/trips/` | TC-TRP-* | none |
-| FR-UNT-1 | `pi/src/rtdms_pi/pairing.py`, `app/src/screens/pair*.tsx` | D6, TC-UNT-PAIR | partial (token); owner-only not built |
+| FR-SOS-1/3 | `app/src/crash/`, `app/src/services/emergency.ts` | `detector.test.ts`, `arm-state.test.ts`, M1–M3 | unit and streaming replays within 9 s of impact (assumes GPS fixes arrive within 1 s); M-tests none |
+| FR-SOS-2 | `SosEngine.kt`, `SosAndroid.kt`, `app/src/app/sos.tsx` | `SosEngineTest.fiveKills`, `race`, TC-SOS-RESUME, D10 | SAH-7 JVM tests passed, C1 device gate open |
+| FR-SOS-4/5 | `SosEngine.kt`, `SosResult`, `sos-controller.ts` | `multipartEvidenceAndRetry`, `interruptedSubmission`, `sos-controller.test.ts`, D10 | SAH-7 JVM and composer tests passed, C2 carrier and process-death checks open, cloud client `sos-cloud.test.ts`, live service open |
+| FR-SOS-6/9 | `SosEngine.kt`, `sos-cloud.ts`, `relay/` | `allClearOnlyToThoseReachedOrUnknown`, `sos-cloud.test.ts`, TC-SOS-RETRACT, TC-ACC-PURGE | unit; device and server checks open |
+| FR-SOS-8 | `app/src/screens/setup/` (first run, test message), `app/src/screens/settings/contacts.tsx`, `services/phone.ts`, `modules/sahi-native` `TestSms.kt` | `setup.test.tsx`, `phone.test.ts` | unit; test SMS not compiled or sent on a phone |
+| FR-CON-1..5 | `app/src/screens/contact/`, `services/contact-role.ts`, `services/push.ts`, `relay/` | AC-CON-1..3, TC-CON-* | `contact-role.test.ts`, `contact.test.tsx`, `push.test.ts` |
+| FR-TRP-1/2 | `app/src/trips/score.ts`, `services/trips.ts`, `state/db.ts` | `score.test.ts`, `trips.test.ts`, `db.test.ts` | unit |
+| FR-TRP-3..6 | `app/src/screens/trips/`, `services/trips.ts` | `trips.test.tsx`, TC-TRP-* | unit |
+| FR-UNT-1 | `pi/src/rtdms_pi/pairing.py`, `app/src/pi/pairing.ts`, `app/src/screens/setup/pair.tsx` | D6, TC-UNT-PAIR, `pairing.test.ts`, `setup.test.tsx` | app side against a simulated 1.8 unit; no real unit yet |
 | FR-UNT-2 | `pi/src/rtdms_pi/ble/`, `app/src/services/ble-link.ts` | `ble-link.test.ts`, bench in [[Phone-Pi Link]] | bench numbers exist (Pi Bluetooth ran) |
-| FR-UNT-3 | `app/src/screens/calibration/`, `pi-calibration/` | D11, `calibration-machine.test.tsx` | unit |
-| FR-UNT-4/5 | `pi/health.py`, `app/src/app/health.tsx` | TC-UNT-HEALTH | none |
-| FR-UNT-6 | new | TC-UNT-OTA | none |
-| FR-CLP-1..3 | `pi/src/rtdms_pi/incidents/`, `app/src/app/incident/[id].tsx` | M5, TC-CLP-* | none (Pi camera path never run) |
-| FR-ACC-* | `app/src/state/secure-install-id.ts`, `app/src/services/relay/`, `relay/` | `secure-install-id.test.ts`, TC-ACC-* | unit (install id) |
-| FR-SET-1..3,5 | `app/src/screens/settings/`, `services/permissions.ts`, `app/privacy.tsx` | D5, D12 | none (device) |
-| FR-SET-7 | none yet | TC-SET-GAP | none |
+| FR-UNT-3 | `app/src/screens/setup/pi-calibration/` | D11, `calibration.test.tsx` | unit |
+| FR-UNT-4/5 | `pi/health.py`, `app/src/screens/drive/health*` | TC-UNT-HEALTH | `health-problems.test.ts`; device TBD |
+| FR-UNT-6 | `app/src/screens/settings/update.tsx` | TC-UNT-OTA | `settings.test.tsx` (no-OTA view) |
+| FR-CLP-1..3 | `pi/src/rtdms_pi/incidents/`, `app/src/services/clips.ts`, `screens/trips/` | `clips.test.ts`, M5, TC-CLP-* | app: unit; Pi camera path never run |
+| FR-ACC-* | `app/src/services/relay/`, `screens/settings/devices.tsx`, `relay/` | TC-ACC-* | `contact.test.ts` (revoke) |
+| FR-SET-1..3,5 | `app/src/screens/settings/`, `services/permissions.ts`, `app/privacy.tsx` | D5, D12 | `settings.test.tsx`, `privacy.test.ts`; device TBD |
+| FR-SET-7 | `app/src/services/monitor-status.ts`, `sahi-native/Monitoring.kt` | TC-SET-GAP | `monitor-status.test.ts`; device TBD (no restart after reboot) |
 | FR-DET-1..4 | `models/`, `fusion/`, `pi/` | model suites + [[HIL Test Campaign]] | see [[Face Subsystem]], [[Distraction Subsystem]] |
 | FR-DET-5 | `models/physiology/`, `pi/garmin_source.py` | physiology Docker verify | unit/replay |
 | FR-DET-6 | `pi/` | TC-DET-PERF (Pi concurrent bench) | pending |
@@ -269,4 +269,4 @@ Evidence: **none** = no test or run; **unit** = automated test exists (container
 
 FR: 64 (43 Must, 19 Should, 2 Could) · NFR: 15 · AC: 37 (unchanged by the 2026-12-21 rewrite; counts not re-verified). Recount if you edit.
 
-**Known safety defects (astra review 2026-12-21, [[Astra review 2026-12-21]]):** C1 SOS countdown tied to a mounted React screen; C2 delivery status can falsely show success; C3 watch acknowledgement can suppress unrelated emergencies; C4 crash timing contradicts the countdown requirement. They block release and are tracked in the Evidence column above.
+**Known safety defects (astra review 2026-12-21, [[Astra review 2026-12-21]]):** C1 native countdown recovery and C2 carrier evidence await device validation after SAH-7. C3 watch acknowledgement can suppress unrelated emergencies; C4 crash timing contradicts the countdown requirement. They block release and are tracked in the Evidence column above.

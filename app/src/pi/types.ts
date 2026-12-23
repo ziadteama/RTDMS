@@ -124,6 +124,8 @@ export type PiSettings = {
   offroad_gaze_s: number;
   phone_s: number;
   detectors: Record<'drowsiness' | 'distraction' | 'phone' | 'physiology', boolean>;
+  /** pi-link 1.9, with the `paused` capability. */
+  paused?: boolean;
 };
 
 /** POST /incident body (proposed). */

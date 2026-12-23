@@ -6,6 +6,7 @@ import type { StringKey } from '@/i18n';
 import type { AlertPattern } from '@/pi/types';
 
 import type { Trip, TripEvent } from './model';
+import type { Monitoring } from '@/state/db-api';
 
 export type Pose = 'away' | 'drowsy' | 'phone' | 'other';
 export type Moment = {
@@ -26,7 +27,7 @@ const POSE_TITLE: Record<Pose, StringKey> = {
   other: 'moment.other',
 };
 
-const poseOf = (reason: string | null): Pose =>
+export const poseOf = (reason: string | null): Pose =>
   !reason ? 'other' : /phone/.test(reason) ? 'phone' : /drowsy/.test(reason) ? 'drowsy' : /distract/.test(reason) ? 'away' : 'other';
 
 export function moments(events: TripEvent[], startedAt: number, endedAt: number): Moment[] {
@@ -47,8 +48,9 @@ export function moments(events: TripEvent[], startedAt: number, endedAt: number)
 /** One plain sentence for the drive: the most serious kind of alert, and how often. */
 export function tripSay(trip: Trip, ms: Moment[], gaps: boolean): Say {
   if (trip.endedAt === null) return { key: 'trips.inProgress' };
-  const crash = ms.find((m) => m.title === 'moment.crash');
-  if (crash) return { key: 'moment.crash' };
+  for (const key of ['moment.crash', 'moment.unresponsive', 'moment.sos'] as const) {
+    if (ms.some((m) => m.title === key)) return { key };
+  }
   for (const pose of ['drowsy', 'phone', 'away', 'other'] as const) {
     const hits = ms.filter((m) => m.pose === pose);
     if (!hits.length) continue;
@@ -66,6 +68,23 @@ export type Usual = { lo: number; hi: number } | null;
 export function usualRange(weeks: { score: number | null }[]): Usual {
   const past = weeks.slice(0, -1).flatMap((w) => (w.score === null ? [] : [w.score]));
   return past.length < 2 ? null : { lo: Math.min(...past), hi: Math.max(...past) };
+}
+
+export type Gap = { from: number; to: number };
+
+/** Stretches of the drive the unit was not watching. Older trips only have the lost-link events. */
+export function gapsOf(events: TripEvent[], monitoring: Monitoring[]): Gap[] {
+  if (monitoring.length) return monitoring.flatMap((m) => (m.gapUntil === null ? [] : [{ from: m.at, to: m.gapUntil }]));
+  const out: Gap[] = [];
+  let lost: number | null = null;
+  for (const e of events) {
+    if (e.kind === 'disconnected') lost ??= e.t;
+    else if (e.kind === 'connected' && lost !== null) {
+      out.push({ from: lost, to: e.t });
+      lost = null;
+    }
+  }
+  return out;
 }
 
 export function weekSay(weeks: { score: number | null }[]): StringKey {

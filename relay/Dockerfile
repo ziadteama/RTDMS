@@ -7,4 +7,4 @@ COPY migrations ./migrations
 ENV PORT=8080
 EXPOSE 8080
 USER node
-CMD ["node", "--experimental-transform-types", "src/main.ts"]
+CMD ["node", "--experimental-strip-types", "src/main.ts"]

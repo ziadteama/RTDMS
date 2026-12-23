@@ -9,8 +9,10 @@ export type TripSummary = {
   states: Partial<Record<DriverState, number>>;
   longestClosureMs: number;
   phoneMs: number;
-  /** Seconds online with the Pi (for the per-hour score). */
+  /** Seconds online with the Pi. */
   onlineS: number;
+  /** Seconds the unit was really watching the driver (face seen, alerts reported). Absent on older trips. */
+  watchedS?: number;
 };
 
 export const EMPTY_SUMMARY: TripSummary = {
@@ -35,7 +37,7 @@ export type TripEvent = { id: number; tripId: number; t: number; kind: TripEvent
 
 export type HrPoint = { t: number; bpm: number };
 
-export type IncidentOutcome = 'pending' | 'cancelled' | 'sent' | 'failed';
+export type IncidentOutcome = 'pending' | 'unknown' | 'cancelled' | 'sent' | 'failed';
 export type Incident = {
   id: number;
   tripId: number | null;

@@ -7,12 +7,19 @@ import { MemoryStore } from "./store/MemoryStore.ts";
 import { PgStore } from "./store/PgStore.ts";
 import { migrate } from "./store/migrate.ts";
 import { FakeSmsProvider, FakePushSender } from "./transport/channels.ts";
+import { configuredFcm } from "./transport/fcm.ts";
 import { OutboxWorker } from "./service/outboxWorker.ts";
 import { retention } from "./service/retention.ts";
 
 const log = createConsoleLogger();
 async function main() {
-  const { database, port, opsToken } = config();
+  const { database, port, opsToken, push } = config();
+  const pushSender = push === "fcm" ? configuredFcm() : new FakePushSender(false);
+  if (!pushSender) {
+    log.error("fcm_credentials_invalid");
+    process.exitCode = 1;
+    return;
+  }
   const pool = database ? new Pool({ connectionString: database, connectionTimeoutMillis: 5000 }) : undefined;
   if (pool) {
     pool.on("error", () => log.error("database_error"));
@@ -20,7 +27,7 @@ async function main() {
   } else log.warn("volatile_storage");
   const store = pool ? new PgStore(pool) : new MemoryStore();
   const sms = new FakeSmsProvider(false);
-  const worker = new OutboxWorker(store, sms, new FakePushSender(false));
+  const worker = new OutboxWorker(store, sms, pushSender);
   const server = createRelayServer({ store, sms, opsToken, limiter: new SlidingWindowLimiter() });
   await retention(store);
   await server.start(port);

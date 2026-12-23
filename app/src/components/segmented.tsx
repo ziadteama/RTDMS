@@ -22,8 +22,8 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: spacing.md, rowGap: spacing.sm, paddingHorizontal: spacing.gutter, paddingVertical: spacing.sm, opacity: disabled ? 0.45 : 1 }}>
       <Text style={{ flexGrow: 1 }}>{label}</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: 'row', padding: 3, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: colors.surfaceRaised }}>
-        <View>
+      <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: 'row', maxWidth: '100%', flexGrow: 1, padding: spacing.xs, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: colors.surfaceRaised }}>
+        <View style={{ flex: 1 }}>
           {index >= 0 ? (
             <Animated.View
               style={{
@@ -41,9 +41,9 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
                 accessibilityRole="radio"
                 accessibilityLabel={o.label}
                 accessibilityState={{ checked: i === index, disabled: !!disabled }}
-                style={{ flexGrow: 1, flexBasis: 0, minWidth: 62, minHeight: touch.min, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center' }}
+                style={{ flexGrow: 1, flexBasis: 0, minWidth: touch.min, minHeight: touch.min, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center' }}
               >
-                <Text variant="caption" color={i === index ? colors.onAction : colors.textSecondary} style={{ fontSize: 15 }} numberOfLines={1}>
+                <Text variant="body" align="center" color={i === index ? colors.onAction : colors.textSecondary}>
                   {o.label}
                 </Text>
               </Pressable>

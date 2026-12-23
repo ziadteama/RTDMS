@@ -25,6 +25,7 @@ test('the sentence names the most serious alert and does not overclaim', () => {
   expect(say([])).toEqual({ key: 'say.steady' });
   expect(say([], {}, true)).toEqual({ key: 'say.none' });
   expect(say([], { score: null })).toEqual({ key: 'say.short' });
+  expect(say([ev(1, 5, 'sos', '1', '')], { score: null })).toEqual({ key: 'moment.sos' });
   expect(say([], { endedAt: null })).toEqual({ key: 'trips.inProgress' });
   expect(say([ev(1, 5, 'crash', '1', '7'), alert(6, 'max', 'face drowsy')])).toEqual({ key: 'moment.crash' });
 });

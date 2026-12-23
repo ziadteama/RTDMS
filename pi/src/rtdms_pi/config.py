@@ -21,6 +21,7 @@ class RuntimeConfig:
     host: str = "::"
     state_dir: Path = Path("/var/lib/rtdms")
     rotate: int = 0
+    clip_fps: float = 10.0  # camera frames kept per second for incident clips
     no_camera: bool = True
     buzzer: str = "none"
     physiology: bool = False
@@ -28,17 +29,27 @@ class RuntimeConfig:
     fake_ble: bool = False
     ble_name: str = "RTDMS-Pi"
     ble_open: bool = False
+    production: bool = False
+    simulator: bool = False
+    pairing_pin: int | None = None
     sync_system_clock: bool = False
     debug_validate: bool = False
     repo_root: Path = Path(__file__).resolve().parents[3]
 
     def __post_init__(self) -> None:
+        if self.production and (self.ble_open or self.simulator):
+            raise ValueError("production forbids --ble-open and --simulator")
         if min(self.stale_s, self.physio_stale_s, self.tick_rate) <= 0:
             raise ValueError("stale seconds and tick rate must be positive")
+        if not 1 <= self.clip_fps <= 15:
+            raise ValueError("clip frame rate must be 1 to 15")
 
     @classmethod
     def from_args(cls, argv: list[str] | None = None) -> RuntimeConfig:
         p = argparse.ArgumentParser(description=__doc__)
+        p.add_argument("--production", action="store_true")
+        p.add_argument("--simulator", action="store_true", help="DEV ONLY: enable POST /vehicle")
+        p.add_argument("--pairing-pin", type=int, default=os.getenv("RTDMS_PAIRING_PIN"))
         camera = p.add_mutually_exclusive_group()
         camera.add_argument("--no-camera", dest="no_camera", action="store_true")
         camera.add_argument("--camera", dest="no_camera", action="store_false")
@@ -71,6 +82,9 @@ class RuntimeConfig:
             type=int,
             default=int(os.getenv("RTDMS_STREAM_PORT", "0")),
             help="serve the camera page, /stream.mjpg, /status and /calibrate here (0 = off)",
+        )
+        p.add_argument(
+            "--clip-fps", type=float, default=float(os.getenv("RTDMS_CLIP_FPS", "10"))
         )
         p.add_argument("--physiology", action="store_true")
         p.add_argument("--sync-system-clock", action="store_true", default=False)

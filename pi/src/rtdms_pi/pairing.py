@@ -3,61 +3,73 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import fcntl
+import hmac
 import io
 import os
 import secrets
+import socket
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
-
-def load_or_create_token(path: Path) -> str:
-    """Load existing pairing token or create a new random urlsafe token with mode 0o600.
-
-    The token is at least 16 characters long and is never logged.
-    """
-    if path.exists() and path.is_file():
-        token = path.read_text(encoding="utf-8").strip()
-        if len(token) >= 16:
-            try:
-                os.chmod(path, 0o600)
-            except OSError:
-                pass
-            return token
-
-    return rotate_token(path)
+ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
-def rotate_token(path: Path) -> str:
-    """Regenerate pairing token with mode 0o600, invalidating previous pairings."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    token = secrets.token_urlsafe(18)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(f"{token}\n")
-    os.chmod(path, 0o600)
-    return token
+def sync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
-def load_or_create_psk(path: Path) -> str:
-    """Load existing Wi-Fi PSK or generate a random one and save with mode 0o600."""
-    if path.exists() and path.is_file():
-        psk = path.read_text(encoding="utf-8").strip()
-        if psk:
-            try:
-                os.chmod(path, 0o600)
-            except OSError:
-                pass
-            return psk
+def atomic_private(path: Path, content: str) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write((content + "\n").encode("ascii"))
+            f.flush()
+            os.fsync(f.fileno())
+            os.replace(tmp, path)
+            sync_directory(path.parent)
+        finally:
+            tmp.unlink(missing_ok=True)
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-    psk = "".join(secrets.choice(alphabet) for _ in range(24))
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(f"{psk}\n")
-    os.chmod(path, 0o600)
-    return psk
+
+def normalize(code: str) -> str:
+    if not code.isascii():
+        raise ValueError("invalid setup code")
+    code = code.replace("-", "").upper()
+    if len(code) != 16 or not set(code) <= set(ALPHABET):
+        raise ValueError("invalid setup code")
+    return code
+
+
+def derive_psk(code: str) -> str:
+    digest = hmac.digest(normalize(code).encode("ascii"), b"Sahi-WiFi-v1", "sha256")
+    return base64.urlsafe_b64encode(digest)[:24].decode("ascii")
+
+
+def provision(state: Path, psk_file: Path | None = None, rotate: bool = False) -> str:
+    """Serialize first boot against the label CLI. Never promote a legacy token."""
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = state / "setup_code"
+    with (state / ".provision").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if rotate or not path.exists():
+            atomic_private(path, "".join(secrets.choice(ALPHABET) for _ in range(16)))
+        path.chmod(0o600)
+        code = normalize(path.read_text().strip())
+        target = psk_file or state / "wifi_psk"
+        if not target.exists() or target.read_bytes() != (derive_psk(code) + "\n").encode():
+            atomic_private(target, derive_psk(code))
+        target.chmod(0o600)
+        (state / "token").unlink(missing_ok=True)
+        return code
 
 
 def build_pairing(
@@ -133,7 +145,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--state-dir",
         type=Path,
-        default=Path(os.getenv("STATE_DIRECTORY", "/var/lib/rtdms")),
+        default=Path(
+            os.getenv(
+                "STATE_DIRECTORY",
+                str(Path.home() / ".local/state/rtdms")
+                if (Path.home() / ".local/state/rtdms/pair.sock").exists()
+                else "/var/lib/rtdms",
+            )
+        ),
         help="Directory storing pairing state and tokens (default: /var/lib/rtdms)",
     )
     parser.add_argument(
@@ -144,8 +163,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--psk-file",
         type=Path,
-        default=Path(os.getenv("RTDMS_PSK_FILE", "/var/lib/rtdms/wifi_psk")),
-        help="Path to file containing Wi-Fi PSK (default: /var/lib/rtdms/wifi_psk)",
+        default=os.getenv("RTDMS_PSK_FILE"),
+        help="Path to file containing Wi-Fi PSK (default: STATE_DIRECTORY/wifi_psk)",
     )
     parser.add_argument(
         "--url",
@@ -160,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--rotate-token",
         action="store_true",
-        help="Regenerate the pairing token (unpairs every phone)",
+        help="Rotate setup code offline. Existing ownership is preserved.",
     )
     parser.add_argument(
         "--force",
@@ -168,24 +187,27 @@ def main(argv: list[str] | None = None) -> int:
         help="Force printing PSK/token even if stdout is not a TTY",
     )
 
+    parser.add_argument("--open-window", action="store_true")
     args = parser.parse_args(argv)
+    if args.open_window:
+        try:
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(3)
+                client.connect(str(args.state_dir / "pair.sock"))
+                client.sendall(b"open")
+                if client.recv(2) == b"ok":
+                    return 0
+        except OSError:
+            pass
+        sys.stderr.write("Cannot open window. Check runtime, state directory and ownership.\n")
+        return 1
 
     if not sys.stdout.isatty() and not args.force:
         sys.stderr.write("Error: stdout is not a TTY. Use --force to print secrets.\n")
         return 1
 
-    token_path = args.state_dir / "token"
-    if args.rotate_token:
-        token = rotate_token(token_path)
-    else:
-        token = load_or_create_token(token_path)
-
-    try:
-        psk = load_or_create_psk(args.psk_file)
-    except Exception:
-        sys.stderr.write(f"Error: PSK file not found or cannot be created: {args.psk_file}\n")
-        return 1
-
+    token = provision(args.state_dir, args.psk_file, args.rotate_token)
+    psk = derive_psk(token)
     pairing = build_pairing(
         ssid=args.ssid,
         psk=psk,
@@ -196,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
 
     qr_str = wifi_qr_string(pairing)
     print(qr_str)
+    print("-".join(token[i : i + 4] for i in range(0, 16, 4)))
 
     try:
         ascii_qr = render_qr_ascii(qr_str)

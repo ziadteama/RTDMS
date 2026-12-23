@@ -16,6 +16,7 @@ type Variant = 'primary' | 'secondary' | 'destructive' | 'ghost';
 export function Button({
   title,
   onPress,
+  onPressIn,
   variant = 'primary',
   size = 'md',
   icon,
@@ -28,6 +29,7 @@ export function Button({
 }: {
   title: string;
   onPress?: () => void;
+  onPressIn?: () => void;
   variant?: Variant;
   size?: 'md' | 'lg' | 'xl';
   icon?: IconName;
@@ -57,7 +59,7 @@ export function Button({
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => setPressed(true)}
+      onPressIn={() => { onPressIn?.(); setPressed(true); }}
       onPressOut={() => setPressed(false)}
       disabled={off}
       hitSlop={8}
@@ -71,7 +73,8 @@ export function Button({
       <Animated.View
         style={{
           minHeight: size === 'xl' ? touch.huge : size === 'lg' ? touch.large : touch.min,
-          paddingHorizontal: variant === 'ghost' ? spacing.md : spacing.xl,
+          paddingHorizontal: variant === 'ghost' ? spacing.md : spacing.lg,
+          paddingVertical: spacing.sm,
           borderRadius: radius.control,
           borderCurve: 'continuous',
           backgroundColor: bg,
@@ -91,7 +94,7 @@ export function Button({
         ) : (
           <>
             {icon ? <Icon name={icon} size={size === 'md' ? 22 : 26} color={fg} /> : null}
-            <Text variant={size === 'xl' ? 'title' : size === 'lg' ? 'headline' : 'label'} color={fg}>
+            <Text variant={size === 'xl' ? 'title' : size === 'lg' ? 'headline' : 'label'} color={fg} align="center" style={{ flexShrink: 1 }}>
               {title}
             </Text>
             {right ? <View>{right}</View> : null}

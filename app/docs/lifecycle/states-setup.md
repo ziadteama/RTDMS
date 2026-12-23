@@ -153,7 +153,7 @@ Part of [Sahi lifecycle](../LIFECYCLE.md).
 - Exit Trigger:
   - Speed drops < 7 km/h: Driving lock releases; remains in `driving` (unlocked).
   - BLE offline > 60 s or manual pause: Transitions to `trip end`.
-  - Impact detected (|a| > 4 g followed by stop): Transitions to SOS countdown (`app/src/services/emergency.ts`).
+  - Impact detected (|a| ≥ 4 g followed by stop): Transitions to SOS countdown (`app/src/services/emergency.ts`).
 - Execution Matrix:
   - Foreground Service: Running continuously with `FOREGROUND_SERVICE_LOCATION` to hold wake lock and prevent background suspension.
   - BLE Connection: Receiving continuous notifications: `alert` (5 Hz), `status` (2 Hz), `physio` (1 Hz).

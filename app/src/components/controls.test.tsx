@@ -10,9 +10,6 @@ jest.mock('@expo/ui', () => {
   return { Host: View, Slider: jest.fn(() => null), Switch: View };
 });
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 
 const options = [{ value: 'off', label: 'Off' }, { value: 'strong', label: 'Strong' }];
 

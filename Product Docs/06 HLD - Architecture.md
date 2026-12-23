@@ -106,13 +106,13 @@ Garmin FR265 is the **proof-of-concept** wearable and wrist vibration, not the p
 ### 2.3 Phone app (`app/`)
 - **Transport layer:** BLE (GATT) first; HTTP polling on the Pi's Wi-Fi AP as fallback (1 Hz; BLE online ⇒ no HTTP polls; stale = >3 s without notify). Wi-Fi is joined only for live view / calibration / clip download. `PiTransport` abstraction + demo/mock transports. Detail: `app/src/services/ble-link.ts`, `app/src/pi/linked-transport.ts`.
 - **Monitor / crash detector:** foreground location service + `sahi-native` IMU at 100 Hz; `detectCrash` runs every 500 ms (a valid crash can take over 8 s to confirm; astra C4); phone-only, independent of the unit link.
-- **SOS:** `triggerSos(kind)` → incident row + incident-queue write to the unit → full-screen countdown (`/sos`) → `runEmergency` → parallel channels. Today the channels are WhatsApp relay + link-free SMS (code not yet migrated); planned: phone SMS (primary) + cloud (SMS + push, second), one coordinated send per contact. Known defects C1–C2 (countdown tied to a mounted screen; composer launch counted as success) are listed in [[04 PRD - SRS]] §4. 
+- **SOS (SAH-7, FR-SOS-1/2/4/5)** — `triggerSos` commits a native journal before SQLite, the independent unit clip queue and `/sos`. Android runs a short foreground service with an idle-capable alarm and manifest SMS receivers. The UI observes the original deadline and carrier evidence. Coordinated cloud SMS and push remain planned under ADR-013. Device validation is pending.
 - **Storage:** SQLite (`sahi.db`, KV) and Android Keystore (SecureStore) — [[07 LLD - Data Model]].
 
 ### 2.4 Cloud SOS service *(planned — not built)*
 Per [[Sahi 1.0 Build Plan]] and [[Sahi 1.0 Astra Consult 2026-12-21]]: rebuild `relay/` (Node/TS, keep Docker/validation/tests, drop Baileys/WhatsApp) on Cloud Run + managed Postgres + Cloud Tasks queue + Secret Manager; direct FCM HTTP v1 (app adds `expo-notifications`); commercial SMS provider chosen after Egyptian carrier tests; anonymous install auth; phone OTP for contacts who enrol. Emergency records: idempotent ids, separate SMS and push jobs, delivery and acknowledgement as separate states, coordinates deleted after 24 h. API draft: [[openapi/sos-service-v2.yaml]].
 
-**Decided 2026-12-21:** OD-1 closed: the phone's own SMS is primary, cloud SMS + push second, deduplicated per contact ([[ADR-013 SOS by SMS plus push no WhatsApp]]). OD-2 closed: 30 s crash countdown, 10 s manual (code default 45 s until the issue "Set the SOS countdown to 30 seconds" lands). Cloud: Cloud Run + Postgres reusing `relay/` ([[ADR-018 Cloud Run plus Postgres reusing relay]]); push carries the alert only ([[ADR-019 Alert-only push]]).
+**Decided 2026-12-21:** OD-1 closed: the phone's own SMS is primary, cloud SMS + push second, deduplicated per contact ([[ADR-013 SOS by SMS plus push no WhatsApp]]). OD-2 closed: 30 s crash countdown, 10 s manual. Cloud: Cloud Run + Postgres reusing `relay/` ([[ADR-018 Cloud Run plus Postgres reusing relay]]); push carries the alert only ([[ADR-019 Alert-only push]]).
 
 ## 3. Data flows
 
@@ -146,13 +146,13 @@ sequenceDiagram
   participant CH as Channels
   participant Ct as Contacts
   M->>S: CrashEvent (armed, ≥4 g, stopped, still)
-  S->>S: incident row outcome=pending
+  S->>S: persist native emergency then mirror pending incident
   S-->>U: incident write (BLE) → keep ring ≥20 s (retry queue)
   S->>D: /sos countdown (full-screen, notification)
   alt driver cancels "I'm OK"
     D->>S: cancel → outcome=cancelled
   else expiry or "Send now"
-    S->>CH: location (≤5 s) then parallel dispatch
+    S->>CH: native dispatch with best available fix
     CH->>Ct: phone SMS (GSM-7, no URL) + delivery reports
     CH-->>Ct: cloud SMS + FCM push (planned)
     CH-->>S: per-contact status
@@ -206,9 +206,9 @@ Contract and `app/docs/API.md` say everything is on 8080; code default for the `
 
 | Topic | Source A | Source B | Resolution proposed (assumption — confirm) |
 |---|---|---|---|
-| SOS channels | `app/docs/ARCHITECTURE.md`: WhatsApp relay + link-free SMS | decision 2026-12-21: no WhatsApp | ARCHITECTURE.md is stale; this HLD supersedes. Update it when `emergency.ts` is migrated |
+| SOS channels | SAH-7 phone SMS | ADR-013 | cloud client pending |
 | Poll rate | ARCHITECTURE/API: poller 5 Hz HTTP | contract v1.2: BLE 1 Hz, HTTP fallback 1 Hz | contract wins; HTTP 5 Hz applies to mock/legacy only |
-| SOS countdown | `ux/flow-5-sos.md` and `settings.ts` default: 45 s | decision 2026-12-21: 30 s (manual 10 s) | 30 s wins; code and flow-5 to be changed (issue "Set the SOS countdown to 30 seconds") |
+| SOS countdown | Flow 5 still shows 45 s | ADR-013 | 30 s default, manual 10 s |
 | SOS kinds | app/`relay/types.ts`: crash/manual/unresponsive | relay v1 contract & `relay/src`: crash/manual only | v2 includes all three |
 | Report §3.1 architecture | camera/HR sensor MAX30102 wristband, Random Forest fatigue | pivot 2026-11-23: Garmin, HR not a fatigue detector | report text is Project 1 intent; HLD follows the pivot |
 | Phone SMS + 123 dial | older ARCHITECTURE: stage-2 call | `emergency.ts` header: "No phone call / 123 dial" | no auto-dial today |

@@ -11,6 +11,7 @@
     "android": {
       "package": "edu.aast.rtdms.sahi",
       "adaptiveIcon": {
+        "backgroundImage": "./assets/images/android-icon-background.png",
         "backgroundColor": "#080C0B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -31,7 +32,6 @@
         "android.permission.WAKE_LOCK"
       ],
       "blockedPermissions": [
-        "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
@@ -53,7 +53,10 @@
       [
         "expo-font",
         {
-          "fonts": ["./assets/fonts/Outfit-Regular.ttf", "./assets/fonts/Outfit-Bold.ttf"]
+          "fonts": [
+            "./assets/fonts/Outfit-Regular.ttf",
+            "./assets/fonts/Outfit-Bold.ttf"
+          ]
         }
       ],
       [
@@ -97,7 +100,8 @@
           "modes": [],
           "bluetoothAlwaysPermission": false
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

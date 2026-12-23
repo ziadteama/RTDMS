@@ -12,7 +12,6 @@ import { radius, spacing, touch, type, useTheme } from '@/theme';
 export function EmergencyNumber() {
   const t = useT();
   const number = useSettings((s) => s.emergencyNumber);
-  const seconds = useSettings((s) => s.sosCountdownSeconds);
   const set = useSettings((s) => s.set);
   const [custom, setCustom] = useState(number !== '123' && number !== '112');
   return <>
@@ -22,9 +21,6 @@ export function EmergencyNumber() {
         { value: 'custom', label: t('settings.customNumber') },
       ]} onChange={(value) => { setCustom(value === 'custom'); if (value !== 'custom') set({ emergencyNumber: value }); }} />} />
     {custom ? <CustomNumber key={number} number={number} /> : null}
-    <Row label={t('settings.countdown')} right={<Choice label={t('settings.countdown')}
-      value={String(seconds)} options={([30, 45, 60] as const).map((value) => ({ value: String(value), label: `${value}s` }))}
-      onChange={(value) => set({ sosCountdownSeconds: Number(value) as 30 | 45 | 60 })} />} />
   </>;
 }
 

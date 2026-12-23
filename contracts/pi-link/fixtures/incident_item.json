@@ -5,5 +5,8 @@
   "lat": 31.2,
   "lon": 29.92,
   "duration_s": 25,
-  "clip_ready": true
+  "clip_ready": true,
+  "clip_state": "ready",
+  "size_bytes": 4194304,
+  "expires_at_ms": 1797787202400
 }

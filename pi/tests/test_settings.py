@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from dms_fusion import AlertPattern
 
 from rtdms_pi.buzzer import PatternPlayer, RecordingBuzzer
@@ -171,3 +172,153 @@ def test_status_payload_reflects_disabled_detectors() -> None:
     p_no_phone = status_payload(s, {"detectors": {"phone": False}})
     assert "call" not in p_no_phone
     assert p_no_phone["face"] is True
+
+@pytest.mark.parametrize(("category", "face", "phone", "pattern"), [
+    ("drowsiness", FaceReport(state="drowsy", face=True), None, AlertPattern.REPEATED),
+    ("distraction", FaceReport(state="distracted", face=True), None, AlertPattern.SHORT_BEEP),
+    ("phone", None, PhoneReport(call=True), AlertPattern.CONTINUOUS),
+])
+def test_low_sensitivity_waits_for_fresh_sustained_evidence(
+    service, clock, category, face, phone, pattern
+):
+    from test_ble_service import unlock, write
+
+    from rtdms_pi.ble.uuids import Char
+
+    unlock(service)
+    runtime = Runtime(ScriptedFrameSource([]), service.garmin, service.player, service.state,
+                      clock=clock, settings_provider=service.settings.read)
+
+    def frame():
+        runtime.on_frame(FrameResult(face, phone, 15, None, True, clock()))
+        return service.state.snapshot().decision.pattern
+
+    assert frame() == pattern
+    write(service, Char.SETTINGS, {"category_sensitivity": {category: "low"}})
+    assert frame() == AlertPattern.NONE
+    clock.advance(1)
+    runtime.tick()
+    assert service.state.snapshot().decision.pattern == AlertPattern.NONE
+    assert frame() == pattern
+    clock.advance(3)
+    assert frame() == AlertPattern.NONE
+    service.state.update_vehicle({"crash": True})
+    runtime.tick()
+    assert service.state.snapshot().decision.pattern == AlertPattern.MAX
+
+
+def test_phone_sensitivity_uses_measured_duration(service, clock):
+    from test_ble_service import unlock, write
+
+    from rtdms_pi.ble.uuids import Char
+
+    unlock(service)
+    runtime = Runtime(ScriptedFrameSource([]), service.garmin, service.player, service.state,
+                      clock=clock, settings_provider=service.settings.read)
+
+    def frame(level, duration, score=0.8):
+        write(service, Char.SETTINGS, {"category_sensitivity": {"phone": level}})
+        phone = PhoneReport(phone_score=score, sustained_phone_ms=duration)
+        runtime.on_frame(FrameResult(None, phone, 15, None, True, clock()))
+        return service.state.snapshot().decision.pattern
+
+    assert frame("normal", 250) == AlertPattern.NONE
+    assert frame("normal", 300) == AlertPattern.CONTINUOUS
+    assert frame("high", 250) == AlertPattern.CONTINUOUS
+    assert frame("high", 250, score=0.2) == AlertPattern.NONE
+    assert frame("low", 300) == AlertPattern.NONE
+    assert frame("low", 800) == AlertPattern.CONTINUOUS
+
+
+def test_pause_stops_outputs_preserves_phone_incidents_and_expires(service, clock, tmp_path):
+    import json
+
+    from test_ble_service import unlock, write
+
+    from rtdms_pi.ble.uuids import Char
+    from rtdms_pi.safety import Safety
+
+    service.settings.path = tmp_path / "settings.json"
+    runtime = Runtime(ScriptedFrameSource([]), service.garmin, service.player, service.state,
+                      clock=clock, settings_provider=service.settings.read,
+                      safety=Safety(tmp_path / "missing"))
+    service.on_pause_change = runtime.tick
+    unlock(service)
+    service.state.update_vehicle({"crash": True})
+    runtime.tick()
+    assert service.state.snapshot().decision.pattern == AlertPattern.MAX
+    service.player.test_pattern(AlertPattern.MAX)
+    service.player.step()
+    assert service.player.backend.events[-1][0] == "play"
+
+    write(service, Char.SETTINGS, {"paused": True, "sensitivity": "low"})
+    assert json.loads(service.read(Char.SETTINGS))["paused"] is True
+    assert service.state.snapshot().decision.pattern == AlertPattern.NONE
+    service.player.test_pattern(AlertPattern.MAX)
+    service.player.step()
+    assert service.player.backend.events[-1][0] == "off"
+    write(service, Char.INCIDENT, {"t_crash": 123, "g_peak": 4.5})
+    assert json.loads(service.port.notifications[-1][1])["ok"] is True
+    assert SettingsStore(service.settings.path).read()["paused"] is False
+
+    service.on_disconnect()
+    clock.advance(599)
+    assert service.settings.read()["paused"] is True
+    clock.advance(1)
+    unlock(service)  # reconnect cannot renew a pause that already expired
+    service.state.update_vehicle({"crash": True})
+    runtime.tick()
+    assert service.settings.read()["paused"] is False
+    assert service.state.snapshot().decision.pattern == AlertPattern.MAX
+
+def test_high_phone_sensitivity_uses_production_ear_check(service, clock):
+    from test_ble_service import unlock, write
+
+    from rtdms_pi.ble.uuids import Char
+    from rtdms_pi.sources import map_status
+
+    unlock(service)
+    runtime = Runtime(ScriptedFrameSource([]), service.garmin, service.player, service.state,
+                      clock=clock, settings_provider=service.settings.read)
+
+    def feed(ear):
+        clock.advance(0.25)
+        runtime.on_frame(map_status(
+            {"face": True, "drowsiness": {"face": True, "state": "alert"},
+             "hybrid": {"face": True, "call": False, "ear": ear}}, clock()
+        ))
+        return service.state.snapshot().decision.pattern
+
+    for _ in range(6):
+        assert feed(0.9) == AlertPattern.NONE
+    write(service, Char.SETTINGS, {"category_sensitivity": {"phone": "high"}})
+    for _ in range(5):
+        assert feed(0.9) == AlertPattern.NONE
+    assert feed(None) == AlertPattern.NONE
+    for _ in range(5):
+        assert feed(0.9) == AlertPattern.NONE
+    assert feed(0.9) == AlertPattern.CONTINUOUS
+
+
+def test_pause_follows_authenticated_session_even_if_link_stays_connected(service, clock):
+    from test_ble_service import unlock, write
+
+    from rtdms_pi.ble.gatt import GattWriteRejected
+    from rtdms_pi.ble.uuids import Char
+
+    service.port.connect()
+    with pytest.raises(GattWriteRejected):
+        write(service, Char.SETTINGS, {"paused": True})
+    unlock(service)
+    write(service, Char.SETTINGS, {"paused": True})
+    clock.advance(350)
+    assert not service.auth.authed
+    unlock(service)
+    assert service.settings.read()["paused"] is True
+    write(service, Char.SETTINGS, {"paused": False})
+    assert service.settings.read()["paused"] is False
+    write(service, Char.SETTINGS, {"paused": True})
+    clock.advance(899)
+    assert service.port.connected and service.settings.read()["paused"] is True
+    clock.advance(1)
+    assert service.settings.read()["paused"] is False

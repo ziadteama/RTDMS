@@ -41,33 +41,19 @@ else
     BAND="a"
 fi
 
-PSK_FILE="${RTDMS_PSK_FILE:-/var/lib/rtdms/wifi_psk}"
-if [[ ! -f "$PSK_FILE" ]]; then
-    PSK_DIR="$(dirname "$PSK_FILE")"
-    if ! mkdir -p "$PSK_DIR" 2>/dev/null; then
-        if [[ "$DRY_RUN" -eq 1 ]]; then
-            PSK="mock-psk-dry-run"
-        else
-            echo "Error: cannot create directory $PSK_DIR" >&2
-            exit 1
-        fi
-    else
-        NEW_PSK="$(openssl rand -base64 18 | tr -d '/+=')"
-        (umask 077 && printf '%s\n' "$NEW_PSK" > "$PSK_FILE")
-        chmod 600 "$PSK_FILE" 2>/dev/null || true
-        PSK="$NEW_PSK"
-    fi
-else
-    PSK="$(tr -d '\r\n' < "$PSK_FILE")"
-fi
-
+PSK_FILE="${RTDMS_PSK_FILE:-${STATE_DIRECTORY:-/var/lib/rtdms}/wifi_psk}"
 if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "nmcli connection add type wifi ifname '*' con-name $CON_NAME ssid $SSID 802-11-wireless.mode ap 802-11-wireless.band $BAND 802-11-wireless.channel $CHANNEL wifi.powersave 2 ipv4.method shared ipv4.addresses 10.42.0.1/24 wifi-sec.key-mgmt wpa-psk connection.autoconnect no"
-    echo "printf '%s\\n' '<psk from file>' | nmcli --ask connection modify $CON_NAME wifi-sec.psk"
     echo "nmcli radio wifi on"
-    echo "nmcli con up $CON_NAME"
+    echo "nmcli con up $CON_NAME passwd-file /dev/stdin"
     exit 0
 fi
+if [[ ! -r "$PSK_FILE" ]]; then
+    echo "Start rtdms-pi or provision the setup label first." >&2
+    exit 1
+fi
+PSK="$(tr -d '\r\n' < "$PSK_FILE")"
+[[ "$PSK" =~ ^[a-zA-Z0-9_-]{24}$ ]] || exit 1
 
 if command -v iw >/dev/null 2>&1; then
     iw reg set "$COUNTRY" || true
@@ -97,6 +83,7 @@ else
         connection.autoconnect no
 fi
 
-printf '%s\n' "$PSK" | nmcli --ask connection modify "$CON_NAME" wifi-sec.psk
+# Do not pass credentials in process arguments or reuse a previously stored PSK.
+nmcli connection modify "$CON_NAME" wifi-sec.psk "" wifi-sec.psk-flags 2
 nmcli radio wifi on
-nmcli con up "$CON_NAME"
+printf '802-11-wireless-security.psk:%s\n' "$PSK" | nmcli con up "$CON_NAME" passwd-file /dev/stdin

@@ -18,11 +18,11 @@ export const radius = {
   /** Chart bars, small previews. */
   sm: 12,
   /** Fields, notices, selected rows. */
-  md: 18,
+  md: 16,
   /** Buttons and segments. */
-  control: 24,
+  control: 16,
   /** Cards and full panels. */
-  lg: 30,
+  lg: 20,
   full: 9999,
 } as const;
 
@@ -41,11 +41,11 @@ export const font = { regular: 'Outfit-Regular', bold: 'Outfit-Bold' } as const;
  */
 export const type = {
   state: { fontFamily: font.bold, fontSize: 56, lineHeight: 58, letterSpacing: -1.4 },
-  title: { fontFamily: font.bold, fontSize: 32, lineHeight: 36, letterSpacing: -0.5 },
-  headline: { fontFamily: font.bold, fontSize: 21, lineHeight: 26 },
-  body: { fontFamily: font.regular, fontSize: 17, lineHeight: 24 },
-  label: { fontFamily: font.bold, fontSize: 16, lineHeight: 21 },
-  caption: { fontFamily: font.regular, fontSize: 14, lineHeight: 19 },
+  title: { fontFamily: font.bold, fontSize: 25, lineHeight: 30, letterSpacing: -0.5 },
+  headline: { fontFamily: font.bold, fontSize: 18, lineHeight: 23 },
+  body: { fontFamily: font.regular, fontSize: 15, lineHeight: 21 },
+  label: { fontFamily: font.bold, fontSize: 15, lineHeight: 21 },
+  caption: { fontFamily: font.regular, fontSize: 13, lineHeight: 18 },
   metric: { fontFamily: font.regular, fontSize: 38, lineHeight: 42, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
   metricSmall: { fontFamily: font.regular, fontSize: 20, lineHeight: 26, fontVariant: ['tabular-nums'] },
   figure: { fontFamily: font.regular, fontSize: 52, lineHeight: 56, letterSpacing: -1.4, fontVariant: ['tabular-nums'] },
@@ -66,4 +66,4 @@ export const motion = {
 } as const;
 
 /** Height the floating tab bar takes above the bottom safe area; tab screens pad their end by it. */
-export const TAB_BAR = { height: 70, margin: 14, space: 98 } as const;
+export const TAB_BAR = { height: 64, margin: 14, space: 92 } as const;

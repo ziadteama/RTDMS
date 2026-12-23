@@ -17,7 +17,7 @@ Sahi is an Android driver-monitoring companion app for your Sahi unit mounted in
 - **Operating System**: Android 16 (ColorOS 15), Google Play Services present.
 - **Platform Constraints**: Android 12+ (API 31+) permissions (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`), Android 13+ (API 33+) notification gating (`POST_NOTIFICATIONS`), foreground-service type requirements (`location`, `connectedDevice`), and ColorOS aggressive power-saving restrictions (auto-launch and background activity gating).
 - **Legacy & Ecosystem Support**: Android 10+ background location gating; Huawei EMUI/HarmonyOS non-GMS paths.
-- **Language Scope**: English only. No Arabic text, no RTL mirroring, no multi-language switcher.
+- **Language Scope**: Screens are English only; alerts and the SOS countdown are spoken in recorded Egyptian Arabic (ADR-023). No Arabic text, no RTL mirroring, no multi-language switcher.
 
 ### Core Visual & Interaction Tenets (DESIGN.md Alignment)
 The look is defined in [DESIGN.md](DESIGN.md) (Headlights, 2026-12-22) and replaces the "instrument

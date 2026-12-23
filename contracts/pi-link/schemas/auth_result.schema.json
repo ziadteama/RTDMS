@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "auth_result",
+  "type": "object",
+  "required": [
+    "seq",
+    "ok"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "pending": {
+      "const": true
+    },
+    "reason": {
+      "enum": [
+        "window_closed",
+        "wrong_code",
+        "owned",
+        "rate_limited",
+        "bad_request"
+      ]
+    }
+  }
+}
