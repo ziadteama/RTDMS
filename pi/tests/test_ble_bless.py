@@ -401,6 +401,44 @@ async def test_watch_traffic_and_owner_notifications_in_both_orders(adapter, ser
 
 
 @pytest.mark.asyncio
+async def test_open_mode_serves_a_phone_that_never_writes_auth(service, bless, dbus):
+    """The app sends no auth write without a token; its first write is the clock."""
+    service.auth.open_mode = True
+    port = BlessGatt(open_mode=True)
+    for uuid, char in service.port.characteristics.items():
+        port.add_characteristic(uuid, char.props, char.on_read, char.on_write)
+    port.set_disconnect_handler(service.on_disconnect)
+    await port.start("test")
+    server = port.server
+    try:
+        server.write(Char.CLOCK, OWNER, fixture("clock"))
+        server.write(Char.SETTINGS, OWNER, {"sensitivity": "low"})
+        assert service.settings.read()["sensitivity"] == "low"
+        assert server.read(Char.SETTINGS, OWNER)
+        port.notify(Char.ALERT.uuid, b"open")
+        assert server.updates == [(Char.ALERT.uuid, {"Value": b"open"})]
+    finally:
+        await port.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_open", [False, True])
+async def test_run_ble_tells_the_adapter_about_open_mode(tmp_path, service, monkeypatch, is_open):
+    seen = []
+
+    def adapter_factory(*, open_mode):
+        seen.append(open_mode)
+        return service.port
+
+    monkeypatch.setattr("rtdms_pi.ble.server.BlessGatt", adapter_factory)
+    runtime = Runtime(ScriptedFrameSource([]), service.garmin, service.player, service.state)
+    stop = asyncio.Event()
+    stop.set()
+    await run_ble(RuntimeConfig(state_dir=tmp_path, ble_open=is_open), runtime, stop)
+    assert seen == [is_open]
+
+
+@pytest.mark.asyncio
 async def test_identity_is_trusted_single_use_and_expires(adapter):
     _, server = adapter
     server.write(Char.AUTH, OWNER, fixture("auth"))

@@ -29,7 +29,8 @@ def _device_connected(properties: dict[str, Any]) -> bool | None:
 
 
 class BlessGatt:
-    def __init__(self) -> None:
+    def __init__(self, *, open_mode: bool = False) -> None:
+        self._open_mode = open_mode  # dev only: no auth write is sent, so there is no owner peer
         self.characteristics: dict[str, Characteristic] = {}
         self.server: Any = None  # untyped optional hardware boundary
         self._disconnect: Callable[[], None] = lambda: None
@@ -79,7 +80,8 @@ class BlessGatt:
     def _read(self, characteristic: Any, **kwargs: Any) -> bytearray:
         uuid = str(characteristic.uuid).lower()
         peer = self._take_peer(uuid, "ReadValue")
-        if uuid not in _PUBLIC and (peer != self._owner or not self._connected(peer)):
+        allowed = self._open_mode or (peer == self._owner and self._connected(peer))
+        if uuid not in _PUBLIC and not allowed:
             return bytearray()
         callback = self.characteristics[uuid].on_read
         return bytearray(callback() if callback else b"")
@@ -94,7 +96,10 @@ class BlessGatt:
                     if callback(bytes(value), False) and peer is not None and self._connected(peer):
                         self._watches.add(peer)
                     return
-                if not self._connected(peer) or (uuid != Char.AUTH.uuid and peer != self._owner):
+                allowed = self._open_mode or (
+                    self._connected(peer) and (uuid == Char.AUTH.uuid or peer == self._owner)
+                )
+                if not allowed:
                     raise GattWriteRejected("insufficient authentication")
                 callback(bytes(value), peer != self._owner)
                 if uuid == Char.AUTH.uuid:
@@ -271,7 +276,7 @@ class BlessGatt:
         if uuid in _PUBLIC:
             self.server.get_characteristic(uuid).value = bytearray(value)
             self.server.update_value(SERVICE_UUID, uuid)
-        elif self._can_notify_owner():
+        elif self._open_mode or self._can_notify_owner():
             # Same BlueZ signal as BlessServer.update_value, without caching private bytes
             # in the exported Value property, which has no per-peer read handler.
             self.server.get_characteristic(uuid).gatt.emit_properties_changed({"Value": value})
