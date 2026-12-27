@@ -117,10 +117,10 @@ Since decision 5 (2026-12-01) the clock runs from `max`; before, the car waited 
 
 ### Findings for the team
 
-- **Fusion gap (existing behaviour, not changed):** the closure count needs a visible face. A
-  driver whose eyes shut and who slumps out of the camera view *before* the 8 s trigger raises no
-  alarm at all (`sim/tests/test_fake_pi.py::test_known_gap_face_lost_before_the_closure_trigger_never_escalates`).
-  After WAITING has started a lost face is handled. Worth a fusion decision.
+- **Fusion gap (closed 23 Dec):** the closure count needed a visible face, so a driver who slumped
+  out of the camera view *before* the 8 s trigger raised no alarm. A closure of 1.5 s or more now
+  keeps counting while the eyes cannot be seen
+  (`sim/tests/test_fake_pi.py::test_slumping_out_of_view_before_the_trigger_escalates_on_time`).
 - The face pipeline's microsleep (>1.5 s closure) is what makes REPEATED fire 1.5 s after the
   eyes shut; WAITING needs 8 s. That 6.5 s gap is why lane-keep assist matters.
 - Town04 has real `Shoulder` lanes (decision 2 kept the rightmost lane anyway) and on/off-ramp

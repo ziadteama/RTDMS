@@ -138,6 +138,21 @@ class Interval:
     valid: bool
 
 
+MAX_JUMP = 0.20  # an interval this far from the reference is an artifact
+RESTART_AFTER = 5  # rejected in a row, in agreement: the reference is wrong, not the beats
+
+
+def is_new_rhythm(rejected: deque[float]) -> bool:
+    """True when the latest rejected intervals form a steady rhythm of their own.
+
+    Without this, a reference set by a few missed beats rejects the true rhythm for ever.
+    """
+    if len(rejected) < RESTART_AFTER:
+        return False
+    median = float(np.median(rejected))
+    return all(abs(value - median) <= MAX_JUMP * median for value in rejected)
+
+
 class IntervalRejector:
     """Reject physiologically implausible or locally anomalous intervals."""
 
@@ -145,10 +160,12 @@ class IntervalRejector:
         self._sample_rate_hz = sample_rate_hz
         self._previous_peak: int | None = None
         self._recent_valid: deque[float] = deque(maxlen=11)
+        self._rejected: deque[float] = deque(maxlen=RESTART_AFTER)
 
     def reset(self) -> None:
         self._previous_peak = None
         self._recent_valid.clear()
+        self._rejected.clear()
 
     def process(self, peaks: tuple[int, ...]) -> tuple[Interval, ...]:
         result: list[Interval] = []
@@ -158,10 +175,18 @@ class IntervalRejector:
             if previous is None:
                 continue
             duration_ms = (peak - previous) * 1_000.0 / self._sample_rate_hz
-            valid = 300.0 <= duration_ms <= 2_000.0 and self._locally_plausible(duration_ms)
-            result.append(Interval(peak, duration_ms, valid))
+            in_range = 300.0 <= duration_ms <= 2_000.0
+            valid = in_range and self._locally_plausible(duration_ms)
             if valid:
                 self._recent_valid.append(duration_ms)
+            elif in_range:
+                self._rejected.append(duration_ms)
+                if is_new_rhythm(self._rejected):
+                    self._recent_valid = deque(self._rejected, maxlen=self._recent_valid.maxlen)
+                    valid = True
+            if valid or not in_range:
+                self._rejected.clear()
+            result.append(Interval(peak, duration_ms, valid))
         return tuple(result)
 
     def _locally_plausible(self, value: float) -> bool:
@@ -170,5 +195,5 @@ class IntervalRejector:
         values = np.asarray(self._recent_valid, dtype=float)
         median = float(np.median(values))
         mad = float(np.median(np.abs(values - median)))
-        tolerance = max(0.2 * median, 3.0 * 1.4826 * mad)
+        tolerance = max(MAX_JUMP * median, 3.0 * 1.4826 * mad)
         return abs(value - median) <= tolerance

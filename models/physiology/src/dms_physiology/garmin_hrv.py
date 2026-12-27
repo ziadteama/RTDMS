@@ -4,7 +4,8 @@ Pipeline (numpy only, a few hundred beats at most, so it costs microseconds per 
 
     RrFrame (garmin_rr) -> RrHrv.add()      one packet: 0-5 RR intervals + Pi receive time
                         -> artifact filter   keep 300-2000 ms; reject a jump > 20% from the
-                                             previous accepted beat
+                                             previous accepted beat (5 rejected beats in a
+                                             row that agree restart the reference)
                         -> beat buffer       last BUFFER_S seconds of beats
     every 5 s           -> RrHrv.compute()   60 s window: mean HR, RMSSD, SDNN, pNN50 (+ the
                                              rest of FeatureSnapshot) and a quality report
@@ -29,6 +30,7 @@ import numpy as np
 from .config import QualityConfig
 from .features import FeatureSnapshot
 from .garmin_rr import Arrival, RrFrame
+from .signal import MAX_JUMP, RESTART_AFTER, is_new_rhythm
 from .types import QualityReason, QualityState
 
 WINDOW_S = 60.0  # feature window
@@ -36,7 +38,6 @@ UPDATE_S = 5.0  # how often the caller should compute (the service runs compute(
 BUFFER_S = 120.0  # beats kept in memory
 STALE_S = 5.0  # no packet for this long -> STALE
 MIN_RR_MS, MAX_RR_MS = 300.0, 2000.0  # 30-200 bpm
-MAX_JUMP = 0.20  # reject a beat more than 20% away from the previous accepted beat
 MIN_BEATS = 30  # fewer accepted beats in the window -> not enough for HRV
 MIN_PAIRS = 10  # fewer true successive beat pairs -> no RMSSD / pNN50
 # The watch hands over beats once a second and goes silent when the wrist sensor misses beats
@@ -116,6 +117,7 @@ class RrHrv:
         self._beats: deque[Beat] = deque()
         self._packets: deque[tuple[float, int]] = deque()  # (rx time, lost before it)
         self._last_valid_rr: float | None = None  # previous accepted beat, for the 20% rule
+        self._rejected: deque[float] = deque(maxlen=RESTART_AFTER)  # rejected in a row
         self._last_rx: float | None = None
         self._last_beat_rx: float | None = None  # receive time of the packet with the last beat
         self._last_wall = 0.0
@@ -131,9 +133,11 @@ class RrHrv:
             self._session = frame.session
             self._session_start = frame.rx_monotonic
             self._last_valid_rr = None
+            self._rejected.clear()
         broken = frame.gap_before or frame.arrival == Arrival.NEW_SESSION
         if broken:
             self._last_valid_rr = None
+            self._rejected.clear()
         self._packets.append((frame.rx_monotonic, frame.lost_before))
         self._last_rx, self._last_wall = frame.rx_monotonic, frame.rx_wall
 
@@ -162,12 +166,17 @@ class RrHrv:
     def _accept(self, rr_ms: float) -> bool:
         """The artifact filter: plausible range, then at most a 20% step from the last good
         beat. A rejected beat does not move the reference, so one bad beat cannot drag the
-        filter away from the real rhythm."""
+        filter away from the real rhythm. Several in a row that agree do: then the reference
+        itself was the bad beat."""
         if not MIN_RR_MS <= rr_ms <= MAX_RR_MS:
+            self._rejected.clear()
             return False
         ref = self._last_valid_rr
         if ref is not None and abs(rr_ms - ref) > MAX_JUMP * ref:
-            return False
+            self._rejected.append(rr_ms)
+            if not is_new_rhythm(self._rejected):
+                return False
+        self._rejected.clear()
         self._last_valid_rr = rr_ms
         return True
 

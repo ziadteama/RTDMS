@@ -48,13 +48,18 @@ def test_slumping_out_of_view_after_waiting_still_ends_in_emergency() -> None:
     assert any(e for _, _, e in changes)
 
 
-def test_known_gap_face_lost_before_the_closure_trigger_never_escalates() -> None:
-    """Documents current fusion behaviour (finding, not a sim rule): the closure count needs a
-    visible face, so a driver who slumps out of view before 8 s of closure raises nothing."""
+def test_slumping_out_of_view_before_the_trigger_escalates_on_time() -> None:
     clock = Clock()
     pi = FakePi([(1.0, {"eyes_closed": True}), (5.0, {"face": False})], clock=clock)
     changes = run(pi, clock, 40)
-    assert not any(p == "max" for _, p, _ in changes)
+    assert first(changes, "max") == 9.0  # eyes shut at 1 s + 8 s, though the face left at 5 s
+    assert first(changes, "max", True) == 29.0
+
+
+def test_leaving_the_view_with_open_eyes_raises_nothing() -> None:
+    clock = Clock()
+    changes = run(FakePi([(5.0, {"face": False})], clock=clock), clock, 40)
+    assert {p for _, p, _ in changes} == {"none"}
 
 
 def test_opening_the_eyes_cancels_waiting() -> None:

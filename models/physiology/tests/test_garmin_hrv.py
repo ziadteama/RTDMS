@@ -78,6 +78,13 @@ def test_out_of_range_and_jumps_are_rejected() -> None:
     assert snap.features.rmssd_ms < 120
 
 
+def test_one_wrong_first_beat_does_not_block_the_filter() -> None:
+    hrv = RrHrv()
+    t = feed(hrv, [1472.0] + [816.0] * 150)
+    assert [b.valid for b in list(hrv._beats)[-145:]] == [True] * 145
+    assert hrv.compute(t).state == HrvState.VALID
+
+
 def test_no_successive_difference_across_a_rejected_beat() -> None:
     hrv = RrHrv()
     feed(hrv, [800.0] * 20 + [3000.0] + [900.0] * 20)

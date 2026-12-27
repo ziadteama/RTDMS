@@ -206,6 +206,14 @@ docker compose run --rm simulate   # 70s synthetic replay
 
 ## Evidence so far
 
+> [!success] Interval filter no longer locks onto a wrong rhythm (23 Dec)
+> A few missed beats at the start could set a wrong reference, and every correct beat after that was
+> rejected (`bidmc_39`). Five rejected intervals in a row that agree within 20 % now restart the
+> reference, in `IntervalRejector` and in the Garmin `RrHrv` filter. Replay of all 53 BIDMC records
+> against the ECG rate: HR MAE 1.75 to 1.49 bpm, `bidmc_39` 34.1 to 1.7 bpm. `bidmc_41` rises by
+> 5.7 bpm, because in its first two minutes the finger pulse was 50 to 55 per minute while the ECG
+> counted 64 to 80; against the finger pulse it improves by 1.0 bpm. The Garmin filter was tested on synthetic beats only.
+
 > [!success] BIDMC clean-signal HR check
 > `bidmc_01`: 60,001 PPG samples (480 s) → 504 valid outputs, **HR MAE 0.50 bpm**, 95th-percentile
 > absolute error 1.65 bpm, against the record's ECG-derived 1 Hz reference.

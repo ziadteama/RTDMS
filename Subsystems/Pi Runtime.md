@@ -155,7 +155,8 @@ Last run 2026-11-21: py3.11 and py3.13 both green (see the PR bodies for the cou
 |---|---|---|
 | H1 | Run `pi/tools/link_spike/` matrix A to D | Go / no-go in [[Phone-Pi Link]] |
 | H2 | `pi/tools/verify_on_pi.sh` on Python 3.13 | Docker is not the target |
-| H3 | GPIO buzzer pin 18, vibration pin and pairing button pin 17 (press, 10 s hold) | `gpiozero` path never ran |
+| H3 | GPIO buzzer pin 18, vibration pin and pairing button pin 17 (press, 10 s hold) | Tone range fixed 23 Dec (1200 and 1800 Hz were refused by `gpiozero`), tested with mock pins only; never ran on hardware |
+| H10 | Eyes shut 3 s, then slump out of view: `max` 8 s after the eyes closed | Fixed 23 Dec in fusion, unit tests only. No parked-car signal here: getting out within a closure of 1.5 s or more can still raise a false alarm |
 | H4 | `StreamPipelineSource` with the IR camera, per-frame hook cost | Hook is untested against the real pipeline |
 | H5 | One bless service with watch + phone connected, 11 characteristics | Contract open question 1 (laptop-only run done 2026-11-22; watch and phone not yet) |
 | H6 | Hotspot on 5 GHz channel 36, country EG, phone joins, Garmin loss unchanged | Contract open question 3 |

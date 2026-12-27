@@ -117,3 +117,74 @@ def test_sustained_eyes_opening_clears_the_restart_rule():
     m.update(1, In(closure_ms=0))
     m.update(2.6, In(closure_ms=0))  # sustained open: full reset of restart latch
     assert m.update(3, In(closure_ms=CLOSED)).stage is EmergencyStage.WAITING
+
+
+LOST = In(closure_ms=None, eyes_lost=True)  # camera works, eyes cannot be seen
+
+
+def closing(m: EmergencyMonitor, until_s: float, start: float = 0.0) -> None:
+    """Eyes shut from `start`, seen at 10 Hz up to and including `until_s`."""
+    for i in range(round((until_s - start) * 10) + 1):
+        t = start + i / 10
+        m.update(t, In(closure_ms=(t - start) * 1000))
+
+
+def test_eyes_lost_during_a_closure_keep_the_count():
+    m = EmergencyMonitor()
+    closing(m, 3.0)
+    assert run(m, [(3.1, LOST), (7.9, LOST), (8.0, LOST)]) == [
+        EmergencyStage.NORMAL, EmergencyStage.NORMAL, EmergencyStage.WAITING]
+    assert run(m, [(27.9, LOST), (28.0, LOST)]) == [
+        EmergencyStage.WAITING, EmergencyStage.EMERGENCY]
+
+
+def test_eyes_lost_after_a_blink_or_with_open_eyes_raise_nothing():
+    for closed_s in (0.0, 1.4):
+        m = EmergencyMonitor()
+        closing(m, closed_s)
+        assert set(run(m, [(t, LOST) for t in range(2, 60)])) == {EmergencyStage.NORMAL}
+
+
+def test_a_failed_camera_ends_the_carried_count():
+    m = EmergencyMonitor()
+    closing(m, 3.0)
+    m.update(3.1, LOST)
+    m.update(3.2, In(closure_ms=None))  # camera failure: nothing is known any more
+    assert set(run(m, [(t, LOST) for t in range(4, 60)])) == {EmergencyStage.NORMAL}
+
+
+def test_open_eyes_end_the_carried_count():
+    m = EmergencyMonitor()
+    closing(m, 3.0)
+    run(m, [(3.1, LOST), (5.0, In(closure_ms=0)), (5.4, In(closure_ms=0))])
+    assert set(run(m, [(t, LOST) for t in range(6, 60)])) == {EmergencyStage.NORMAL}
+
+
+def test_count_continues_when_the_eyes_come_back_still_shut():
+    m = EmergencyMonitor()
+    closing(m, 3.0)
+    # The blink detector restarts after a loss: 0 for a moment, then a fresh short closure.
+    stages = run(m, [(3.1, LOST), (4.0, In(closure_ms=0)), (4.1, In(closure_ms=100)),
+                     (7.9, In(closure_ms=3900)), (8.0, In(closure_ms=4000))])
+    assert stages[-2:] == [EmergencyStage.NORMAL, EmergencyStage.WAITING]
+
+
+def test_ack_ends_the_carried_count_for_good():
+    m = EmergencyMonitor()
+    closing(m, 3.0)
+    ack = In(closure_ms=None, eyes_lost=True, ack=True)
+    assert run(m, [(8.0, LOST), (9.0, ack)]) == [EmergencyStage.WAITING, EmergencyStage.NORMAL]
+    assert set(run(m, [(t, LOST) for t in range(10, 60)])) == {EmergencyStage.NORMAL}
+
+
+def test_unseen_eyes_do_not_clear_waiting():
+    m = EmergencyMonitor()
+    assert run(m, [(0, In(closure_ms=CLOSED)), (1, LOST), (5, LOST)])[-1] is EmergencyStage.WAITING
+
+
+def test_reset_forgets_a_carried_count():
+    m = EmergencyMonitor()
+    closing(m, 3.0)
+    m.update(3.1, LOST)
+    m.reset()
+    assert set(run(m, [(t, LOST) for t in range(4, 60)])) == {EmergencyStage.NORMAL}

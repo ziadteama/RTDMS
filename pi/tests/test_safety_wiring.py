@@ -112,6 +112,44 @@ def test_face_lost_after_trigger_keeps_counting(clock: Clock) -> None:
     rt.stop()
 
 
+def unseen(rt: Runtime, clock: Clock, face: bool, camera_ok: bool = True) -> None:
+    """A frame without a usable eye reading: face gone, or head tipped too far to judge."""
+    report = FaceReport(state="alert" if face else "unavailable", face=face, closure_ms=None)
+    rt.on_frame(FrameResult(report, None, 15, None, camera_ok, clock()))
+
+
+def slump(rt: Runtime, clock: Clock) -> None:
+    """Eyes shut for 3 s, then the head tips forward for 1 s, then the face leaves the picture."""
+    for ms in (0, 1000, 2000, 3000):
+        eyes(rt, clock, ms)
+        clock.advance(1)
+    unseen(rt, clock, face=True)
+    clock.advance(1)
+    unseen(rt, clock, face=False)
+
+
+def test_slump_before_the_trigger_still_raises_the_alarm(clock: Clock) -> None:
+    rt = make(clock)
+    slump(rt, clock)  # 5 s after the eyes closed
+    clock.advance(3)
+    unseen(rt, clock, face=False)
+    assert rt.state.snapshot().decision.reasons[0] == "driver not responding"
+    clock.advance(20)
+    unseen(rt, clock, face=False)
+    assert rt.state.snapshot().decision.emergency == "unresponsive"
+    rt.stop()
+
+
+def test_camera_failure_during_a_closure_raises_nothing(clock: Clock) -> None:
+    rt = make(clock)
+    eyes(rt, clock, 3000)
+    for _ in range(30):
+        clock.advance(1)
+        unseen(rt, clock, face=False, camera_ok=False)
+    assert rt.state.snapshot().decision.pattern is AlertPattern.NONE
+    rt.stop()
+
+
 def test_emergency_change_notifies_phone_at_once(service, clock: Clock) -> None:
     import json
 
