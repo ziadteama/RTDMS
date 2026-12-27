@@ -1,4 +1,33 @@
-# RTDMS — Real-Time Driver Monitoring System
+# RTDMS: Real-Time Driver Monitoring System
+
+A driver monitoring system that runs inside the car. A camera and a Raspberry Pi 5 watch the
+driver, a wrist sensor follows the heart rate, and a phone app shows every alert and can warn
+emergency contacts. B.Sc. Computer Engineering graduation project, AASTMT.
+
+![Sahi, the driver's phone app](app/docs/screenshots/dark-en/05-drive.png)
+
+**What it detects:** closed or tired eyes, looking away from the road, and using a phone.
+
+**How it fits together**
+
+| Part | What it does | Built with |
+|---|---|---|
+| Vision (`models/face`, `models/distraction`) | Eye closure, gaze, head pose and distraction from an infrared camera | Python, MediaPipe, YOLO |
+| Heart rate (`models/physiology`) | Heart rate and variability from a wrist sensor | Python, NumPy, SciPy |
+| Fusion and Pi runtime (`fusion`, `pi`) | Decides how strong each alert is, and sends it over Bluetooth | Python |
+| Sahi (`app`) | Driver's Android app: live alerts, trips, emergency contacts and SOS | React Native, TypeScript, Kotlin |
+| Relay (`relay`) | Backs up the SOS and alerts contacts | Node.js, PostgreSQL, Firebase |
+
+**Status:** a working prototype, not a product. What is still open is listed in
+[Open Items and Next Steps](Subsystems/Open%20Items%20and%20Next%20Steps.md).
+
+**Team:** Ziad Teama ([@ziadteama](https://github.com/ziadteama)) worked on the Raspberry Pi runtime,
+the Bluetooth service, heart rate and the emergency relay. Youssef
+([@youssefmedhat4](https://github.com/youssefmedhat4)) worked on face vision.
+
+---
+
+## For the team
 
 Graduation project monorepo. B.Sc. Computer Engineering, AASTMT. See [Home.md](Home.md) for the
 Obsidian vault entry point and [CLAUDE.md](CLAUDE.md) for full project context.
